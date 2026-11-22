@@ -28,10 +28,13 @@ def main():
     ap.add_argument("--user", default=os.environ.get("IRIS_USER", "_SYSTEM"))
     ap.add_argument("--password", default=os.environ.get("IRIS_PASSWORD", "SYS"))
     ap.add_argument("--provider", default="anthropic", choices=["anthropic", "openai"], help="the provider the key is for; default anthropic")
-    ap.add_argument("--key-file", default="", help="file holding the key (first line); default ~/.secrets/anthropic-api-key, or ~/.secrets/openai-api-key with --provider openai")
+    ap.add_argument("--key-file", default="", help="file holding the key (first line); default the file named by SHUTTER_KEY_FILE")
     ap.add_argument("--model", default="", help="the model; default the provider's own (claude-opus-5-5, or gpt-4.1 on OpenAI)")
     args = ap.parse_args()
-    key_file = args.key_file or f"~/.secrets/{args.provider}-api-key"
+    key_file = args.key_file or os.environ.get("SHUTTER_KEY_FILE", "")
+    if not key_file:
+        print("give the key file with --key-file, or set SHUTTER_KEY_FILE", file=sys.stderr)
+        return 2
     with open(os.path.expanduser(key_file), encoding="utf-8") as f:
         key = f.readline().strip()
     if not key:
