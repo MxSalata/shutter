@@ -6,9 +6,35 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
 
 ## 1.5.3 (27 December 2026)
 
-The online demo's new address, the trial's own sign-in page, and corrections to the documents. No change to the gate,
-its policy version, storage or the interfaces in CONTRACTS.
+Mends to what Shutter says after a restart, to what its MCP publisher lets out, and to refusals on a receiver's own
+acknowledgement feed; the online demo's new address, the trial's own sign-in page, and corrected documents. No change to
+the gate, its policy version or storage. CONTRACTS 1.75.
 
+**If you run the MCP publisher** (AI Hub build, sections 15 and 9 of CONTRACTS): up to 1.5.2 it sent real patient and
+visit numbers in the texts of any case no agent had looked at. Upgrade, and treat what your client received before as
+identifiable. **If you copied the acknowledgement feed example** (install guide 9.9): read "Upgrading to 1.5.3" in the
+install guide, section 8.
+
+- **A recovery write cut off by a restart is no longer shown as refused.** When IRIS or the production stopped while
+  Shutter was writing to a receiver, the case could end blocked with "refused, so nothing changed", and the drafted email
+  said so too, though the receiver may have applied it. The attempt now reads uncertain, nothing is sent again, and the
+  case reads the receiver back: it closes if the write is there and goes to a person if that can't be told. Recovery stops
+  until a person has seen it, as before.
+- **The MCP publisher lets no known patient or visit number out.** It now learns a case's identifiers, from its message,
+  its evidence and the texts themselves, before any text leaves, in every tool that answers about a case or an incident.
+  When it can't learn them it sends no text and says why. The reason a person typed for retiring a precedent stays in
+  IRIS. Its tests now run in CI: the answers moved to a class the core edition has too.
+- **A refusal on a receiver's own acknowledgement feed is no longer lost or put on the wrong patient.** A message that
+  failed, was sent again and taken, and was then refused by the application got no case and no alert. It now raises an
+  alert naming the message and the resend. When a sender used one control id for two messages, the refusal opened a case
+  on the newer one, whoever it was about. It now opens none and raises an alert naming both.
+- **Escalation emails.** One that could not be queued stayed "queued" for ever; it now reads failed and can be sent
+  again. One whose send a restart cut off could be sent twice; it now reads "May have been sent" and waits for a person.
+  A row already stuck as queued before the upgrade stays so.
+- **The outage email** said "Shutter will not send them" even at a receiver where an approver can have the messages sent
+  again. There it now says so, and to look at the page before anyone sends them by hand.
+- **An outage's resend stops when it can't record that a message was set aside.** It could have picked the same message
+  again without end.
 - **The online demo is at https://shutter.mxsalata.com/.** The README, the install guide and First steps link there,
   and CI no longer deploys to GitHub Pages; it still keeps the demo as an artifact of each run.
 - **The trial starts on its own sign-in page,** as the live app does: choose who you are in the trial, with no password.

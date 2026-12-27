@@ -1,6 +1,6 @@
 # Contracts between Shutter's parts
 
-Version 1.74, 20 November 2026. These are the interfaces the parts of Shutter are built against. Change the version and the date when something here changes, and say what changed at the end.
+Version 1.75, 27 December 2026. These are the interfaces the parts of Shutter are built against. Change the version and the date when something here changes, and say what changed at the end.
 
 ## 1. The downstream system's API
 
@@ -2060,7 +2060,10 @@ model, the draft says Shutter cannot verify a correction.
   saved, and the close's words name its state. Before writing or sending, it checks the subject and the addresses once more against the profile as it
   stands and marks the escalation `failed` with `Refused before sending, <field>: <problem>` when they no longer pass
   (the domains changed after the send was accepted, or the row was changed outside the API); a failed escalation can be
-  edited and sent again. In the `.eml` every header value is one line: tab, CR and LF become spaces and other control
+  edited and sent again. A send the operation could not be given (503 `no_service` or `not_queued`) marks it `failed` too,
+  its result opening "Not sent" (v1.75; it stayed `queued`, with no way to send it again). A send a restart cut off between
+  the mail server and the record of its answer is not repeated when the engine hands the message round again: the row, whose
+  `transport` was set to `smtp` and saved before the send, becomes `failed`, "May have been sent: ..." (v1.75). In the `.eml` every header value is one line: tab, CR and LF become spaces and other control
   characters are removed, and a header longer than 78 characters is folded at a space or a comma with CRLF and one
   space (RFC 5322 2.2.3); the SMTP message's subject and addresses go through the same cleaning (v1.21). States:
   `draft`, `queued`, `sent`, `saved` (v1.53), `failed` and `cancelled` (closing the case by hand, `POST /cases/{id}/close` in 5, cancels
@@ -2197,8 +2200,11 @@ needs only the packages `Shutter.Intake` and `Shutter.Util` for the forwarder an
   `lookback` messages (default 5000) whose header targets `receiver` for the newest with that MSH-10 (`FindSent`), and give a `Forward`:
   `HeaderId` the header found, `Route` the session's service, `Receiver`, `FailureKind` and `FailureOutcome` `rejected`, `FailureReasonCode`
   `ack_<code>`, `FailureText` the code, the control id, the receiver and the words. It shares the alert intake's pending and seen marks,
-  so one message at one receiver reaches Shutter once by either route (the process passes `session` as the completion key and calls
-  `AlertProcess.ForwardAnswered`). `problem` says why a code that needed a forward has none; the process raises it. Nothing waits for an
+  so one delivery at one receiver reaches Shutter once by either route (the process passes `session` as the completion key and calls
+  `AlertProcess.ForwardAnswered`). `problem` says why a code that needed a forward has none; the process raises it. Two cases since
+  v1.75: a second, different message under that control id among those read (another body and text, and not the same patient in
+  the same session), so the code could answer either; and a delivery later than the one handed to Shutter for that session (it
+  failed, was sent again and taken, and is refused now), said once per delivery. Neither problem names a patient. Nothing waits for an
   acknowledgement that never comes.
 - **The demo hospital** (shape A as a judge sees it): the image also creates the namespace `HOSPITAL` (`src/Shutter/Installer.cls`;
   `SELECT Shutter.Installer_RunHospital('SHUTTER')` on an instance that has Shutter) with the packages `Shutter.Intake`,
@@ -3035,7 +3041,8 @@ Shutter publishes what an operator may read, for an MCP client, through IRIS's o
 The AI Hub build only: the core edition has no `%AI.MCP.Service`, and the Doctor's `publish.available` says which.
 
 - **The tools**, `Shutter.Publish.Tools` (`src/Shutter/Publish/`, a `%AI.Tool`: every public ClassMethod is a
-  stateless tool, its description from the method's comment): `ListCases(state, receiver, limit)`, `GetCase(caseId)`
+  stateless tool, its description from the method's comment; each hands its call to `Shutter.Publish.Answers`, which is in
+  the core too, so CI tests what leaves): `ListCases(state, receiver, limit)`, `GetCase(caseId)`
   (the public fields, the current plan's digest, disposition and summary, the approval of record, the place in the
   incident, the precedents summary, `version`), `GetEvidence(caseId)`, `GetFailure(caseId)` and `GetTimeline(caseId)`
   (the board's own evidence tools, 9), `GetPlan(caseId)` (the plan, the gate's decisions, the rehearsal's outcome),
@@ -3043,6 +3050,15 @@ The AI Hub build only: the core edition has no `%AI.MCP.Service`, and the Doctor
   `GetPrecedents(caseId)` (6.4) and `Health()`. No patient or encounter identifier leaves: the rows carry none, and
   every text (headlines, outcomes, plan summaries, gate details, events) goes through the model view's tokens (9), as
   the board's does. An unknown case or incident answers `{error: "not_found"}`.
+- **What is learnt before a text goes** (v1.75). Most cases settle by rules or site policy, with no agent and so no token
+  map yet. So each answer about a case first has the map learn the case's own fields, the identifiers of its HL7 message,
+  those of every snapshot, and the visit and patient numbers the answer's texts name (`encounter X`, `visit X`, `patient
+  X`, `belongs to X`, an operation key). Then every string and number outside a fixed list of keys (states, codes, ids,
+  times) is masked, and a ten-digit number still there, written as an NHS number is, becomes `(number withheld)`. When the
+  message can't be read, the tool answers `{error: "identifiers_not_known"}`, and `ListCases` gives the row with an empty
+  `headline` and `withheld`. An incident chain's `outcome`, which quotes a case's headline, is masked with the map of each
+  of its cases. A precedent's `retiredReason`, a person's typed words, stays in IRIS. An identifier written in a text in
+  none of these ways, and held nowhere in the case, would still go.
 - **The audit.** Every call writes a `Shutter.Store.PublishCall` row: `at`, `user` (the IRIS user the gateway
   authenticated), `tool`, `target` (the case or incident id, or the list's filter), `version` (the case's version when it
   was read) and `durationMs`; never the answer. The Doctor's `publish.calls_today` counts them; `Health()` reports the
@@ -3478,7 +3494,7 @@ The refusal is `Outcome` `refused` with `ReasonCode` `recovery_shadow`, `recover
 
 **A record of every call.** Each admitted call has a `Shutter.Store.DispatchPermit`, committed before the POST, with the SHA-256 of the whole body, bed included. The sender holds a lock on it until the call ends.
 - A call that gets no answer that settles it (`uncertain`, 1.3) has a permit of state `uncertain`. The case reads it back as before, and recovery isn't stopped.
-- A permit still `admitted` whose lock has gone was cut off by a restart or a lost job. It becomes `uncertain`, never "not sent", at the next admission or read of the control, and that **latches the stop**, by `system`. If the message comes round again it is refused, so it is not retried.
+- A permit still `admitted` whose lock has gone was cut off by a restart or a lost job. It becomes `uncertain`, never "not sent", at the next admission or read of the control, and that **latches the stop**, by `system`. The engine hands the connector the same message again after a restart. It is not sent again: the connector answers `uncertain`, reason `write_cut_off` (v1.75; before, `recovery_stopped`, which the case read as "refused, so nothing changed"), since the receiver may have applied it. The case then reads the receiver back, as after a lost answer (5.1).
 
 **Clearing.** `POST /recovery-control/clear` needs `Shutter_Configure` and `Shutter_Approve`, `reason` and `expectedGeneration` (409 `stale_version` on a generation that moved, 409 `wrong_state` when not stopped). It enables nothing: the mode stays as the profile says. It releases nothing: the control's plan floor rises to the newest plan id at each stop, clear and mode change, and a write under a plan at or below it is refused (`plan_predates_control`), so the case needs fresh evidence and a new plan. Clearing records who saw the calls a restart cut off. They stay `uncertain`: nobody has shown they weren't applied.
 
@@ -3682,6 +3698,11 @@ That `If-Match` or an approval makes the write idempotent; that a verified versi
 
 ## Changes
 
+- v1.75, 27 Dec 2026: 15: the publisher learns a case's identifiers before any text leaves, and its answers live in
+  `Shutter.Publish.Answers`, which the core has too. 18: a recovery write a restart cut off is answered `uncertain`
+  (`write_cut_off`), never refused. 11: an acknowledgement that could answer two messages, or that refuses a resend, raises
+  a `problem`. 5: an escalation email that could not be queued reads `failed`, and one cut off during its send is not sent
+  twice.
 - v1.74, 18 Nov 2026: 5, 6.4, 7.3: approval in the Workflow inbox needs nothing pasted. Each approval task, a case's,
   a FHIR case's and an incident's, is bound on the server when it is made (`Shutter.Process.TaskBinding`: the case and
   its version, the plan and its digest, the evidence, the rehearsal, the receiver version and epoch, the gate's policy,
