@@ -428,6 +428,13 @@ def ack_levels():
     said = [x for x in alert_log("ORDERS", last).values() if "App ACK Match" in x and control in x]
     check("a refusal that could answer either of two messages opens no case", len(order_cases()) == n, order_cases())
     check("and raises one alert, however often it is repeated, that names both headers and no patient", len(said) == 1 and all(x[0] in said[0] for x in listed()) and mrn not in said[0] and "MRN7777" not in said[0], said)
+    # A receiver that sends no control id: each different refusal is heard, the same again is counted.
+    last = max(alert_log("ORDERS") or [0])
+    for i, words in enumerate((f"Patient A{tag} not known", f"Order B{tag} rejected", f"Order B{tag} rejected")):
+        send(7132, ack_message("AE", "", words), f"feedbare{i}", 1)
+        time.sleep(4)
+    said = [x for x in alert_log("ORDERS", last).values() if "App ACK Match" in x]
+    check("two refusals with no control id raise two alerts, and the second again none", len(said) == 2 and f"A{tag}" in said[0] and f"B{tag}" in said[1], said)
     subprocess.run(["docker", "exec", CTR, "pkill", "-f", "ack_listener.py"], capture_output=True)
 
 

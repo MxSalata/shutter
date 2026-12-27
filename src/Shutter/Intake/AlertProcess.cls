@@ -457,6 +457,28 @@ ClassMethod TakenSince(sessionId As %String, item As %String, header As Ens.Mess
     Quit 1
 }
 
+/// Marks a header as a delivery later than the one with the case, so every different refusal of it is said.
+ClassMethod MarkLater(sessionId As %String, item As %String, headerId As %String)
+{
+    Set ^Shutter.AlertIntake("handed", sessionId, item _ "|later|" _ headerId) = ##class(Shutter.Util.Time).EpochSeconds()
+}
+
+ClassMethod Later(sessionId As %String, item As %String, headerId As %String) As %Boolean
+{
+    Quit $DATA(^Shutter.AlertIntake("handed", sessionId, item _ "|later|" _ headerId)) > 0
+}
+
+/// Marks that the acknowledgement feed has refused this delivery once, in the words its case has or that came with it.
+ClassMethod MarkRefused(sessionId As %String, item As %String, headerId As %String)
+{
+    Set ^Shutter.AlertIntake("handed", sessionId, item _ "|refused|" _ headerId) = ##class(Shutter.Util.Time).EpochSeconds()
+}
+
+ClassMethod Refused(sessionId As %String, item As %String, headerId As %String) As %Boolean
+{
+    Quit $DATA(^Shutter.AlertIntake("handed", sessionId, item _ "|refused|" _ headerId)) > 0
+}
+
 /// Whether any delivery of the session at this item was handed over with its header on record: none was by a release before 1.5.3.
 ClassMethod HeadersKept(sessionId As %String, item As %String) As %Boolean
 {
@@ -464,17 +486,106 @@ ClassMethod HeadersKept(sessionId As %String, item As %String) As %Boolean
     Quit $EXTRACT($ORDER(^Shutter.AlertIntake("handed", sessionId, prefix)), 1, $LENGTH(prefix)) = prefix
 }
 
-/// Whether this is the first time in a day the acknowledgement feed has this to say: once per message and cause. subject is
-/// the message's session, or the day for an acknowledgement that names no message, so DropOlder finds the oldest first.
-ClassMethod FirstSaid(subject As %String, item As %String, cause As %String) As %Boolean
+/// Whether a message handed over by a release before 1.5.3, which kept no header, was delivered again since: its header was
+/// made after the hand-over (Resend), or completed after it (Resubmit). A minute is left for the hand-over's own delivery.
+ClassMethod LaterThanHanded(sessionId As %String, item As %String, control As %String, header As Ens.MessageHeader) As %Boolean
 {
-    Set key = $EXTRACT(item _ "|" _ cause, 1, 300), kind = $SELECT(subject = "": "ackday", 1: "acksaid")
-    If subject = "" Set subject = +$HOROLOG
-    If $DATA(^Shutter.AlertIntake(kind, subject, key)) Quit 0
-    Set now = ##class(Shutter.Util.Time).EpochSeconds()
-    Set ^Shutter.AlertIntake(kind, subject, key) = now
-    Do ..DropOlder(kind, now, 86400)
+    Set handed = $GET(^Shutter.AlertIntake("handed", sessionId, item _ "|" _ control), $GET(^Shutter.AlertIntake("seen", sessionId, item)))
+    If handed = "" Quit 0
+    // The mark's clock is the time zone's own or UTC, whichever EpochSeconds keeps: both are read as ages.
+    Set age = ##class(Shutter.Util.Time).EpochSeconds() - handed, now = $ZTIMESTAMP
+    Set made = ..AgeOf(header.TimeCreated, now), done = ..AgeOf(header.TimeProcessed, now)
+    Quit ((made '= "") && (made < age)) || ((header.Status = 9) && (done '= "") && (done < (age - 60)))
+}
+
+/// How many seconds ago a message header's time (UTC) was, or "".
+ClassMethod AgeOf(time As %String, now As %String) As %Integer [ Private ]
+{
+    Quit:time="" ""
+    Set h = $ZDATETIMEH($PIECE(time, "."), 3, 1, , , , , , , "")
+    Quit:h="" ""
+    Quit ((now - h) * 86400) + $PIECE(now, ",", 2) - $PIECE(h, ",", 2)
+}
+
+/// Whether the acknowledgement feed has not said this in the last day, and marks it said. session is the message's, or "" for
+/// an acknowledgement that names no message, kept by the day it was said; key holds the message, the code and the words.
+ClassMethod FirstSaid(session As %String, item As %String, key As %String) As %Boolean
+{
+    Set now = ##class(Shutter.Util.Time).EpochSeconds(), key = item _ "|" _ key
+    If session '= "" {
+        If (now - $GET(^Shutter.AlertIntake("acksaid", session, key), 0)) < 86400 Quit 0
+        Set ^Shutter.AlertIntake("acksaid", session, key) = now
+        Do ..DropOlder("acksaid", now, 86400)
+        Quit 1
+    }
+    For day = +$HOROLOG, $HOROLOG - 1 { If (now - $GET(^Shutter.AlertIntake("ackday", day, key), 0)) < 86400 Set now = "" Quit }
+    If now = "" Quit 0
+    Set ^Shutter.AlertIntake("ackday", +$HOROLOG, key) = now
+    Do ..DropOlder("ackday", now, 86400)
     Quit 1
+}
+
+/// How many refusals of one receiver are alerted one by one in BURSTSECONDS; the rest of that time's go into one alert.
+Parameter BURST = 10;
+
+Parameter BURSTSECONDS = 600;
+
+/// How long a repeat that could be another message's waits to be counted in an alert: a receiver may repeat one all day.
+Parameter REPEATSECONDS = 3600;
+
+/// Whether one more alert for the receiver goes out by itself. last is set for the last one that does in this time.
+ClassMethod AlertsNow(item As %String, Output last As %Boolean) As %Boolean
+{
+    Set now = ##class(Shutter.Util.Time).EpochSeconds(), last = 0
+    Set burst = $GET(^Shutter.AlertIntake("ackburst", item)), n = $LISTGET(burst, 2, 0)
+    If (now - $LISTGET(burst, 1, 0)) '< ..#BURSTSECONDS Set burst = $LISTBUILD(now), n = 0
+    If n >= ..#BURST Quit 0
+    Set ^Shutter.AlertIntake("ackburst", item) = $LISTBUILD($LIST(burst, 1), n + 1), last = (n + 1) = ..#BURST
+    Quit 1
+}
+
+/// Keeps a refusal for the receiver's next bundled alert, and writes it to the event log now. The bundle is due when the
+/// soonest of what it holds is.
+ClassMethod Hold(item As %String, text As %String, seconds As %Integer)
+{
+    Set now = ##class(Shutter.Util.Time).EpochSeconds(), due = now + seconds
+    Lock +^Shutter.AlertIntake("ackheld", item):5
+    Set held = $GET(^Shutter.AlertIntake("ackheld", item)), n = $LISTGET(held, 1, 0)
+    If n, $LIST(held, 2) < due Set due = $LIST(held, 2)
+    Set ^Shutter.AlertIntake("ackheld", item) = $LISTBUILD(n + 1, due, $SELECT(n: $LIST(held, 3), 1: ##class(Shutter.Util.Time).NowUTC()))
+    // Fifty different texts are enough to tell what is going on; the count holds the rest.
+    Set text = $EXTRACT(text, 1, 400), key = $SYSTEM.Encryption.Base64Encode($SYSTEM.Encryption.SHA1Hash($ZCONVERT(text, "O", "UTF8")))
+    Set known = $DATA(^Shutter.AlertIntake("ackheld", item, key)), kinds = $GET(^Shutter.AlertIntake("ackheld", item, 0), 0)
+    If known || (kinds < 50) {
+        Set ^Shutter.AlertIntake("ackheld", item, key) = $LISTBUILD($LISTGET($GET(^Shutter.AlertIntake("ackheld", item, key)), 1, 0) + 1, text)
+        If 'known Set ^Shutter.AlertIntake("ackheld", item, 0) = kinds + 1
+    }
+    Lock -^Shutter.AlertIntake("ackheld", item)
+    Do ##class(Ens.Util.Log).LogWarning($CLASSNAME(), "Hold", "Kept for the next alert on " _ item _ ": " _ text)
+}
+
+/// The bundled alert's text when it is due, or "": how many refusals, and the different texts with how often each came.
+ClassMethod Held(item As %String) As %String
+{
+    If '$DATA(^Shutter.AlertIntake("ackheld", item)) Quit ""
+    Lock +^Shutter.AlertIntake("ackheld", item):5
+    Set text = ..HeldText(item)
+    Lock -^Shutter.AlertIntake("ackheld", item)
+    Quit text
+}
+
+ClassMethod HeldText(item As %String) As %String [ Private ]
+{
+    Set held = $GET(^Shutter.AlertIntake("ackheld", item))
+    If (held = "") || (##class(Shutter.Util.Time).EpochSeconds() < $LISTGET(held, 2)) Quit ""
+    Set text = $LIST(held, 1) _ " more refusal(s) from " _ item _ " since " _ $LIST(held, 3) _ ", not raised one by one; each is in this namespace's event log.", shown = 0, key = 0
+    For kind = 1:1:8 {
+        Set key = $ORDER(^Shutter.AlertIntake("ackheld", item, key), 1, one) Quit:key=""
+        Set text = text _ $CHAR(10) _ $LIST(one, 1) _ " x " _ $LIST(one, 2), shown = shown + $LIST(one, 1)
+    }
+    If $LIST(held, 1) > shown Set text = text _ $CHAR(10) _ ($LIST(held, 1) - shown) _ " more with other words"
+    Kill ^Shutter.AlertIntake("ackheld", item)
+    Quit text
 }
 
 /// Sessions are numbered upwards, so the oldest entries come first: drop the kind's entries older than the age, session by

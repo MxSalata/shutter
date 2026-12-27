@@ -80,37 +80,81 @@ ClassMethod SameMessage(headerA As Ens.MessageHeader, a As EnsLib.HL7.Message, h
 /// that could answer two different messages: a case could name the wrong patient.
 ClassMethod ForwardFor(ack As EnsLib.HL7.Message, receiver As %String, Output problem As %String, Output session As %String, lookback As %Integer = "") As Shutter.Intake.Forward
 {
+    Set f = ..Answer(ack, receiver, .problem, .session, lookback)
+    // Not beside a forward: the caller sends that and reads no problem, so the bundle waits for the next acknowledgement.
+    If '$ISOBJECT(f) {
+        Set held = $CLASSMETHOD("Shutter.Intake.AlertProcess", "Held", receiver)
+        If held '= "" Set problem = problem _ $SELECT(problem = "": "", 1: $CHAR(10)) _ held
+    }
+    Quit f
+}
+
+/// What there is to raise of a refusal, or "" when it was said in the last day or waits for the bundled alert. A refusal is
+/// the message it belongs to (cause), its code and its words: when any of them differs it is another one, and is said. The
+/// same again of a message Shutter knows (known) is a repeat, and adds nothing. The same again where the message isn't known,
+/// for lack of a control id of its own, could be another message's: it is counted, and the count is said within the hour.
+/// Past ten alerts for one receiver in ten minutes the rest are counted too, and said when the ten minutes are up. The alert
+/// goes with the first acknowledgement of any kind after that; nothing is counted without an entry in the event log.
+ClassMethod Say(receiver As %String, session As %String, cause As %String, code As %String, words As %String, text As %String, known As %Boolean = 0) As %String [ Private ]
+{
+    Set ap = "Shutter.Intake.AlertProcess", text = text _ $EXTRACT(words, 1, 200)
+    If '$CLASSMETHOD(ap, "FirstSaid", session, receiver, ..SaidKey(cause, code, words)) {
+        If 'known Do $CLASSMETHOD(ap, "Hold", receiver, "The same again: " _ text, $PARAMETER(ap, "REPEATSECONDS"))
+        Quit ""
+    }
+    If '$CLASSMETHOD(ap, "AlertsNow", receiver, .last) Do $CLASSMETHOD(ap, "Hold", receiver, text, $PARAMETER(ap, "BURSTSECONDS")) Quit ""
+    If last Set text = text _ $CHAR(10) _ "This is alert " _ $PARAMETER(ap, "BURST") _ " for " _ receiver _ " in ten minutes: until they are up more refusals go to this namespace's event log, and one alert then gives their number."
+    Quit text
+}
+
+/// What tells one refusal from another: the message, the code and the words, whatever their length.
+ClassMethod SaidKey(cause As %String, code As %String, words As %String) As %String [ Private ]
+{
+    Quit $SYSTEM.Encryption.Base64Encode($SYSTEM.Encryption.SHA1Hash($ZCONVERT(cause _ "|" _ code _ "|" _ words, "O", "UTF8")))
+}
+
+ClassMethod Answer(ack As EnsLib.HL7.Message, receiver As %String, Output problem As %String, Output session As %String, lookback As %Integer = "") As Shutter.Intake.Forward [ Private ]
+{
     Set problem = "", session = ""
-    If '..ReadAck(ack, .code, .control, .words) Set problem = "A message on the acknowledgement feed has no MSA segment, so it answers nothing" Quit ""
+    If '..ReadAck(ack, .code, .control, .words) Set problem = ..Say(receiver, "", "nomsa", "", "", "A message on the acknowledgement feed has no MSA segment, so it answers nothing") Quit ""
     If (code = "AA") || (code = "CA") Quit ""
-    If '$LISTFIND($LISTBUILD("AE", "AR", "CE", "CR"), code) Set problem = "An acknowledgement of " _ control _ " has the code '" _ code _ "', which is neither an accept nor an error" Quit ""
+    If '$LISTFIND($LISTBUILD("AE", "AR", "CE", "CR"), code) Set problem = ..Say(receiver, "", "code|" _ control, code, words, "An acknowledgement of " _ control _ " has the code '" _ code _ "', which is neither an accept nor an error: ") Quit ""
     Set sent = ..FindSent(control, receiver, lookback, .other)
     Set ap = "Shutter.Intake.AlertProcess"
-    // Each problem is raised once a day for its message and cause: a receiver may repeat a refusal for as long as it holds it.
     If '$ISOBJECT(sent) {
-        If $CLASSMETHOD(ap, "FirstSaid", "", receiver, "none|" _ control) Set problem = "A " _ code _ " names the control id '" _ control _ "', and no message with it is among the last " _ $SELECT(+lookback > 0: +lookback, 1: ..#LOOKBACK) _ " sent to " _ receiver _ ", so Shutter has no case for it: " _ $EXTRACT(words, 1, 200)
+        Set problem = ..Say(receiver, "", "none|" _ control, code, words, "A " _ code _ $SELECT(control = "": " names no control id, so Shutter can't tell which message it refuses and has no case for it: ", 1: " names the control id '" _ control _ "', and no message with it is among the last " _ $SELECT(+lookback > 0: +lookback, 1: ..#LOOKBACK) _ " sent to " _ receiver _ ", so Shutter has no case for it: "))
         Quit ""
     }
     Set session = sent.SessionId
     If other '= "" {
-        If $CLASSMETHOD(ap, "FirstSaid", session, receiver, "reused|" _ sent.%Id()) Set problem = "A " _ code _ " names the control id '" _ control _ "', and " _ receiver _ " was sent more than one message with it (headers " _ sent.%Id() _ " and " _ other _ "). It does not say which one it answers, so Shutter opens no case from it: a case could name the wrong patient. Check each in the message trace: " _ $EXTRACT(words, 1, 200)
+        Set problem = ..Say(receiver, session, "reused|" _ sent.%Id(), code, words, "A " _ code _ " names the control id '" _ control _ "', and " _ receiver _ " was sent more than one message with it (headers " _ sent.%Id() _ " and " _ other _ "). It does not say which one it answers, so Shutter opens no case from it: a case could name the wrong patient. Check each in the message trace: ")
         Quit ""
     }
     If $CLASSMETHOD(ap, "Seen", session, receiver) || $CLASSMETHOD(ap, "Pending", session, receiver) {
-        Set again = "A " _ code _ " refuses the message " _ control _ " as last sent to " _ receiver _ " (header " _ sent.%Id() _ "). An earlier delivery of it was handed to Shutter already, so this refusal opens no case: find that message's case and read both in the message trace of session " _ session _ ": " _ $EXTRACT(words, 1, 200)
-        If $CLASSMETHOD(ap, "HandedHeader", session, receiver, sent.%Id()) {
-            If $CLASSMETHOD(ap, "TakenSince", session, receiver, sent) Set problem = again
+        Set id = sent.%Id(), handed = $CLASSMETHOD(ap, "HandedHeader", session, receiver, id)
+        If 'handed && '$CLASSMETHOD(ap, "Handed", session, receiver, control) && ($LISTLENGTH($CLASSMETHOD(ap, "SentTo", session, receiver)) > 1) {
+            Set problem = ..Say(receiver, session, "another|" _ id, code, words, "A " _ code _ " names the message " _ control _ " (header " _ id _ ") sent to " _ receiver _ ", and another message of session " _ session _ " was handed to Shutter already, so this one has no case: ", 1)
             Quit ""
         }
-        If '$CLASSMETHOD(ap, "Handed", session, receiver, control) && ($LISTLENGTH($CLASSMETHOD(ap, "SentTo", session, receiver)) > 1) {
-            If $CLASSMETHOD(ap, "FirstSaid", session, receiver, "another|" _ sent.%Id()) Set problem = "A " _ code _ " names the message " _ control _ " (header " _ sent.%Id() _ ") sent to " _ receiver _ ", and another message of session " _ session _ " was handed to Shutter already, so this one has no case: " _ $EXTRACT(words, 1, 200)
+        // A later delivery of the message: a new header (Resend), or the same one completed since (Resubmit). Nothing said of an
+        // earlier delivery counts for it.
+        If handed { Set later = $CLASSMETHOD(ap, "TakenSince", session, receiver, sent) } Else { Set later = $CLASSMETHOD(ap, "HeadersKept", session, receiver) || $CLASSMETHOD(ap, "LaterThanHanded", session, receiver, control, sent) }
+        If 'handed Do $CLASSMETHOD(ap, "MarkHandedHeader", session, receiver, id)
+        If later Do $CLASSMETHOD(ap, "MarkLater", session, receiver, id)
+        Set later = $CLASSMETHOD(ap, "Later", session, receiver, id)
+        If later {
+            Set problem = ..Say(receiver, session, "later|" _ id _ "|" _ sent.TimeProcessed, code, words, "A " _ code _ " refuses the message " _ control _ " as last sent to " _ receiver _ " (header " _ id _ "). An earlier delivery of it was handed to Shutter already, so this refusal opens no case: find that message's case and read both in the message trace of session " _ session _ ": ", 1)
+        } ElseIf $CLASSMETHOD(ap, "Refused", session, receiver, id) {
+            Set problem = ..Say(receiver, session, "sent|" _ id, code, words, "A " _ code _ " refuses the message " _ control _ " sent to " _ receiver _ " (header " _ id _ ") again, in other words or a day later. It has had its case, so this refusal opens none: find the case and read both in the message trace of session " _ session _ ": ", 1)
         } Else {
-            // A release before 1.5.3 kept no header, so which delivery it handed over isn't known: no alarm on a guess.
-            If $CLASSMETHOD(ap, "HeadersKept", session, receiver) Set problem = again
-            Do $CLASSMETHOD(ap, "MarkHandedHeader", session, receiver, sent.%Id())
+            // The failure on the connection has the case; the feed's first refusal of that delivery is the same one, told again.
+            Do $CLASSMETHOD(ap, "FirstSaid", session, receiver, ..SaidKey("sent|" _ id, code, words)), $CLASSMETHOD(ap, "MarkRefused", session, receiver, id)
+            Do ##class(Ens.Util.Log).LogWarning($CLASSNAME(), "ForwardFor", "A " _ code _ " on the feed refuses the message " _ control _ " (header " _ id _ "), whose failed delivery was handed to Shutter already, so it is taken as the same failure: " _ $EXTRACT(words, 1, 200))
         }
         Quit ""
     }
+    // Said by its case: only other words are news of this delivery.
+    Do $CLASSMETHOD(ap, "FirstSaid", session, receiver, ..SaidKey("sent|" _ sent.%Id(), code, words)), $CLASSMETHOD(ap, "MarkRefused", session, receiver, sent.%Id())
     Set f = ##class(Shutter.Intake.Forward).%New()
     Set f.HeaderId = sent.%Id()
     Set f.Route = $CLASSMETHOD(ap, "RouteOfSession", session, sent)

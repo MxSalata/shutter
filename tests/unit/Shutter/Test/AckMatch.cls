@@ -130,7 +130,7 @@ Method TestFindsTheMessageAndForwardsOnce()
     Do $$$AssertEquals(f.Receiver, ..#RECEIVER, "the item that delivered")
     Do $$$AssertEquals(f.FailureKind _ "|" _ f.FailureOutcome _ "|" _ f.FailureReasonCode, "rejected|rejected|ack_AE", "a rejection, by that code")
     Do $$$AssertTrue((f.FailureText [ "AE") && (f.FailureText [ control) && (f.FailureText [ "Patient not known"), "the text has the code, the control id and the words: " _ f.FailureText)
-    Do $$$AssertNotTrue($ISOBJECT($CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control), ..#RECEIVER, .problem)), "while it is out, a second AE gives no forward")
+    Do $$$AssertNotTrue($ISOBJECT($CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control, "Patient not known"), ..#RECEIVER, .problem)), "while it is out, a second AE gives no forward")
     Do $$$AssertEquals(problem, "", "and no problem")
     Set refused = ##class(Shutter.Intake.Forwarded).%New(), refused.Error = "HTTP 503"
     Do $CLASSMETHOD(ap, "ForwardAnswered", key, refused, ..#RECEIVER)
@@ -233,23 +233,144 @@ Method TestARefusalAfterAResubmitIsSaid()
     Do $$$AssertEquals(problem, "", "once")
 }
 
-/// Each thing the feed has to say is said once for its message and cause, however often the receiver repeats the refusal.
-Method TestEachProblemIsSaidOnce()
+/// Nothing said or counted on the test receiver is left for the next test.
+Method OnBeforeOneTest(testname As %String) As %Status
 {
-    Set m = "Shutter.Intake.AckMatch"
-    Set session = 999987000 + $RANDOM(900), control = "UTONCE" _ session, none = "UTNEVER" _ session
+    Do ..ForgetSaid()
+    Quit $$$OK
+}
+
+Method ForgetSaid()
+{
+    Kill ^Shutter.AlertIntake("ackburst", ..#RECEIVER), ^Shutter.AlertIntake("ackheld", ..#RECEIVER)
+    Set day = ""
+    For {
+        Set day = $ORDER(^Shutter.AlertIntake("ackday", day)) Quit:day=""
+        Set key = ..#RECEIVER
+        For { Set key = $ORDER(^Shutter.AlertIntake("ackday", day, key)) Quit:$PIECE(key, "|")'=..#RECEIVER  Kill ^Shutter.AlertIntake("ackday", day, key) }
+    }
+}
+
+/// What the feed raises for one acknowledgement.
+Method Raised(code As %String, control As %String, words As %String = "") As %String
+{
+    Do $CLASSMETHOD("Shutter.Intake.AckMatch", "ForwardFor", ..Ack(code, control, words), ..#RECEIVER, .problem)
+    Quit problem
+}
+
+/// Moves every mark of a kind back by a number of seconds, as if that long had passed.
+Method Back(kind As %String, seconds As %Integer)
+{
+    Set ref = $NAME(^Shutter.AlertIntake(kind))
+    Set at = ref
+    For {
+        Set at = $QUERY(@at) Quit:(at="")||($QSUBSCRIPT(at, 1)'=kind)
+        If $GET(@at)?1.N, $QSUBSCRIPT(at, 3) '= 0 Set @at = @at - seconds
+    }
+}
+
+/// A refusal is said once, and one that differs in its words, its code or its message is another: a receiver that sends no
+/// control id, or always the same, is heard each time.
+Method TestEveryDifferentRefusalIsSaid()
+{
+    Set session = 999987000 + $RANDOM(900), control = "UTONCE" _ session
+    For id = "", "0", ..None() {
+        Do ..ForgetSaid()
+        Do $$$AssertTrue(..Raised("AE", id, "Patient A not known") [ "Patient A not known", "the first, id '" _ id _ "'")
+        Do $$$AssertTrue(..Raised("AE", id, "Order B rejected") [ "Order B rejected", "another with other words")
+        Do $$$AssertTrue(..Raised("AR", id, "Order B rejected") [ "Order B rejected", "another code")
+        Do $$$AssertEquals(..Raised("AE", id, "Patient A not known"), "", "the same again adds none of its own")
+        // It could be another message's, so its number is said within the hour, with whatever acknowledgement comes next.
+        Do $$$AssertEquals(..Raised("AA", "ANY"), "", "not yet due")
+        Do ..Due()
+        Set held = ..Raised("AA", "ANY")
+        Do $$$AssertTrue((held [ "1 more refusal(s)") && (held [ "1 x The same again") && (held [ "Patient A not known"), "and the count: " _ held)
+        Do $$$AssertEquals(..Raised("AA", "ANY"), "", "once")
+    }
+    Do ..ForgetSaid()
     Do ..SentFor(control, "UTPAT6", session)
     Do ..SentFor(control, "UTPAT7", session + 1)
-    For id = control, none {
-        Do $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", id, "No"), ..#RECEIVER, .problem)
-        Do $$$AssertTrue(problem [ id, "said: " _ problem)
-        Set f = $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", id, "No"), ..#RECEIVER, .problem)
-        Do $$$AssertTrue((problem = "") && '$ISOBJECT(f), "and once: " _ problem)
-    }
-    // A third message with the id is a new cause.
+    Do $$$AssertTrue(..Raised("AE", control, "Patient A not known") [ "header", "an id two patients share")
+    Do $$$AssertTrue(..Raised("AE", control, "Bed B is closed") [ "Bed B is closed", "the other patient's refusal is said")
+    Do $$$AssertEquals(..Raised("AE", control, "Bed B is closed"), "", "and the same again counted")
     Do ..SentFor(control, "UTPAT8", session + 2)
-    Do $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control, "No"), ..#RECEIVER, .problem)
-    Do $$$AssertTrue(problem [ control, "a newer message with the id is said again: " _ problem)
+    Do $$$AssertTrue(..Raised("AE", control, "Bed B is closed") [ control, "a newer message with the id is said again")
+}
+
+/// The bundle's time is up.
+Method Due()
+{
+    Set held = $GET(^Shutter.AlertIntake("ackheld", ..#RECEIVER))
+    If held '= "" Set $LIST(held, 2) = 0, ^Shutter.AlertIntake("ackheld", ..#RECEIVER) = held
+}
+
+/// A mark older than a day says nothing any more, on a quiet feed too, where nothing else clears it.
+Method TestAMarkIsGoodForADay()
+{
+    Set session = 999981000 + $RANDOM(900), control = "UTAGE" _ session
+    Do ..SentFor(control, "UTPAT6", session)
+    Do ..SentFor(control, "UTPAT7", session + 1)
+    For id = control, ..None() {
+        Do $$$AssertTrue(..Raised("AE", id, "No") [ id, "said")
+        Do ..Back("acksaid", 86000), ..Back("ackday", 86000)
+        Do $$$AssertEquals(..Raised("AE", id, "No"), "", "not again within the day")
+        Do ..Back("acksaid", 500), ..Back("ackday", 500)
+        Do $$$AssertTrue(..Raised("AE", id, "No") [ id, "and again after it")
+    }
+}
+
+/// A storm: ten alerts, then one with the count of the rest, and what each was in the event log. None is lost.
+Method TestAStormIsOneAlertWithACount()
+{
+    Set raised = 0, last = ""
+    For i = 1:1:200 { Set one = ..Raised("AE", "", "Order " _ i _ " rejected") If one '= "" Set raised = raised + 1, last = one }
+    Do $$$AssertEquals(raised, 10, "ten one by one")
+    Do $$$AssertTrue((last [ "Order 10 rejected") && (last [ "event log"), "the tenth says where the rest go: " _ last)
+    Do $$$AssertEquals(..Raised("CA", "ANY"), "", "nothing before the ten minutes are up")
+    Do ..Due()
+    Set held = ..Raised("CA", "ANY")
+    Do $$$AssertTrue((held [ "190 more refusal(s)") && (held [ "rejected") && (held [ "182 more"), "one alert with the count, on any acknowledgement: " _ held)
+    &sql(SELECT COUNT(*) INTO :n FROM Ens_Util.Log WHERE SourceMethod = 'Hold' AND Text LIKE '%Order 200 rejected%')
+    Do $$$AssertTrue(n > 0, "each is in the event log")
+    // The bundle never rides on a forward, whose caller reads no problem.
+    Set session = 999979000 + $RANDOM(900), control = "UTRIDE" _ session
+    Do ..SentFor(control, "UTPATC", session)
+    Do ..Raised("AE", "", "Order 201 rejected"), ..Due()
+    Set f = $CLASSMETHOD("Shutter.Intake.AckMatch", "ForwardFor", ..Ack("AE", control, "No"), ..#RECEIVER, .problem)
+    Do $$$AssertTrue($ISOBJECT(f) && (problem = ""), "a case, and the bundle waits")
+    Do $$$AssertTrue(..Raised("AA", "ANY") [ "1 more refusal(s)", "for the next")
+}
+
+/// One delivery refused again by the feed: the same words are its case's, others are news.
+Method TestOtherWordsForADeliveryWithACaseAreSaid()
+{
+    Set session = 999977000 + $RANDOM(900), control = "UTWORDS" _ session
+    Do ..SentFor(control, "UTPATD", session)
+    Set f = $CLASSMETHOD("Shutter.Intake.AckMatch", "ForwardFor", ..Ack("AE", control, "Bed closed"), ..#RECEIVER, .problem)
+    Do $$$AssertTrue($ISOBJECT(f), "the first has its case")
+    Do $$$AssertEquals(..Raised("AE", control, "Bed closed"), "", "the same again: nothing")
+    Do $$$AssertTrue(..Raised("AE", control, "Patient merged") [ "Patient merged", "other words: said")
+    Do $$$AssertEquals(..Raised("AE", control, "Patient merged"), "", "once")
+}
+
+/// What a release before 1.5.3 handed over, delivered again since: a Resend's header is newer than the hand-over, a Resubmit's
+/// was completed after it. Both refusals are said, with no header on record.
+Method TestALaterDeliveryIsToldFromAnEarlierReleasesMark()
+{
+    Set ap = "Shutter.Intake.AlertProcess"
+    For way = "Resend", "Resubmit", "neither" {
+        Set session = 999975000 + $RANDOM(900), control = "UTUPG" _ way _ session
+        Set h = ..SentFor(control, "UTPATE", session), body = h.MessageBodyId
+        Set h.TimeCreated = $ZDATETIME($HOROLOG - 1 _ "," _ 3600, 3), h.Status = $SELECT(way = "neither": 9, 1: 5), h.TimeProcessed = h.TimeCreated
+        Do h.%Save()
+        Do $CLASSMETHOD(ap, "MarkHanded", session, ..#RECEIVER, control), $CLASSMETHOD(ap, "MarkSeen", session, ..#RECEIVER)
+        Set ^Shutter.AlertIntake("handed", session, ..#RECEIVER _ "|" _ control) = ##class(Shutter.Util.Time).EpochSeconds() - 600
+        If way = "Resend" Set h = ..Header(body, session), h.TimeCreated = $ZDATETIME($ZTIMESTAMP, 3) Do h.%Save()
+        If way = "Resubmit" Set h.Status = 9, h.TimeProcessed = $ZDATETIME($ZTIMESTAMP, 3) Do h.%Save()
+        Set said = ..Raised("AE", control, "Closed")
+        If way = "neither" { Do $$$AssertEquals(said, "", "the delivery that was handed over: nothing") }
+        Else { Do $$$AssertTrue((said [ ("header " _ h.%Id())) && (said [ "Closed"), way _ ": said: " _ said) }
+    }
 }
 
 /// What a release before 1.5.3 handed over has no header on record: a repeated refusal just after the upgrade is no alarm.
