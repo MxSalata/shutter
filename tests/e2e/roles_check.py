@@ -355,6 +355,17 @@ def main():
         print(f"{len(failures)} of {checks[0]} failed")
         return 1
     saved = {k: v for k, v in view["profile"].items() if k != "version"}
+    # The groups (CONTRACTS 21): everybody signed in reads them, an act needs an approver, before the group is looked for.
+    status, body = operator.call("GET", "/groups")
+    check("operator: GET /groups is 200 with the parts of Group Watch", status == 200 and len((body or {}).get("parts", [])) == 5, f"{status} {body}")
+    status, body = operator.call("GET", "/answers")
+    check("operator: GET /answers is 200", status == 200 and isinstance((body or {}).get("receivers"), list), f"{status} {body}")
+    status, body = operator.call("POST", "/groups/999999999/acts", {"act": "close", "version": 1, "reason": "x"})
+    check("operator: POST /groups/{id}/acts is 403 forbidden, naming Shutter_Approve", status == 403 and error_of(body) == "forbidden" and "Shutter_Approve" in (body or {}).get("detail", ""), f"{status} {body}")
+    status, body = approver.call("POST", "/groups/999999999/acts", {"act": "close", "version": 1, "reason": "x"}, csrf=False)
+    check("approver: POST /groups/{id}/acts without X-Requested-With is 403 csrf", status == 403 and error_of(body) == "csrf", f"{status} {body}")
+    status, body = approver.call("POST", "/groups/999999999/acts", {"act": "close", "version": 1, "reason": "x"})
+    check("approver: the same on a group that is not there is 404", status == 404 and error_of(body) == "not_found", f"{status} {body}")
     status, body = operator.call("PUT", "/site-profile", {**saved, "expectedVersion": view["version"]})
     check("operator: PUT /site-profile is 403 forbidden", status == 403 and error_of(body) == "forbidden", f"{status} {body}")
 
