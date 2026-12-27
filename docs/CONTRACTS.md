@@ -2203,8 +2203,10 @@ needs only the packages `Shutter.Intake` and `Shutter.Util` for the forwarder an
   so one delivery at one receiver reaches Shutter once by either route (the process passes `session` as the completion key and calls
   `AlertProcess.ForwardAnswered`). `problem` says why a code that needed a forward has none; the process raises it. Two cases since
   v1.75: a second, different message under that control id among those read (another body and text, and not the same patient in
-  the same session), so the code could answer either; and a delivery later than the one handed to Shutter for that session (it
-  failed, was sent again and taken, and is refused now), said once per delivery. Neither problem names a patient. Nothing waits for an
+  the same session or with the same MSH-9), so the code could answer either; and a delivery later than the one handed to
+  Shutter for that session (it failed, was sent again and taken, and is refused now), be it a new header (Resend) or the same
+  one completed since (Resubmit). Neither names a patient. Every problem that names a message or a control id is given once a
+  day for its message and cause; after that the call answers no forward and no problem. Nothing waits for an
   acknowledgement that never comes.
 - **The demo hospital** (shape A as a judge sees it): the image also creates the namespace `HOSPITAL` (`src/Shutter/Installer.cls`;
   `SELECT Shutter.Installer_RunHospital('SHUTTER')` on an instance that has Shutter) with the packages `Shutter.Intake`,
@@ -3051,14 +3053,22 @@ The AI Hub build only: the core edition has no `%AI.MCP.Service`, and the Doctor
   every text (headlines, outcomes, plan summaries, gate details, events) goes through the model view's tokens (9), as
   the board's does. An unknown case or incident answers `{error: "not_found"}`.
 - **What is learnt before a text goes** (v1.75). Most cases settle by rules or site policy, with no agent and so no token
-  map yet. So each answer about a case first has the map learn the case's own fields, the identifiers of its HL7 message,
-  those of every snapshot, and the visit and patient numbers the answer's texts name (`encounter X`, `visit X`, `patient
-  X`, `belongs to X`, an operation key). Then every string and number outside a fixed list of keys (states, codes, ids,
-  times) is masked, and a ten-digit number still there, written as an NHS number is, becomes `(number withheld)`. When the
+  map yet. So each answer about a case first has the map learn the case's own fields, the identifiers of its HL7 message
+  and those of every snapshot. Beside the map, and not stored, it gathers the message's other numbers (PID-2, 4, 18 to 21;
+  MRG-1 to 6; PV1-5, 19 and 50) and those the answer's texts name (after `encounter`, `visit`, `patient`, `MRN`, `NHS`,
+  `hospital`, `episode`, `spell`, `account`, `belongs to`, or in an operation key). Then every string and number outside a
+  fixed list of keys (states, codes, ids, times) is masked, the evidence tools' answers too: a value of the map becomes its
+  token, any other `(number withheld)`, and so does a ten-digit number still there, written as an NHS number is.
+  **Where a number starts and ends** is wider than the board's rule (9), which leaves a number that `_` or `-` joins to
+  something: punctuation never matters, so a file name, a control id, a path, a URL, JSON and XML hide it. A value of six
+  digits or more is hidden anywhere, grouped or inside a longer run of digits; a shorter one of five characters or more next
+  to letters but not to another digit; one of three or four only by itself. Leading zeros may be more or fewer. SHA-256
+  digests are left. Shutter hides a wrong number rather than let a right one go. When the
   message can't be read, the tool answers `{error: "identifiers_not_known"}`, and `ListCases` gives the row with an empty
   `headline` and `withheld`. An incident chain's `outcome`, which quotes a case's headline, is masked with the map of each
-  of its cases. A precedent's `retiredReason`, a person's typed words, stays in IRIS. An identifier written in a text in
-  none of these ways, and held nowhere in the case, would still go.
+  of its cases. A precedent's `retiredReason`, a person's typed words, stays in IRIS. A number held
+  nowhere in the case and named by none of those words would still go, and so would one of one or two characters, one
+  encoded (Base64, for example), and a name or a birth date in a form the message does not have.
 - **The audit.** Every call writes a `Shutter.Store.PublishCall` row: `at`, `user` (the IRIS user the gateway
   authenticated), `tool`, `target` (the case or incident id, or the list's filter), `version` (the case's version when it
   was read) and `durationMs`; never the answer. The Doctor's `publish.calls_today` counts them; `Health()` reports the
@@ -3699,7 +3709,7 @@ That `If-Match` or an approval makes the write idempotent; that a verified versi
 ## Changes
 
 - v1.75, 27 Dec 2026: 15: the publisher learns a case's identifiers before any text leaves, and its answers live in
-  `Shutter.Publish.Answers`, which the core has too. 18: a recovery write a restart cut off is answered `uncertain`
+  `Shutter.Publish.Answers` (and the evidence tools' bodies in `Shutter.Util.CaseEvidence`), which the core has too. 18: a recovery write a restart cut off is answered `uncertain`
   (`write_cut_off`), never refused. 11: an acknowledgement that could answer two messages, or that refuses a resend, raises
   a `problem`. 5: an escalation email that could not be queued reads `failed`, and one cut off during its send is not sent
   twice.
