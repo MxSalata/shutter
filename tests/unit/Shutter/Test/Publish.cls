@@ -56,8 +56,10 @@ Method OnBeforeOneTest(testname As %String) As %Status
     Set checks = [{"check": "identity", "result": "pass", "reason_code": "IDENTITY_MATCHES", "detail": "The receiver's encounter ENC-9203 belongs to MRN9203 (HOSP), NHS 999 100 1026"}]
     Set sc = ##class(Shutter.Store.GateDecision).Create(c, p, "proposal", "1", "pass", checks, "Passed for ENC-9203", .d)
     Quit:$$$ISERR(sc) sc
-    Set c.CurrentSnapshot = s, c.CurrentPlan = p
+    Set c.CurrentPlan = p
     Set sc = c.%Save()
+    Quit:$$$ISERR(sc) sc
+    Set sc = c.SetSnapshot(s)
     Quit:$$$ISERR(sc) sc
     // Texts naming what no evidence row holds: another visit of the patient, and the bed's occupant.
     Do ##class(Shutter.Store.CaseEvent).Append(c, "note", "", "", "Another visit for patient MRN9203 (HOSP): a transfer (ADT^A02) on visit ENC-9299 timed 2026-10-15T09:00:00Z", "system", "")
