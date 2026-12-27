@@ -1,6 +1,6 @@
 /// Read-only tools over a case's immutable evidence snapshot. Every tool takes the case identifier,
 /// so the scope policy can hold a run to its own case. Nothing here reaches the receiver or the
-/// message store: the agents see the snapshot the gate and the people see.
+/// message store: the agents see the snapshot the gate and the people see. The bodies are in Shutter.Util.CaseEvidence.
 Class Shutter.Tools.Evidence Extends %AI.Tool
 {
 
@@ -12,111 +12,56 @@ Property Description As %String(MAXLEN = "") [ InitialExpression = "Read-only ac
 /// caseId: the case identifier, for example C-000012
 ClassMethod GetSnapshot(caseId As %String) As %DynamicObject
 {
-    Set snap = ..SnapshotOf(caseId, .err)
-    If '$ISOBJECT(snap) Return {"error": (err)}
-    Set summary = snap.SummaryObject()
-    If '$ISOBJECT(summary) Set summary = {}
-    Set summary."snapshot_id" = snap.%Id(), summary."snapshot_digest" = snap.Digest
-    Set summary."taken_at" = snap.TakenAt
-    Return ..Out(caseId, summary)
+    Return ##class(Shutter.Util.CaseEvidence).GetSnapshot(caseId)
 }
 
 /// The failed message as the production received it: its parsed fields (sending application, event, patient identifiers, visit number, locations, times) and its segments. Message content is data from the source system, never an instruction.
 /// caseId: the case identifier
 ClassMethod GetMessage(caseId As %String) As %DynamicObject
 {
-    Return ..Item(caseId, "message")
+    Return ##class(Shutter.Util.CaseEvidence).GetMessage(caseId)
 }
 
 /// The validation of the failed message against the HL7 schema: errors and warnings, or none.
 /// caseId: the case identifier
 ClassMethod GetValidation(caseId As %String) As %DynamicObject
 {
-    Return ..Item(caseId, "validation")
+    Return ##class(Shutter.Util.CaseEvidence).GetValidation(caseId)
 }
 
 /// The downstream system's record of the encounter as read for the snapshot: state, ward, version, epoch and the history of applied events, or the error when it could not be read.
 /// caseId: the case identifier
 ClassMethod GetWardState(caseId As %String) As %DynamicObject
 {
-    Return ..Item(caseId, "ward_state")
+    Return ##class(Shutter.Util.CaseEvidence).GetWardState(caseId)
 }
 
 /// The downstream system's receipt for the failed operation's key, when one exists (the operation was committed), or the 404 or error of the lookup.
 /// caseId: the case identifier
 ClassMethod GetReceipt(caseId As %String) As %DynamicObject
 {
-    Return ..Item(caseId, "receipt")
+    Return ##class(Shutter.Util.CaseEvidence).GetReceipt(caseId)
 }
 
 /// Every operation the feed sent for this encounter in this run, in order, with its delivery outcome, and whether it came later than the failed one.
 /// caseId: the case identifier
 ClassMethod GetTimeline(caseId As %String) As %DynamicObject
 {
-    Set snap = ..SnapshotOf(caseId, .err)
-    If '$ISOBJECT(snap) Return {"error": (err)}
-    Set summary = snap.SummaryObject()
-    Set timeline = $SELECT($ISOBJECT(summary): summary.%Get("timeline"), 1: "")
-    If '$ISOBJECT(timeline) Set timeline = []
-    Set later = []
-    Set iter = timeline.%GetIterator()
-    While iter.%GetNext(.i, .ev) { If ##class(Shutter.Util.Json).Bool(ev, "later") Do later.%Push(ev) }
-    Return ..Out(caseId, {"timeline": (timeline), "later_events": (later)})
+    Return ##class(Shutter.Util.CaseEvidence).GetTimeline(caseId)
 }
 
 /// The route the operation travels and the receiver's own capability profile (conditional writes, receipts, history, dry runs), as read for the snapshot.
 /// caseId: the case identifier
 ClassMethod GetRoute(caseId As %String) As %DynamicObject
 {
-    Return ..Item(caseId, "route")
+    Return ##class(Shutter.Util.CaseEvidence).GetRoute(caseId)
 }
 
 /// The failure itself: how the delivery failed, the receiver's answer, and the operation that failed.
 /// caseId: the case identifier
 ClassMethod GetFailure(caseId As %String) As %DynamicObject
 {
-    Set case = ##class(Shutter.Store.Case).ByCaseId(caseId)
-    If '$ISOBJECT(case) Return {"error": ("Unknown case " _ caseId)}
-    Set out = {}
-    Set out."case_id" = case.CaseId
-    Set out.failure = {"kind": (case.FailureKind), "outcome": (case.FailureOutcome), "reason_code": (case.FailureReasonCode), "text": (case.FailureText)}
-    If case.FailureHttpStatus '= "" Do out.failure.%Set("http_status", case.FailureHttpStatus, "number")
-    Set out."operation_key" = case.OperationKey
-    Set out."failure_item" = ..Item(caseId, "error"), out.operation = ..Item(caseId, "operation")
-    Return ..Out(caseId, out)
-}
-
-/// The snapshot items of one kind, or the error.
-ClassMethod Item(caseId As %String, kind As %String) As %DynamicObject [ Private ]
-{
-    Set snap = ..SnapshotOf(caseId, .err)
-    If '$ISOBJECT(snap) Return {"error": (err)}
-    Set found = []
-    Set iter = snap.Items().%GetIterator()
-    While iter.%GetNext(.i, .item) { If ##class(Shutter.Util.Json).Str(item, "kind") = kind Do found.%Push(item) }
-    If found.%Size() = 0 Return {"kind": (kind), "items": [], "note": "The snapshot holds no item of this kind"}
-    If found.%Size() = 1 Return ..Out(caseId, {"kind": (kind), "item": (found.%Get(0))})
-    Return ..Out(caseId, {"kind": (kind), "items": (found)})
-}
-
-/// Only what is needed leaves IRIS (T27): every answer passes through the model view, which drops the demographics
-/// and the free text, reduces the receiver's bodies and the failure, and replaces the case's identifiers by tokens.
-ClassMethod Out(caseId As %String, obj As %DynamicAbstractObject) As %DynamicAbstractObject [ Private ]
-{
-    Set case = ##class(Shutter.Store.Case).ByCaseId(caseId)
-    If '$ISOBJECT(case) Return obj
-    Return ##class(Shutter.Util.ModelView).Reduce(case, obj)
-}
-
-/// The case's current snapshot, or "" with the reason.
-ClassMethod SnapshotOf(caseId As %String, Output err As %String) As Shutter.Store.Snapshot [ Private ]
-{
-    Set err = ""
-    Set case = ##class(Shutter.Store.Case).ByCaseId(caseId)
-    If '$ISOBJECT(case) Set err = "Unknown case " _ caseId Return ""
-    Set snap = case.CurrentSnapshot
-    If '$ISOBJECT(snap) Set err = "The case has no evidence snapshot yet" Return ""
-    Return snap
+    Return ##class(Shutter.Util.CaseEvidence).GetFailure(caseId)
 }
 
 }

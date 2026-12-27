@@ -162,11 +162,7 @@ Method TestNoIdentifierLeavesForACaseNoAgentSaw()
         Do ..Forget()
         Set answer = $CLASSMETHOD(t, tool, ..#CASEID)
         Do ..HoldsNone(answer, tool)
-        If ##class(%Dictionary.CompiledClass).%ExistsId("Shutter.Tools.Evidence") {
-            Do $$$AssertNotTrue(answer.%GetTypeOf("error") = "string", tool _ " answers, the identifiers learnt first: " _ $EXTRACT(answer.%ToJSON(), 1, 300))
-        } Else {
-            Do $$$AssertEquals(answer.error, "not_available", tool _ " says the core has no evidence tools")
-        }
+        Do $$$AssertNotTrue(answer.%GetTypeOf("error") = "string", tool _ " answers, the identifiers learnt first: " _ $EXTRACT(answer.%ToJSON(), 1, 300))
     }
 }
 
@@ -232,6 +228,109 @@ Method TestTheToolClassAnswersTheSame()
     }
     Do ..HoldsNone($CLASSMETHOD(t, "GetIncident", ..#INCIDENTID), "Tools.GetIncident")
     Do $$$AssertTrue($CLASSMETHOD(t, "ListCases", "", "", 3).count <= 3, "ListCases takes its limit")
+}
+
+/// The case given numbers as a site has them: a hospital number with leading zeros, a visit with a letter before it, and the
+/// numbers a sender may keep in PID-2, PID-4 and PID-18, a second visit in PV1-50 and a mother's in PID-21.
+Method SiteNumbers() As Shutter.Store.Case
+{
+    Set text = "MSH|^~\&|PAS|HOSP|DOWNSTREAM|HOSP|20261015082000||ADT^A02^ADT_A02|V00778899-1|P|2.5.1<CR>EVN|A02|20261015082000||||20261015082000<CR>PID|1|EXT55501^^^CLINIC|00412345^^^HOSP^MR~9991001026^^^NHS^NH|ALT-7731~88120|OKAFOR^NGOZI||19800101|F||||||||||600123^^^HOSP|||20551<CR>PV1|1|I|WARD-B^BAY1^01^HOSP||||||||||||||||V00778899|||||||||||||||||||||||||||||||AV4410<CR>"
+    Set msg = ##class(EnsLib.HL7.Message).ImportFromString($REPLACE(text, "<CR>", $CHAR(13)), .sc)
+    Do msg.PokeDocType("2.5.1:ADT_A02")
+    Do $$$AssertStatusOK(msg.%Save(), "the message is saved")
+    Do ##class(EnsLib.HL7.Message).%DeleteId(..BodyId)
+    Set ..BodyId = msg.%Id(), h = ##class(Ens.MessageHeader).%OpenId(..HeaderId), h.MessageBodyId = msg.%Id()
+    Do h.%Save()
+    Set c = ##class(Shutter.Store.Case).ByCaseId(..#CASEID)
+    Set c.PatientId = "00412345", c.EncounterId = "V00778899", c.OperationKey = "PAS^HOSP^00412345^V00778899^transfer^2026-10-15T08:20:00Z", c.Headline = "The transfer was not delivered"
+    Do $$$AssertStatusOK(c.%Save(), "the case has the site's numbers")
+    Do ..Forget()
+    Quit c
+}
+
+/// What a text said to an MCP client, by the two tools that send a failure's words.
+Method Sends(c As Shutter.Store.Case, text As %String) As %String
+{
+    Set c.FailureText = text
+    Do c.%Save()
+    Set got = $CLASSMETHOD("Shutter.Publish.Answers", "GetCase", ..#CASEID).failureText
+    Set also = $CLASSMETHOD("Shutter.Publish.Answers", "GetFailure", ..#CASEID).failure.text
+    If got '= also Do $$$AssertEquals(also, got, "GetFailure says what GetCase says")
+    Quit got
+}
+
+/// Where a number starts and ends: file names, control ids, paths, URLs, JSON, XML, zeros dropped or added, groups.
+Method TestEveryFormOfANumberIsHidden()
+{
+    Set c = ..SiteNumbers()
+    For row = $LISTBUILD("cannot write 00412345_A02.hl7", "cannot write MRN-T1_A02.hl7"),
+        $LISTBUILD("control id PAS-00412345-0007 rejected", "control id PAS-MRN-T1-0007 rejected"),
+        $LISTBUILD("NHS-9991001026 not traced", "NHS-NHS-T1 not traced"),
+        $LISTBUILD("control id V00778899-2", "control id ENC-T1-2"),
+        $LISTBUILD("patient 00412345 visit V00778899", "patient MRN-T1 visit ENC-T1"),
+        $LISTBUILD("D:\in\adt\00412345\V00778899.hl7", "D:\in\adt\MRN-T1\ENC-T1.hl7"),
+        $LISTBUILD("/data/out/A02_00412345_20261015.hl7", "/data/out/A02_MRN-T1_20261015.hl7"),
+        $LISTBUILD("GET https://pas/api/patients/00412345/visits?visit=V00778899&n=1 404", "GET https://pas/api/patients/MRN-T1/visits?visit=ENC-T1&n=1 404"),
+        $LISTBUILD("GET /p?id%3D00412345%26v%3Dv00778899", "GET /p?id%3DMRN-T1%26v%3DENC-T1"),
+        $LISTBUILD("{""mrn"":""00412345"",""visit"":""V00778899""}", "{""mrn"":""MRN-T1"",""visit"":""ENC-T1""}"),
+        $LISTBUILD("{""mrn"":412345}", "{""mrn"":MRN-T1}"),
+        $LISTBUILD("<id>00412345</id><v>V00778899</v>", "<id>MRN-T1</id><v>ENC-T1</v>"),
+        $LISTBUILD("PID|1||00412345^^^HOSP^MR~9991001026^^^NHS", "PID|1||MRN-T1^^^HOSP^MR~NHS-T1^^^NHS"),
+        $LISTBUILD("MRN 412345 unknown", "MRN MRN-T1 unknown"),
+        $LISTBUILD("no match for 0000412345", "no match for MRN-T1"),
+        $LISTBUILD("MRN00412345X closed", "MRNMRN-T1X closed"),
+        $LISTBUILD("visit 778899 and V778899 and V-00778899", "visit ENC-T1 and ENC-T1 and ENC-T1"),
+        $LISTBUILD("NHS 999 100 1026, 999-100-1026, nhs9991001026", "NHS NHS-T1, NHS-T1, nhsNHS-T1"),
+        $LISTBUILD("hash #00412345; (00412345), 00412345.", "hash #MRN-T1; (MRN-T1), MRN-T1.") {
+        Set got = ..Sends(c, $LIST(row, 1))
+        Do $$$AssertEquals(got, $LIST(row, 2), $LIST(row, 1))
+    }
+    // Where the exact words matter less than that no number of theirs is left: hidden whole, or with what it is joined to.
+    For text = "/p?id=%2000412345", "id\u002000412345", "00412345202610150820.pdf", "batch 100412345", "004-12345", "0041 2345", "other NHS number 9991001018", "NHS-9991001018", "id%209991001018",
+        "external id EXT55501", "EXT-55501_1.pdf", "alternate ALT-7731", "alt7731.txt", "88120-A", "account 600123", "ACC_600123_x", "0600123", "mother 20551", "visit AV4410", "av-4410/2",
+        "visit: Q12-77 closed", "patient no. 70551 merged", "MRN 70551", "patients 70551 and 70552", "patientId=""70551""", "<encounterId>70551</encounterId>", "belongs to 70551, 70552" {
+        Set got = ..Sends(c, text), bare = $ZSTRIP($REPLACE($REPLACE(got, "-T1", ""), "-T2", ""), "*E", "", "0123456789")
+        Set left = ""
+        For core = "412345", "778899", "9991001026", "9991001018", "55501", "7731", "88120", "600123", "20551", "4410", "1277", "70551", "70552" { If bare [ core Set left = left _ core _ " " }
+        Do $$$AssertEquals(left, "", text _ " : " _ got)
+    }
+    // And a text with none of them is left as it is.
+    For text = "HTTP 422 at 2026-10-15T08:20:00Z, version 12, port 52773", "sha256:0041234500412345004123450041234500412345004123450041234500412345", "C-000012 waits on I-000003", "policy 2026-11-07.1, 70 s, header 4123", "NAME" {
+        Do $$$AssertEquals(..Sends(c, text), text, "left as it is: " _ text)
+    }
+}
+
+/// The three evidence tools' own answers, with the control id made of the visit's number and the receiver's words in it.
+Method TestTheEvidenceToolsHideTheSame()
+{
+    Set c = ..SiteNumbers(), t = "Shutter.Publish.Answers"
+    Set c.FailureText = "cannot write 00412345_A02.hl7 for EXT55501"
+    Do c.%Save()
+    Set s = ##class(Shutter.Store.Snapshot).Begin(c)
+    Do s.AddItem("error", "receiver", "2026-10-15T08:20:05Z", {"text": "V00778899-2 refused, account 600123"})
+    Set row = {"event": "transfer", "event_time": "2026-10-15T08:20:00Z", "operation_key": (c.OperationKey), "source_message_id": "V00778899-1", "later": true}
+    Set summary = {"case_id": (..#CASEID), "operation": {"operation_key": (c.OperationKey), "encounter_id": "V00778899", "patient_id": "00412345", "source_message_id": "PAS-00412345-0007"}, "message": {"message_control_id": "V00778899-1", "visit_number": "V00778899", "message_type": "ADT^A02"}, "ward_state": {"encounter_id": "V00778899", "version": 412345, "error": "held for 00412345_7"}, "timeline": [(row)]}
+    Do $$$AssertStatusOK(s.Seal(summary), "a snapshot")
+    Do $$$AssertStatusOK(c.SetSnapshot(s), "is the case's")
+    For tool = "GetEvidence", "GetFailure", "GetTimeline" {
+        Do ..Forget()
+        Set answer = $CLASSMETHOD(t, tool, ..#CASEID), text = answer.%ToJSON(), left = ""
+        For core = "412345", "778899", "9991001026", "55501", "600123" { If text [ core Set left = left _ core _ " " }
+        Do $$$AssertEquals(left, "", tool _ ": " _ $EXTRACT(text, 1, 1800))
+        Do $$$AssertNotTrue(answer.%GetTypeOf("error") = "string", tool _ " answers")
+    }
+    Do $$$AssertEquals($CLASSMETHOD(t, "GetEvidence", ..#CASEID).message."message_control_id", "ENC-T1-1", "a control id made of the visit keeps its shape")
+    Do $$$AssertEquals($CLASSMETHOD(t, "GetTimeline", ..#CASEID)."later_events".%Size(), 1, "and the timeline its rows")
+}
+
+/// The publisher stores only the tokens the board would have: what it alone hides is not in the map.
+Method TestTheBoardsTokensStayItsOwn()
+{
+    Set c = ..SiteNumbers()
+    Do ..Sends(c, "EXT55501 and visit 70551")
+    Set map = ##class(Shutter.Store.CaseToken).Map(c), held = ""
+    For i = 1:1:$LISTLENGTH(map) { Set held = held _ " " _ $LIST($LIST(map, i), 2) }
+    Do $$$AssertNotTrue((held [ "55501") || (held [ "70551"), "neither is stored:" _ held)
 }
 
 }

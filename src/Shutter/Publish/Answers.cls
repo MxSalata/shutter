@@ -292,42 +292,44 @@ ClassMethod IncidentRow(inc As Shutter.Store.Incident) As %DynamicObject [ Priva
 
 /// Keys whose values are Shutter's or the site's own fixed words, ids and times, never a text about a patient: they go as
 /// they are, so a patient called New does not change a state.
-Parameter FIXEDKEYS = ",caseId,caseState,state,mode,event,receiver,failureKind,failureReasonCode,failureOutcome,disposition,scenario,sourceNamespace,sourceProduction,sourceRoute,heldSchema,openedAt,updatedAt,closedAt,eventTime,at,createdAt,kind,fromState,toState,stage,result,check,reason_code,policyVersion,siteProfileVersion,catalogueVersion,catalogueEntry,digest,planDigest,payloadDigest,actionType,decision,incidentId,incident_id,incident_state,chain_kind,chain_policy,item_state,waitsOnCase,signature,conditions,";
+Parameter FIXEDKEYS = ",caseId,caseState,state,mode,event,receiver,failureKind,failureOutcome,disposition,scenario,sourceNamespace,sourceProduction,sourceRoute,heldSchema,openedAt,updatedAt,closedAt,eventTime,at,createdAt,kind,fromState,toState,stage,result,check,reason_code,policyVersion,siteProfileVersion,catalogueVersion,catalogueEntry,digest,planDigest,payloadDigest,actionType,decision,incidentId,incident_id,incident_state,chain_kind,chain_policy,item_state,waitsOnCase,signature,conditions,";
 
-/// What goes out for a case: every string and number of the answer with the case's identifiers replaced by the model
-/// view's tokens (CONTRACTS 9). The identifiers are learnt first, from the case's own message, its evidence and the answer
-/// itself, whether or not an agent ever looked at the case: site policy and rules settle most cases with no agent. When
-/// they can't be learnt nothing of the texts goes: an error in the answer's place or, for a row of a list, the row's fixed
-/// fields and a note.
-ClassMethod Masked(case As Shutter.Store.Case, answer As %DynamicObject, row As %Boolean = 0) As %DynamicObject [ Private ]
+/// What goes out for a case: every string and number of the answer with the patient's and the visits' numbers and names
+/// hidden. A value the case's map holds becomes the model view's token (CONTRACTS 9); one the map does not hold, another
+/// number of the patient's in the message or one a text names, becomes "(number withheld)". The values are gathered first,
+/// from the case, its message, its evidence and the answer itself, whether or not an agent ever looked at the case: site
+/// policy and rules settle most cases with no agent. When they can't be gathered nothing of the texts goes: an error in the
+/// answer's place or, for a row of a list, the row's fixed fields and a note.
+ClassMethod Masked(case As Shutter.Store.Case, answer As %DynamicObject, row As %Boolean = 0, fixed As %String = {..#FIXEDKEYS}) As %DynamicObject [ Private ]
 {
-    Set why = ..Learn(case, answer)
+    Set why = ..Learn(case, answer, .list)
     If why '= "" {
         If 'row Return ..Withheld(case, why)
         Set answer.headline = "", answer.withheld = why
         Return answer
     }
-    Set list = ##class(Shutter.Store.CaseToken).Map(case)
-    Return ..MaskNode(case, answer, list)
+    Return ..MaskNode(answer, list, fixed)
 }
 
-/// A chain's outcome with the identifiers of each of its cases replaced; when one can't be learnt, the words stay in IRIS.
+/// A chain's outcome with the numbers and names of each of its cases hidden; when one can't be learnt, the words stay in IRIS.
 ClassMethod ChainText(text As %String, items As %DynamicArray) As %String [ Private ]
 {
     If (text = "") || '$ISOBJECT(items) Return text
     Set it = items.%GetIterator()
     While it.%GetNext(, .item) {
         Set case = ##class(Shutter.Store.Case).ByCaseId(item.%Get("caseId"))
-        If '$ISOBJECT(case) || (..Learn(case, {"text": (text)}) '= "") Return "The outcome's words stay in IRIS: the identifiers of case " _ item.%Get("caseId") _ " can't be read"
-        Set text = ..MaskText(text, ##class(Shutter.Store.CaseToken).Map(case))
+        If '$ISOBJECT(case) || (..Learn(case, {"text": (text)}, .list) '= "") Return "The outcome's words stay in IRIS: the identifiers of case " _ item.%Get("caseId") _ " can't be read"
+        Set text = ..MaskText(text, list)
     }
     Return text
 }
 
-/// The case's identifiers learnt, or why they could not be. The map only grows, and a token once given stays.
-ClassMethod Learn(case As Shutter.Store.Case, answer As %DynamicObject) As %String [ Private ]
+/// Why the case's values can't be gathered, or "" with list: $LISTBUILD(what stands in, value, kind) each, the map's first, longest first.
+/// The token map learns what it would for the board and no more, so a board that reads the case later gets the tokens it
+/// always had; what only the publisher hides is not stored.
+ClassMethod Learn(case As Shutter.Store.Case, answer As %DynamicObject, Output list As %List) As %String [ Private ]
 {
-    Set why = ""
+    Set why = "", list = ""
     Try {
         Set known = {"operation_key": (case.OperationKey), "patient_id": (case.PatientId), "encounter_id": (case.EncounterId), "prior_patient_id": (case.PriorPatientId), "prior_encounter_id": (case.PriorEncounterId)}
         // Every snapshot: a later one can name a visit the first did not.
@@ -338,58 +340,105 @@ ClassMethod Learn(case As Shutter.Store.Case, answer As %DynamicObject) As %Stri
             Set summary = $SELECT($ISOBJECT(snapshot): snapshot.SummaryObject(), 1: "")
             If $ISOBJECT(summary) Do known.evidence.%Push(summary)
         }
-        // What the texts themselves name: another visit of the patient, or a bed's occupant, that no evidence row holds.
-        Set known.said = []
-        Do ..Said(answer, known.said)
         Set sc = ##class(Shutter.Util.ModelView).Learn(case, known)
         If $$$ISERR(sc) Set why = "The case's message can't be read for the identifiers to replace, so its texts stay in IRIS" Quit
-        If ##class(Shutter.Util.ModelView).Reduce(case, {}).%IsDefined("error") Set why = "The case's identifiers have no tokens, so its texts stay in IRIS"
+        If ##class(Shutter.Util.ModelView).Reduce(case, {}).%IsDefined("error") Set why = "The case's identifiers have no tokens, so its texts stay in IRIS" Quit
+        Set map = ##class(Shutter.Store.CaseToken).Map(case)
+        For i = 1:1:$LISTLENGTH(map) { Set one = $LIST(map, i), known($LIST(one, 2)) = "", list = list _ $LISTBUILD(one) }
+        Do ..InMessage(case, .more)
+        Do ..Said(answer, .more)
+        Set value = ""
+        For {
+            Set value = $ORDER(more(value)) Quit:value=""
+            If '$DATA(known(value)) Set bySize(-$LENGTH(value), value) = $LISTBUILD(..#WITHHELD, value, "")
+        }
+        Set size = ""
+        For {
+            Set size = $ORDER(bySize(size)) Quit:size=""
+            Set value = ""
+            For { Set value = $ORDER(bySize(size, value)) Quit:value=""  Set list = list _ $LISTBUILD(bySize(size, value)) }
+        }
     } Catch ex {
         Set why = "The case's identifiers could not be read, so its texts stay in IRIS"
     }
     Quit why
 }
 
-/// The visit and patient numbers an answer's texts name, as Shutter writes them (an operation key; "encounter X", "visit
-/// X", "belongs to X", "patient X"), one object each for the model view to learn. A value with no digit is a word, not a
-/// number, and a case's or an incident's own id is left.
-ClassMethod Said(node As %DynamicAbstractObject, out As %DynamicArray) [ Private ]
+/// What stands in for a number the case's map does not hold.
+Parameter WITHHELD = "(number withheld)";
+
+/// Every patient and visit number of the case's message, whatever field a sender keeps it in: PID-2, 3, 4, 18, 19, 20 and
+/// 21, MRG-1 to 6 and PV1-5, 19 and 50, each repetition's first component, of every such segment.
+ClassMethod InMessage(case As Shutter.Store.Case, ByRef more) [ Private ]
+{
+    Set header = $SELECT(case.SourceHeaderId = "": "", 1: ##class(Ens.MessageHeader).%OpenId(case.SourceHeaderId))
+    Quit:'$ISOBJECT(header)
+    Set msg = ##class(EnsLib.HL7.Message).%OpenId(header.MessageBodyId)
+    Quit:'$ISOBJECT(msg)
+    For i = 1:1 {
+        Set seg = msg.GetSegmentAt(i)
+        Quit:'$ISOBJECT(seg)
+        Set fields = $CASE(seg.GetValueAt(0), "PID": $LISTBUILD(2, 3, 4, 18, 19, 20, 21), "MRG": $LISTBUILD(1, 2, 3, 4, 5, 6), "PV1": $LISTBUILD(5, 19, 50), : "")
+        For f = 1:1:$LISTLENGTH(fields) {
+            Set field = seg.GetValueAt($LIST(fields, f))
+            For r = 1:1:$LENGTH(field, "~") { Do ..Take($PIECE($PIECE($PIECE(field, "~", r), "^", 1), "&", 1), .more) }
+        }
+    }
+}
+
+/// A value to hide, when it holds a digit and three characters or more; a case's or an incident's own id is left.
+ClassMethod Take(value As %String, ByRef more) [ Private ]
+{
+    Set value = $ZSTRIP(value, "<>W")
+    If ($LENGTH(value) < 3) || (value'?.E1N.E) || (value?1(1"C-",1"I-")6.N) Quit
+    Set more(value) = ""
+}
+
+/// The visit and patient numbers an answer's texts name: an operation key's, and what follows a word such as encounter,
+/// visit, patient, MRN, NHS, hospital, episode, spell, account or "belongs to", as a sentence, a field, JSON or XML writes it,
+/// with those joined to it by "and" or a comma.
+ClassMethod Said(node As %DynamicAbstractObject, ByRef more) [ Private ]
 {
     Set iter = node.%GetIterator()
     While iter.%GetNext(.key, .value) {
-        If $ISOBJECT(value) Do ..Said(value, out) Continue
+        If $ISOBJECT(value) Do ..Said(value, .more) Continue
         Continue:node.%GetTypeOf(key)'="string"
         Set pos = 1
         For {
-            Set at = $LOCATE(value, "(?i)\b(encounter|visit|patient|belongs to)(?: number| id)? ([A-Za-z0-9][A-Za-z0-9_./-]*)", pos, after, found)
+            Set at = $LOCATE(value, "(?i)(?:encounter|visit|patient|mrn|nhs|hospital|episode|spell|account|belongs to)s?[ _-]?(?:no|number|num|identifier|id)?[\s""'\\:=#.>-]{1,5}(?=[A-Za-z0-9])", pos, after)
             Quit:at=0
-            Set pos = after
-            Set word = $ZCONVERT($PIECE(found, " ", 1), "L"), number = $ZSTRIP($PIECE(found, " ", *), ">", "./-")
-            Continue:(number'?.E1N.E)||(number?1(1"C-",1"I-")1.N)
-            If (word = "encounter") || (word = "visit") { Do out.%Push({"encounter_id": (number)}) } Else { Do out.%Push({"patient_id": (number)}) }
+            Set pos = after, rest = $EXTRACT(value, after, after + 999)
+            For {
+                Quit:$LOCATE(rest, "^[A-Za-z0-9][A-Za-z0-9_./-]*", 1, end, number)=0
+                Do ..Take($ZSTRIP(number, ">", "./-"), .more)
+                Set rest = $EXTRACT(rest, end, *)
+                Quit:$LOCATE(rest, "^(?:,? and |, ?)(?=[A-Za-z0-9])", 1, end)=0
+                Set rest = $EXTRACT(rest, end, *)
+            }
         }
         If $LENGTH(value, "^") > 4 {
             For i = 1:1:$LENGTH(value, " ") {
                 Set word = $PIECE(value, " ", i)
-                If $LENGTH(word, "^") > 4 Do out.%Push({"operation_key": (word)})
+                If $LENGTH(word, "^") > 4 Do ..Take($PIECE(word, "^", 3), .more), ..Take($PIECE(word, "^", 4), .more)
             }
         }
     }
 }
 
-/// An answer with every string outside FIXEDKEYS masked, and every number of five digits or more that is an identifier
-/// (a version or a count is short).
-ClassMethod MaskNode(case As Shutter.Store.Case, node As %DynamicAbstractObject, list As %List) As %DynamicAbstractObject [ Private ]
+/// An answer with every string outside the fixed keys masked, and every number of five digits or more that one of the
+/// values would hide (a version or a count is short).
+ClassMethod MaskNode(node As %DynamicAbstractObject, list As %List, fixed As %String) As %DynamicAbstractObject [ Private ]
 {
     Set isArray = node.%IsA("%DynamicArray"), out = $SELECT(isArray: [], 1: {}), iter = node.%GetIterator()
     While iter.%GetNext(.key, .value) {
         Set type = node.%GetTypeOf(key)
         If $ISOBJECT(value) {
-            Set value = ..MaskNode(case, value, list)
-        } ElseIf (type = "string") && (isArray || '(..#FIXEDKEYS [ ("," _ key _ ","))) {
+            Set value = ..MaskNode(value, list, fixed)
+        } ElseIf (type = "string") && (isArray || '(fixed [ ("," _ key _ ","))) {
             Set value = ..MaskText(value, list)
         } ElseIf (type = "number") && ($LENGTH(value) > 4) {
-            For i = 1:1:$LISTLENGTH(list) { If $LIST($LIST(list, i), 2) = value Set value = $LIST($LIST(list, i), 1), type = "string" Quit }
+            Set text = ..MaskText(value, list)
+            If text '= value Set value = text, type = "string"
         }
         If isArray {
             If $ISOBJECT(value) { Do out.%Push(value) } Else { Do out.%Push(value, type) }
@@ -402,22 +451,107 @@ ClassMethod MaskNode(case As Shutter.Store.Case, node As %DynamicAbstractObject,
     Quit out
 }
 
-/// A text with each identifier of the map replaced by its token, as the model view does it (whatever its case from three
-/// characters), then any ten-digit number left, written as an NHS number is.
+/// Where a digit run may start: not after another digit, unless those digits end a URL's or a JSON string's escape.
+Parameter RUNSTART = "(?:(?<![0-9])|(?<=%[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4}))";
+
+/// A text with each value of the list hidden wherever it stands (PatternsOf says where), then any ten-digit number left,
+/// written as an NHS number is. A SHA-256 digest and a token already there are set aside first, so neither is broken up.
+/// What stands in goes in as one private character and is spelt out at the end, so no value is looked for inside it.
 ClassMethod MaskText(text As %String, list As %List) As %String [ Private ]
 {
     If text = "" Quit text
+    Set text = $TRANSLATE(text, $CHAR(63000)), kept = 0, pos = 1
+    For {
+        Set at = $LOCATE(text, "(?:sha256:[0-9A-Fa-f]{64}|\b(?:MRN|NHS|PID|ENC|VISIT|NAME|DOB)-T[0-9]+\b)", pos, after, found)
+        Quit:(at=0)||(kept>1999)
+        Set kept = kept + 1, kept(kept) = found
+        Set text = $EXTRACT(text, 1, at - 1) _ $CHAR(61000 + kept) _ $EXTRACT(text, after, *), pos = at + 1
+    }
     For i = 1:1:$LISTLENGTH(list) {
-        Set one = $LIST(list, i)
-        Set text = ##class(Shutter.Util.ModelView).ReplaceBounded(text, $LIST(one, 2), $LIST(one, 1), $LENGTH($LIST(one, 2)) > 2)
+        Set one = $LIST(list, i), patterns = ..PatternsOf($LIST(one, 2), $LIST(one, 3))
+        For p = 1:1:$LISTLENGTH(patterns) {
+            Set pos = 1
+            For {
+                Set at = $LOCATE(text, $LIST(patterns, p), pos, after, found)
+                Quit:at=0
+                // Inside a longer number it may be somebody else's: hidden, and not given this one's token.
+                Set same = ..Digits(found) = ..Digits($LIST(one, 2))
+                If p > 1 Set same = ..Digits($LIST(one, 2)) [ ..Digits(found)
+                Set text = $EXTRACT(text, 1, at - 1) _ $CHAR($SELECT(same && ($LIST(one, 1) '= ..#WITHHELD): 57344 + i, 1: 63000)) _ $EXTRACT(text, after, *), pos = at + 1
+            }
+        }
     }
     Set pos = 1
     For {
-        Set at = $LOCATE(text, "(?<![A-Za-z0-9.-])[0-9]{3}[ -]?[0-9]{3}[ -]?[0-9]{4}(?![A-Za-z0-9-])", pos, after)
+        Set at = $LOCATE(text, ..#RUNSTART _ "[0-9]{3}[ .-]?[0-9]{3}[ .-]?[0-9]{4}(?![0-9])", pos, after)
         Quit:at=0
-        Set text = $EXTRACT(text, 1, at - 1) _ "(number withheld)" _ $EXTRACT(text, after, *), pos = at + 17
+        Set text = $EXTRACT(text, 1, at - 1) _ $CHAR(63000) _ $EXTRACT(text, after, *), pos = at + 1
     }
-    Quit text
+    For i = 1:1:$LISTLENGTH(list) { Set text = $REPLACE(text, $CHAR(57344 + i), $LIST($LIST(list, i), 1)) }
+    For i = 1:1:kept { Set text = $REPLACE(text, $CHAR(61000 + i), kept(i)) }
+    Quit $REPLACE(text, $CHAR(63000), ..#WITHHELD)
+}
+
+/// A value's digits with the leading zeros dropped, to tell one number from another.
+ClassMethod Digits(value As %String) As %String [ Private ]
+{
+    Quit $ZSTRIP($ZSTRIP(value, "*E", "", "0123456789"), "<", "0")
+}
+
+/// Where a value starts and ends in a text, as one or two patterns: when in doubt it is hidden. Punctuation never matters,
+/// so a file name, a control id, a path, a URL, JSON and XML all hide it, and nor does upper or lower case.
+/// - Six digits or more: anywhere, in groups too ("999 100 1026"), and with the rest of a longer run of digits around it.
+/// - Fewer digits, five characters or more: next to letters, but not next to a digit, which makes another number.
+/// - Three or four characters: next to no letter or digit, or "A12" would be found in every digest.
+/// - Letters and digits ("MRN-1002"): whatever stands between them; and the digits alone when there are five or more.
+/// - Leading zeros may be more or fewer, fewer only when five digits or more are left, or letters stand before them.
+/// - A name (no digit): next to no letter; one of two letters only as written. A birth date: next to no letter or digit.
+ClassMethod PatternsOf(value As %String, kind As %String) As %List [ Private ]
+{
+    Set digits = $LENGTH($ZSTRIP(value, "*E", "", "0123456789")), size = $LENGTH($ZSTRIP(value, "*P")), edge = "[A-Za-z0-9]"
+    If digits = 0 {
+        Quit:$LENGTH(value)<3 $LISTBUILD("(?<![\p{L}0-9])" _ ..Quoted(value) _ "(?![\p{L}0-9])")
+        Quit $LISTBUILD("(?i)(?<!\p{L})" _ ..Quoted(value) _ "(?!\p{L})")
+    }
+    If kind = "DOB" Quit $LISTBUILD("(?<!" _ edge _ ")" _ ..Quoted(value) _ "(?!" _ edge _ ")")
+    // The value's runs of letters and of digits, whatever stands between them dropped.
+    Set runs = "", was = "", run = ""
+    For i = 1:1:$LENGTH(value) + 1 {
+        Set c = $EXTRACT(value, i), is = $SELECT(c = "": "", c?1N: "N", c?1P: "", 1: "A")
+        If (is '= was) && (run '= "") Set runs = runs _ $LISTBUILD(run), run = ""
+        Set was = is
+        If is '= "" Set run = run _ c
+    }
+    Set gap = "(?:[^A-Za-z0-9\uE000-\uF8FF]|%[0-9A-Fa-f]{2}){0,4}", group = $SELECT(digits > 5: "[ ._/-]?", 1: ""), body = "", longest = ""
+    For r = 1:1:$LISTLENGTH(runs) {
+        Set run = $LIST(runs, r)
+        If run'?1.N { Set piece = ..Quoted(run) } Else { Set piece = ..RunPattern(run, $SELECT(r > 1: 3, 1: 5), group) Set:$LENGTH(run)>$LENGTH(longest) longest = run }
+        Set body = body _ $SELECT(r > 1: gap, 1: "") _ piece
+    }
+    Set first = $LIST(runs, 1)?1.N, last = $LIST(runs, *)?1.N
+    Set left = $SELECT(first && (digits > 5): "[0-9]*", first && (size > 4): ..#RUNSTART, first: ..#RUNSTART _ "(?<![A-Za-z])", size > 4: "", 1: "(?<!" _ edge _ ")")
+    Set right = $SELECT(last && (digits > 5): "[0-9]*", last && (size > 4): "(?![0-9])", size > 4: "", 1: "(?!" _ edge _ ")")
+    Set out = $LISTBUILD("(?i)" _ left _ body _ right)
+    If ($LISTLENGTH(runs) > 1) && ($LENGTH($ZSTRIP(longest, "<", "0")) > 4) {
+        Set wide = $LENGTH($ZSTRIP(longest, "<", "0")) > 5
+        Set out = out _ $LISTBUILD($SELECT(wide: "[0-9]*", 1: ..#RUNSTART) _ ..RunPattern(longest, 5, $SELECT(wide: group, 1: "")) _ $SELECT(wide: "[0-9]*", 1: "(?![0-9])"))
+    }
+    Quit out
+}
+
+/// A run of digits, with more leading zeros or, when that leaves enough of them, fewer; group is what may stand between two.
+ClassMethod RunPattern(run As %String, enough As %Integer, group As %String) As %String [ Private ]
+{
+    Set core = $ZSTRIP(run, "<", "0"), out = "0*"
+    If $LENGTH(core) < enough Set core = run
+    For i = 1:1:$LENGTH(core) { Set out = out _ $SELECT(i > 1: group, 1: "") _ $EXTRACT(core, i) }
+    Quit out
+}
+
+/// A text taken literally in a pattern.
+ClassMethod Quoted(text As %String) As %String [ Private ]
+{
+    Quit "\Q" _ $REPLACE(text, "\E", "\E\\E\Q") _ "\E"
 }
 
 ClassMethod Withheld(case As Shutter.Store.Case, why As %String) As %DynamicObject [ Private ]
@@ -425,13 +559,16 @@ ClassMethod Withheld(case As Shutter.Store.Case, why As %String) As %DynamicObje
     Return {"caseId": (case.CaseId), "error": "identifiers_not_known", "detail": (why)}
 }
 
-/// One of the board's evidence tools (Shutter.Tools.Evidence, the AI Hub build's), as it answers a board member.
+/// The evidence keys that are Shutter's own ids, digests and times; what a receiver or a message said is a text.
+Parameter EVIDENCEKEYS = ",case_id,snapshot_id,snapshot_digest,taken_at,fresh_until,";
+
+/// One of the board's evidence tools, as it answers a board member (Shutter.Util.CaseEvidence), then masked as every other
+/// answer is: the model view leaves a number that "_" or "-" joins to something else, such as a control id's.
 ClassMethod Evidence(tool As %String, case As Shutter.Store.Case) As %DynamicObject [ Private ]
 {
-    If '##class(%Dictionary.CompiledClass).%ExistsId("Shutter.Tools.Evidence") Return {"caseId": (case.CaseId), "error": "not_available", "detail": "The evidence tools are part of the AI Hub build"}
-    Set why = ..Learn(case, {})
+    Set why = ..Learn(case, {}, .list)
     If why '= "" Return ..Withheld(case, why)
-    Return $CLASSMETHOD("Shutter.Tools.Evidence", tool, case.CaseId)
+    Return ..Masked(case, $CLASSMETHOD("Shutter.Util.CaseEvidence", tool, case.CaseId), 0, ..#EVIDENCEKEYS)
 }
 
 ClassMethod Unknown(caseId As %String) As %DynamicObject [ Private ]
