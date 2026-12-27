@@ -288,7 +288,7 @@ Method TestEveryFormOfANumberIsHidden()
     // Where the exact words matter less than that no number of theirs is left: hidden whole, or with what it is joined to.
     For text = "/p?id=%2000412345", "id\u002000412345", "00412345202610150820.pdf", "batch 100412345", "004-12345", "0041 2345", "other NHS number 9991001018", "NHS-9991001018", "id%209991001018",
         "external id EXT55501", "EXT-55501_1.pdf", "alternate ALT-7731", "alt7731.txt", "88120-A", "account 600123", "ACC_600123_x", "0600123", "mother 20551", "visit AV4410", "av-4410/2",
-        "visit: Q12-77 closed", "patient no. 70551 merged", "MRN 70551", "patients 70551 and 70552", "patientId=""70551""", "<encounterId>70551</encounterId>", "belongs to 70551, 70552" {
+        "visit: Q12-77 closed", "patient no. 70551 merged", "MRN 70551", "patients 70551 and 70552", "patientId=""70551""", "<encounterId>70551</encounterId>", "belongs to 70551, 70552", "MRN70551 closed", "70551 is the patient", "70551 (MRN)", "the patient with MRN of 70551", "patients (70551) and (70552)", "[NHS] 999,100,1018" {
         Set got = ..Sends(c, text), bare = $ZSTRIP($REPLACE($REPLACE(got, "-T1", ""), "-T2", ""), "*E", "", "0123456789")
         Set left = ""
         For core = "412345", "778899", "9991001026", "9991001018", "55501", "7731", "88120", "600123", "20551", "4410", "1277", "70551", "70552" { If bare [ core Set left = left _ core _ " " }
@@ -331,6 +331,80 @@ Method TestTheBoardsTokensStayItsOwn()
     Set map = ##class(Shutter.Store.CaseToken).Map(c), held = ""
     For i = 1:1:$LISTLENGTH(map) { Set held = held _ " " _ $LIST($LIST(map, i), 2) }
     Do $$$AssertNotTrue((held [ "55501") || (held [ "70551"), "neither is stored:" _ held)
+}
+
+/// Every way a text may write a number, made up of its parts instead of picked: what stands between the digits, the bracket or
+/// quote around it, the word before it and that word's case. First the case's own numbers in groups, then other patients',
+/// a new number in each form, so none is hidden because another form named it.
+Method TestEveryFormOfALabelledNumberIsHidden()
+{
+    Set c = ..SiteNumbers(), nb = $CHAR(160)
+    Set seps = $LISTBUILD("", " ", "  ", $CHAR(9), ",", ", ", ".", "-", "--", "_", "/", "\", ":", ";", "'", "|", nb, $CHAR(8239), $CHAR(8209), $CHAR(8211), $CHAR(8203), " - ", ") ", "%20", "\u00a0", "&nbsp;", "&#160;")
+    Set wraps = $LISTBUILD(" #", "(#)", " (#)", "[#]", " {#}", "<#>", " ""#""", "'#'", "=#", ": #", "|#|", "_#_", "-#", "%20#", " (#", "&quot;#&quot;", nb _ "#", " #" _ nb, "...#")
+    Set labels = $LISTBUILD("patient", "patients", "patient id", "patient id is", "patientId", "patient's number:", "patient_no", "MRN", "MRN no.", "NHS", "NHS number", "nhs no. is", "visit", "visit number", "visit was", "encounter", "encounterId", "encounter id:", "hospital number", "hospital no", "episode", "spell", "account", "admission", "belongs to", "PID")
+    // The case's own, in groups: no label is needed.
+    For own = "004 123 45", "999 100 1026", "V 007 788 99", "600 123" {
+        For s = 1:1:$LISTLENGTH(seps) { For w = 1:1:$LISTLENGTH(wraps) {
+            Set number = $REPLACE(own, " ", $LIST(seps, s))
+            Set form = "error at" _ $REPLACE($LIST(wraps, w), "#", number) _ " here", n = $GET(n) + 1
+            Set forms(n) = $LISTBUILD(form, $ZSTRIP($ZSTRIP(own, "*E", "", "0123456789"), "<", "0"))
+        } }
+    }
+    Do ..Forms(c, .forms, "the case's own numbers")
+    // Other patients': labels, their case, brackets; then each separator with each label.
+    Kill forms
+    Set n = 0, id = 70550
+    For l = 1:1:$LISTLENGTH(labels) { For case = "", "L", "U" { For w = 1:1:$LISTLENGTH(wraps) {
+        Set id = id + 7, n = n + 1, label = $LIST(labels, l)
+        If case '= "" Set label = $ZCONVERT(label, case)
+        Set forms(n) = $LISTBUILD("error: " _ label _ $REPLACE($LIST(wraps, w), "#", "00" _ id) _ " not found", id)
+    } } }
+    Do ..Forms(c, .forms, "labelled numbers")
+    Kill forms
+    Set n = 0, id = 310550
+    For l = 1:1:$LISTLENGTH(labels) { For s = 1:1:$LISTLENGTH(seps) {
+        Set id = id + 7, n = n + 1
+        Set forms(n) = $LISTBUILD("error: " _ $LIST(labels, l) _ " (" _ $EXTRACT(id, 1, 3) _ $LIST(seps, s) _ $EXTRACT(id, 4, 6) _ ") not found", id)
+    } }
+    Do ..Forms(c, .forms, "labelled numbers in groups")
+    // An NHS number's shape needs no label.
+    Kill forms
+    Set n = 0
+    For s = 1:1:$LISTLENGTH(seps) { For w = 1:1:$LISTLENGTH(wraps) {
+        Set n = n + 1, id = 4857773456 + (n * 11)
+        Set forms(n) = $LISTBUILD("seen" _ $REPLACE($LIST(wraps, w), "#", $EXTRACT(id, 1, 3) _ $LIST(seps, s) _ $EXTRACT(id, 4, 6) _ $LIST(seps, s) _ $EXTRACT(id, 7, 10)) _ " in the answer", id)
+    } }
+    Do ..Forms(c, .forms, "NHS numbers with no label")
+}
+
+/// Puts each form in an event of the case, 400 at a time, and says which numbers GetEvents lets out: each form's own, looked
+/// for in that form's text on its digits alone.
+Method Forms(c As Shutter.Store.Case, ByRef forms, what As %String = "")
+{
+    Set id = c.%Id(), n = $ORDER(forms(""), -1), left = 0, seen = 0, some = ""
+    Quit:n=""
+    For from = 1:400:n {
+        &sql(DELETE FROM Shutter_Store.CaseEvent WHERE "Case" = :id)
+        For i = from:1:$SELECT(from + 399 > n: n, 1: from + 399) { Do ##class(Shutter.Store.CaseEvent).Append(c, "note", "", "", "n" _ i _ "~" _ $LIST(forms(i), 1), "system", "") }
+        Do ..Forget()
+        Set it = $CLASSMETHOD("Shutter.Publish.Answers", "GetEvents", ..#CASEID, 500).events.%GetIterator()
+        While it.%GetNext(, .event) {
+            Set i = +$EXTRACT($PIECE(event.text, "~"), 2, *), text = $PIECE(event.text, "~", 2, *), seen = seen + 1
+            Set text = $REPLACE($REPLACE($REPLACE($REPLACE(text, "%20", ""), "\u00a0", ""), "&#160;", ""), "-T1", "")
+            If $ZSTRIP(text, "*E", "", "0123456789") [ $LIST(forms(i), 2) Set left = left + 1 If left < 25 Set some = some _ " || " _ $LIST(forms(i), 1) _ " -> " _ text
+        }
+    }
+    Do $$$AssertEquals(seen, n, what _ ": " _ n _ " forms answered")
+    Do $$$AssertEquals(left, 0, what _ ": let out " _ left _ " of " _ n _ some)
+}
+
+/// What stands beside such a word and is no number of a patient's stays: a date, a status, a case's id, a count.
+Method TestWordsBesideALabelStay()
+{
+    Set c = ..SiteNumbers()
+    For text = "patient not found, HTTP 404", "visit started 2026-10-15T08:20:00Z", "visit (2026-10-15) closed", "encounter C-000012", "version 12 for 3 patients", "patient check failed at 08:20:15 on port 52773" {
+        Do $$$AssertEquals(..Sends(c, text), text, "left as it is: " _ text)
+    }
 }
 
 }

@@ -386,42 +386,72 @@ ClassMethod InMessage(case As Shutter.Store.Case, ByRef more) [ Private ]
     }
 }
 
-/// A value to hide, when it holds a digit and three characters or more; a case's or an incident's own id is left.
+/// A value to hide, when it holds a digit and three characters or more; a case's or an incident's own id is left, and so
+/// is a date and a version or a field's place ("3.1").
 ClassMethod Take(value As %String, ByRef more) [ Private ]
 {
     Set value = $ZSTRIP(value, "<>W")
-    If ($LENGTH(value) < 3) || (value'?.E1N.E) || (value?1(1"C-",1"I-")6.N) Quit
+    If ($LENGTH(value) < 3) || (value'?.E1N.E) || (value?1(1"C-",1"I-")6.N) || (value?1.2N1"."1.2N) || (value?4N1"-"2N1"-"2N) || (value?4N1"-"2N1"-"2N1"T".E) Quit
     Set more(value) = ""
 }
 
-/// The visit and patient numbers an answer's texts name: an operation key's, and what follows a word such as encounter,
-/// visit, patient, MRN, NHS, hospital, episode, spell, account or "belongs to", as a sentence, a field, JSON or XML writes it,
-/// with those joined to it by "and" or a comma.
+/// What an escape writes in place of a character, a character that is neither a letter nor a digit (nor one of MaskText's own),
+/// or either: what may stand inside a number and between a word and its number.
+Parameter ESCAPE = "%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|&#x?[0-9A-Fa-f]{1,6};|&(?:nbsp|quot|apos|lt|gt|amp);";
+
+Parameter MARK = "[^A-Za-z0-9\uE000-\uF8FF]";
+
+/// The words a patient's or a visit's number follows or precedes, in any case, one or several.
+Parameter LABEL = "(?:encounter|visit|patient|person|mrn|nhs|hospital|episode|spell|account|admission|attendance|appointment|pid|chi|urn|unit (?:no|number)|case ?note|belongs to)";
+
+/// The visit and patient numbers an answer's texts name: an operation key's, and what stands beside one of the words of LABEL,
+/// as a sentence, a field, a key, JSON or XML writes it: in brackets or quotes, after "is", "no", "number", "id" and the like,
+/// and with those joined to it by "and" or a comma. A digit run of five or more right before the word counts too.
 ClassMethod Said(node As %DynamicAbstractObject, ByRef more) [ Private ]
 {
-    Set iter = node.%GetIterator()
+    Set iter = node.%GetIterator(), isArray = node.%IsA("%DynamicArray")
     While iter.%GetNext(.key, .value) {
         If $ISOBJECT(value) Do ..Said(value, .more) Continue
-        Continue:node.%GetTypeOf(key)'="string"
-        Set pos = 1
-        For {
-            Set at = $LOCATE(value, "(?i)(?:encounter|visit|patient|mrn|nhs|hospital|episode|spell|account|belongs to)s?[ _-]?(?:no|number|num|identifier|id)?[\s""'\\:=#.>-]{1,5}(?=[A-Za-z0-9])", pos, after)
-            Quit:at=0
-            Set pos = after, rest = $EXTRACT(value, after, after + 999)
-            For {
-                Quit:$LOCATE(rest, "^[A-Za-z0-9][A-Za-z0-9_./-]*", 1, end, number)=0
-                Do ..Take($ZSTRIP(number, ">", "./-"), .more)
-                Set rest = $EXTRACT(rest, end, *)
-                Quit:$LOCATE(rest, "^(?:,? and |, ?)(?=[A-Za-z0-9])", 1, end)=0
-                Set rest = $EXTRACT(rest, end, *)
-            }
-        }
+        Set type = node.%GetTypeOf(key)
+        Continue:(type'="string")&&(type'="number")
+        Do ..SaidIn($SELECT(isArray: "", 1: key _ "=") _ value, .more)
         If $LENGTH(value, "^") > 4 {
             For i = 1:1:$LENGTH(value, " ") {
                 Set word = $PIECE(value, " ", i)
                 If $LENGTH(word, "^") > 4 Do ..Take($PIECE(word, "^", 3), .more), ..Take($PIECE(word, "^", 4), .more)
             }
         }
+    }
+}
+
+ClassMethod SaidIn(text As %String, ByRef more) [ Private ]
+{
+    Set mark = "(?:" _ ..#ESCAPE _ "|" _ ..#MARK _ ")"
+    Set filler = "(?:(?:nos?|numbers?|num|nr|identifiers?|ids?|ref|reference|code|value|s|is|was|are|were|of|for|with|has|the|called|known|as)(?![A-Za-z]))"
+    Set after = "(?i)" _ ..#LABEL _ "s?(?:" _ mark _ "|" _ filler _ "){0,16}(?=[A-Za-z0-9])", pos = 1
+    For {
+        Set at = $LOCATE(text, after, pos, end)
+        Quit:at=0
+        Set pos = end, rest = $EXTRACT(text, end, end + 999)
+        For {
+            // Digits in groups, whatever stands between them, as well as the word as it is written.
+            If $LOCATE(rest, "^[A-Za-z]{0,4}[0-9]{1,5}(?:" _ mark _ "{1,3}[0-9]{1,5})+(?![0-9])", 1, , grouped) {
+                Set digits = $ZSTRIP(grouped, "*E", "", "0123456789")
+                If ($LENGTH(digits) > 4) && ($LENGTH(digits) < 21) && (grouped'?4N1"-"2N1"-"2N.E) Do ..Take(digits, .more)
+            }
+            Quit:$LOCATE(rest, "^[A-Za-z0-9][A-Za-z0-9_./-]*", 1, end, number)=0
+            Do ..Take($ZSTRIP(number, ">", "./-"), .more)
+            Set rest = $EXTRACT(rest, end, *)
+            Quit:$LOCATE(rest, "^(?i)" _ mark _ "{0,4}(?:,|;|/|\band\b|\bor\b|\binto\b|\bto\b|&)" _ mark _ "{0,4}(?=[A-Za-z0-9_./-]*[0-9])", 1, end)=0
+            Set rest = $EXTRACT(rest, end, *)
+        }
+    }
+    Set before = "(?i)[A-Za-z]{0,4}[0-9]{5,20}(?=" _ mark _ "{1,4}(?:is |was |the |a |an ){0,2}" _ ..#LABEL _ ")", pos = 1
+    For {
+        Set at = $LOCATE(text, before, pos, end, number)
+        Quit:at=0
+        Do ..Take(number, .more)
+        Set pos = end
     }
 }
 
@@ -468,7 +498,12 @@ ClassMethod MaskText(text As %String, list As %List) As %String [ Private ]
         Set kept = kept + 1, kept(kept) = found
         Set text = $EXTRACT(text, 1, at - 1) _ $CHAR(61000 + kept) _ $EXTRACT(text, after, *), pos = at + 1
     }
+    // A value whose digits (or, for a name, letters) aren't there in their order is passed over: a case can name hundreds.
+    Set low = $ZCONVERT(text, "L"), bare = $ZSTRIP(text, "*E", "", "0123456789"), plain = bare
+    If $LOCATE(text, ..#ESCAPE) Set matcher = ##class(%Regex.Matcher).%New(..#ESCAPE, text), plain = $ZSTRIP(matcher.ReplaceAll(" "), "*E", "", "0123456789")
     For i = 1:1:$LISTLENGTH(list) {
+        Set value = $LIST($LIST(list, i), 2), core = ..Longest(value)
+        If value?.E1N.E { Continue:'((bare [ core)||(plain [ core)) } Else { Continue:low'[$ZCONVERT(value,"L") }
         Set one = $LIST(list, i), patterns = ..PatternsOf($LIST(one, 2), $LIST(one, 3))
         For p = 1:1:$LISTLENGTH(patterns) {
             Set pos = 1
@@ -482,9 +517,9 @@ ClassMethod MaskText(text As %String, list As %List) As %String [ Private ]
             }
         }
     }
-    Set pos = 1
+    Set pos = 1, gap = "(?:" _ ..#ESCAPE _ "|" _ ..#MARK _ "){0,3}"
     For {
-        Set at = $LOCATE(text, ..#RUNSTART _ "(?<!sha256:[0-9A-Fa-f]{0,54})[0-9]{3}[ .-]?[0-9]{3}[ .-]?[0-9]{4}(?![0-9])", pos, after)
+        Set at = $LOCATE(text, ..#RUNSTART _ "(?<!sha256:[0-9A-Fa-f]{0,54})[0-9]{3}" _ gap _ "[0-9]{3}" _ gap _ "[0-9]{4}(?![0-9])", pos, after)
         Quit:at=0
         Set text = $EXTRACT(text, 1, at - 1) _ $CHAR(63000) _ $EXTRACT(text, after, *), pos = at + 1
     }
@@ -499,10 +534,27 @@ ClassMethod Digits(value As %String) As %String [ Private ]
     Quit $ZSTRIP($ZSTRIP(value, "*E", "", "0123456789"), "<", "0")
 }
 
+/// The longest of a value's runs of digits, its leading zeros dropped: every text that holds the value holds these in a row,
+/// once what stands between digits is taken out.
+ClassMethod Longest(value As %String) As %String [ Private ]
+{
+    Set longest = "", run = ""
+    For i = 1:1:$LENGTH(value) + 1 {
+        Set c = $EXTRACT(value, i)
+        If c?1N Set run = run _ c Continue
+        Set run = $ZSTRIP(run, "<", "0")
+        If $LENGTH(run) > $LENGTH(longest) Set longest = run
+        Set run = ""
+    }
+    Quit longest
+}
+
 /// Where a value starts and ends in a text, as one or two patterns: when in doubt it is hidden. Punctuation never matters,
 /// so a file name, a control id, a path, a URL, JSON and XML all hide it, and nor does upper or lower case.
-/// - Six digits or more: anywhere, in groups too ("999 100 1026"), and with the rest of a longer run of digits around it.
-/// - Fewer digits, five characters or more: next to letters, but not next to a digit, which makes another number.
+/// - Six digits or more: anywhere, with up to three marks or escapes of any kind between two digits ("(999) 100 1026",
+///   "999,100,1026"), and with the rest of a longer run of digits around it.
+/// - Fewer digits, five characters or more: next to letters, but not next to a digit, which makes another number. Five digits
+///   may have one mark between two of them ("70,551"), other than a colon, which makes a time.
 /// - Three or four characters: next to no letter or digit, or "A12" would be found in every digest.
 /// - Letters and digits ("MRN-1002"): whatever stands between them; and the digits alone when there are five or more.
 /// - Leading zeros may be more or fewer, fewer only when five digits or more are left, or letters stand before them.
@@ -523,7 +575,7 @@ ClassMethod PatternsOf(value As %String, kind As %String) As %List [ Private ]
         Set was = is
         If is '= "" Set run = run _ c
     }
-    Set gap = "(?:[^A-Za-z0-9\uE000-\uF8FF]|%[0-9A-Fa-f]{2}){0,4}", group = $SELECT(digits > 5: "[ ._/-]?", 1: ""), body = "", longest = ""
+    Set mark = "(?:" _ ..#ESCAPE _ "|" _ ..#MARK _ ")", gap = mark _ "{0,4}", group = $SELECT(digits > 5: mark _ "{0,3}", digits = 5: "[^A-Za-z0-9:\uE000-\uF8FF]?", 1: ""), body = "", longest = ""
     For r = 1:1:$LISTLENGTH(runs) {
         Set run = $LIST(runs, r)
         If run'?1.N { Set piece = ..Quoted(run) } Else { Set piece = ..RunPattern(run, $SELECT(r > 1: 3, 1: 5), group) Set:$LENGTH(run)>$LENGTH(longest) longest = run }
@@ -535,7 +587,7 @@ ClassMethod PatternsOf(value As %String, kind As %String) As %List [ Private ]
     Set out = $LISTBUILD("(?i)" _ left _ body _ right)
     If ($LISTLENGTH(runs) > 1) && ($LENGTH($ZSTRIP(longest, "<", "0")) > 4) {
         Set wide = $LENGTH($ZSTRIP(longest, "<", "0")) > 5
-        Set out = out _ $LISTBUILD($SELECT(wide: "[0-9]*", 1: ..#RUNSTART) _ ..RunPattern(longest, 5, $SELECT(wide: group, 1: "")) _ $SELECT(wide: "[0-9]*", 1: "(?![0-9])"))
+        Set out = out _ $LISTBUILD($SELECT(wide: "[0-9]*", 1: ..#RUNSTART) _ ..RunPattern(longest, 5, group) _ $SELECT(wide: "[0-9]*", 1: "(?![0-9])"))
     }
     Quit out
 }
