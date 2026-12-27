@@ -4,6 +4,26 @@ Versions follow `major.minor.patch`: a minor release for new features, a patch r
 updates. The version in both `module.xml` files (the one the package manager publishes) is always the version of the
 GitHub tag on the same commit; `scripts/check-versions.py` checks every place the version is written.
 
+## 1.5.3 (27 December 2026)
+
+The online demo's new address, the trial's own sign-in page, and corrections to the documents. No change to the gate,
+its policy version, storage or the interfaces in CONTRACTS.
+
+- **The online demo is at https://shutter.mxsalata.com/.** The README, the install guide and First steps link there,
+  and CI no longer deploys to GitHub Pages; it still keeps the demo as an artifact of each run.
+- **The trial starts on its own sign-in page,** as the live app does: choose who you are in the trial, with no password.
+  An address that names a role (`?as=approver`, for example) still opens signed in, a tab keeps its choice over a
+  reload, and a link to a page or a tour goes on there once a role is chosen. The trial's card on the live sign-in page
+  says "No password".
+- **The key script names no default file.** `scripts/iris-set-key.py` takes the key file from `--key-file` or
+  `SHUTTER_KEY_FILE`, and stops with a message when neither is given. A script that relied on the old default has to
+  name its file.
+- **Documents corrected.** "What can go wrong when you resend" said that no order or result is ever resent. That stopped
+  being true in 1.4.0: none is resent from its case, but at a receiver set up for it an outage's resend sends again,
+  after one approval, those that never arrived. The page now says when, what holds one back, and which tests show it. It
+  also says what is read of a patient's other visits and of a death. The install guide's outage limits name the patient
+  check's reading of merges and Ask Shutter in the site profile's set-up.
+
 ## 1.5.2 (20 November 2026)
 
 Fixes and finished work from the review of 1.5.0. No change to the gate, its policy version or storage.
