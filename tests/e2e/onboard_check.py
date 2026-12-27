@@ -371,7 +371,15 @@ def ack_levels():
     print("feed answers:", send(7132, ack_message("AE", control, "Again on the feed"), "feedsync", 1))
     time.sleep(6)
     check("the same message's AE on the feed opens no second case", len(order_cases()) == n + 1, order_cases())
-    # The team sends that message again (the operation's reply codes let it pass this time), and the application then refuses the resend.
+    # A second one refused on the connection, for Suspended Messages' Resubmit further down.
+    suspended = f"AE-R{tag}"
+    send(7131, hl7("orm", suspended), "syncae2")
+    settle_statuses("ORDERS", ("Order App Out",), suspended)
+    end = time.time() + 30
+    while time.time() < end and len(order_cases()) == n + 1:
+        time.sleep(2)
+    check("a second message the connection refuses has its case", len(order_cases()) == n + 2, order_cases())
+    # The team sends the first again (the operation's reply codes let it pass this time), and the application then refuses the resend.
     n, last = len(order_cases()), max(alert_log("ORDERS") or [0])
     header = """Set rs=##class(%SQL.Statement).%ExecDirect(,"SELECT ID, SessionId, Status, MessageBodyId FROM Ens.MessageHeader WHERE TargetConfigName='Order App Out' AND MessageBodyClassName='EnsLib.HL7.Message' ORDER BY ID DESC") """
     listed = lambda: [tuple(x.split("|")) for x in re.findall(r"<<<(.*?)>>>", session("ORDERS", header + """While rs.%Next() { Set m=##class(EnsLib.HL7.Message).%OpenId(rs.%Get("MessageBodyId")) If $IsObject(m),m.GetValueAt("1:10")=\"""" + control + """\" Write !,"<<<",rs.%Get("ID"),"|",rs.%Get("SessionId"),"|",rs.%Get("Status"),">>>",! }"""))]
@@ -393,6 +401,19 @@ def ack_levels():
     send(7132, ack_message("AE", control, "Closed encounter"), "feedresent2", 1)
     time.sleep(5)
     check("said once: the same refusal again adds nothing", len([x for x in alert_log("ORDERS", last).values() if "App ACK Match" in x and control in x]) == 1, alert_log("ORDERS", last))
+    # Resubmit, the Suspended Messages page's way, sends the same header again.
+    control, last = suspended, max(alert_log("ORDERS") or [0])
+    held = listed()
+    print(session("ORDERS", f'Set sc=##class(Ens.MessageHeader).ResubmitMessage({held[0][0]}) Write !,"RESUBMITTED ",sc,!')[-60:])
+    end = time.time() + 30
+    while time.time() < end and listed()[0][2] != "9":
+        time.sleep(2)
+    check("the resubmitted message keeps its header, and completes", len(held) == 1 and listed() == [(held[0][0], held[0][1], "9")], (held, listed()))
+    for name in ("feedresubmit", "feedresubmit2"):
+        send(7132, ack_message("AE", control, "Closed encounter"), name, 1)
+        time.sleep(5)
+    said = [x for x in alert_log("ORDERS", last).values() if "App ACK Match" in x and control in x]
+    check("a refusal after a resubmit is said, once, and opens no second case", len(said) == 1 and f"header {held[0][0]}" in said[0] and len(order_cases()) == n, (said, order_cases()))
     # One control id, two patients: nothing says which message the refusal answers.
     control, last = f"TWICE{tag}", max(alert_log("ORDERS") or [0])
     first, mrn = hl7("orm", control), "MRN" + control
@@ -401,10 +422,12 @@ def ack_levels():
         time.sleep(3)
     check("both messages are sent", len(listed()) == 2 and all(x[2] == "9" for x in listed()), listed())
     print("feed answers:", send(7132, ack_message("AE", control, "Not known"), "feedtwice", 1))
+    time.sleep(3)
+    send(7132, ack_message("AE", control, "Not known"), "feedtwice2", 1)
     time.sleep(8)
     said = [x for x in alert_log("ORDERS", last).values() if "App ACK Match" in x and control in x]
     check("a refusal that could answer either of two messages opens no case", len(order_cases()) == n, order_cases())
-    check("and raises an alert that names both headers and no patient", len(said) == 1 and all(x[0] in said[0] for x in listed()) and mrn not in said[0] and "MRN7777" not in said[0], said)
+    check("and raises one alert, however often it is repeated, that names both headers and no patient", len(said) == 1 and all(x[0] in said[0] for x in listed()) and mrn not in said[0] and "MRN7777" not in said[0], said)
     subprocess.run(["docker", "exec", CTR, "pkill", "-f", "ack_listener.py"], capture_output=True)
 
 

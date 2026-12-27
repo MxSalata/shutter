@@ -96,7 +96,7 @@ Method OnRequest(request As %Library.Persistent, Output response As %Library.Per
     }
     Do ..MarkPending(session, source)
     Do ..MarkHanded(session, source, ..ControlOf(header))
-    Do ..MarkHandedHeader(session, source, header.%Id())
+    Do ..MarkHandedHeader(session, source, header.%Id(), header.Status '= 9)
     $$$TRACE("Alert from " _ source _ ": message header " _ header.%Id() _ " (" _ header.SourceConfigName _ ") handed to " _ ..ForwarderTarget _ " as " _ forward.FailureKind)
     Quit $$$OK
 }
@@ -437,11 +437,44 @@ ClassMethod HandedHeader(sessionId As %String, item As %String, headerId As %Str
     Quit $DATA(^Shutter.AlertIntake("handed", sessionId, item _ "|header|" _ headerId)) > 0
 }
 
-ClassMethod MarkHandedHeader(sessionId As %String, item As %String, headerId As %String)
+/// failed: the engine had not completed it when it was handed on, so a completion later is another delivery of this header
+/// (Suspended Messages' Resubmit, or the engine's own retry).
+ClassMethod MarkHandedHeader(sessionId As %String, item As %String, headerId As %String, failed As %Boolean = 0)
 {
     Set now = ##class(Shutter.Util.Time).EpochSeconds()
     Set ^Shutter.AlertIntake("handed", sessionId, item _ "|header|" _ headerId) = now
+    If failed Set ^Shutter.AlertIntake("handed", sessionId, item _ "|failed|" _ headerId) = now
     Do ..DropOlder("handed", now, 86400)
+}
+
+/// Whether a header handed to Shutter as failed has since completed: the receiver took it on a later try. Told once, so the
+/// same refusal again adds nothing.
+ClassMethod TakenSince(sessionId As %String, item As %String, header As Ens.MessageHeader) As %Boolean
+{
+    Set key = item _ "|failed|" _ header.%Id()
+    If (header.Status '= 9) || '$DATA(^Shutter.AlertIntake("handed", sessionId, key)) Quit 0
+    Kill ^Shutter.AlertIntake("handed", sessionId, key)
+    Quit 1
+}
+
+/// Whether any delivery of the session at this item was handed over with its header on record: none was by a release before 1.5.3.
+ClassMethod HeadersKept(sessionId As %String, item As %String) As %Boolean
+{
+    Set prefix = item _ "|header|"
+    Quit $EXTRACT($ORDER(^Shutter.AlertIntake("handed", sessionId, prefix)), 1, $LENGTH(prefix)) = prefix
+}
+
+/// Whether this is the first time in a day the acknowledgement feed has this to say: once per message and cause. subject is
+/// the message's session, or the day for an acknowledgement that names no message, so DropOlder finds the oldest first.
+ClassMethod FirstSaid(subject As %String, item As %String, cause As %String) As %Boolean
+{
+    Set key = $EXTRACT(item _ "|" _ cause, 1, 300), kind = $SELECT(subject = "": "ackday", 1: "acksaid")
+    If subject = "" Set subject = +$HOROLOG
+    If $DATA(^Shutter.AlertIntake(kind, subject, key)) Quit 0
+    Set now = ##class(Shutter.Util.Time).EpochSeconds()
+    Set ^Shutter.AlertIntake(kind, subject, key) = now
+    Do ..DropOlder(kind, now, 86400)
+    Quit 1
 }
 
 /// Sessions are numbered upwards, so the oldest entries come first: drop the kind's entries older than the age, session by

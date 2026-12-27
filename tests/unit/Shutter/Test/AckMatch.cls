@@ -20,9 +20,17 @@ Method OnAfterAllTests() As %Status
         }
     }
     For i = 1:1:$LISTLENGTH(..Sessions) {
-        Kill ^Shutter.AlertIntake("seen", $LIST(..Sessions, i)), ^Shutter.AlertIntake("pending", $LIST(..Sessions, i)), ^Shutter.AlertIntake("handed", $LIST(..Sessions, i))
+        Kill ^Shutter.AlertIntake("seen", $LIST(..Sessions, i)), ^Shutter.AlertIntake("pending", $LIST(..Sessions, i)), ^Shutter.AlertIntake("handed", $LIST(..Sessions, i)), ^Shutter.AlertIntake("acksaid", $LIST(..Sessions, i))
     }
     Quit $$$OK
+}
+
+/// A control id no message has, new in each run: what is said of one is said once a day.
+Property NoneId As %String [ InitialExpression = {"UTNONE" _ $TRANSLATE($HOROLOG, ",") _ $RANDOM(100000)} ];
+
+Method None() As %String
+{
+    Quit ..NoneId
 }
 
 /// An acknowledgement as a feed brings it, with no document type.
@@ -60,7 +68,7 @@ Method TestAPositiveCodeDoesNothing()
 {
     Set m = "Shutter.Intake.AckMatch"
     For code = "AA", "CA", "aa" {
-        Set f = $CLASSMETHOD(m, "ForwardFor", ..Ack(code, "UTNONE"), ..#RECEIVER, .problem, .session)
+        Set f = $CLASSMETHOD(m, "ForwardFor", ..Ack(code, ..None()), ..#RECEIVER, .problem, .session)
         Do $$$AssertNotTrue($ISOBJECT(f), code _ " gives no forward")
         Do $$$AssertEquals(problem, "", code _ " and no problem, though no such message was sent")
     }
@@ -69,10 +77,10 @@ Method TestAPositiveCodeDoesNothing()
 Method TestWhatItCannotFindIsSaid()
 {
     Set m = "Shutter.Intake.AckMatch"
-    Set f = $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", "UTNONE", "Not known"), ..#RECEIVER, .problem, .session)
+    Set f = $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", ..None(), "Not known"), ..#RECEIVER, .problem, .session)
     Do $$$AssertNotTrue($ISOBJECT(f), "no message, no forward")
-    Do $$$AssertTrue((problem [ "UTNONE") && (problem [ ..#RECEIVER) && (problem [ "Not known"), "and the problem names the control id, the receiver and the words: " _ problem)
-    Set f = $CLASSMETHOD(m, "ForwardFor", ..Ack("ZZ", "UTNONE"), ..#RECEIVER, .problem, .session)
+    Do $$$AssertTrue((problem [ ..None()) && (problem [ ..#RECEIVER) && (problem [ "Not known"), "and the problem names the control id, the receiver and the words: " _ problem)
+    Set f = $CLASSMETHOD(m, "ForwardFor", ..Ack("ZZ", ..None()), ..#RECEIVER, .problem, .session)
     Do $$$AssertNotTrue($ISOBJECT(f), "an unknown code, no forward")
     Do $$$AssertTrue(problem [ "ZZ", "and it says the code: " _ problem)
     Set none = ##class(EnsLib.HL7.Message).ImportFromString("MSH|^~\&|APP|HOSP|OCS|HOSP|20261105000000||ADT^A01|K1|P|2.5.1" _ $CHAR(13))
@@ -200,6 +208,75 @@ Method TestAResendIsNotADifferentMessage()
     Set edited = ..SentFor(control, "UTPAT4", session + 1, "20261105000500")
     Set found = $CLASSMETHOD(m, "FindSent", control, ..#RECEIVER, 2, .other)
     Do $$$AssertEquals(found.%Id() _ "|" _ other, edited.%Id() _ "|", "and so is an edited resend in the same session")
+}
+
+/// Suspended Messages' Resubmit sends the same header again: a refusal after the receiver took it is said, once, though the
+/// header is the one handed to Shutter when it failed.
+Method TestARefusalAfterAResubmitIsSaid()
+{
+    Set m = "Shutter.Intake.AckMatch", ap = "Shutter.Intake.AlertProcess"
+    Set session = 999989000 + $RANDOM(900), control = "UTRESUB" _ session
+    Set h = ..SentFor(control, "UTPAT5", session)
+    Set h.Status = 5
+    Do h.%Save()
+    Do $CLASSMETHOD(ap, "MarkHanded", session, ..#RECEIVER, control)
+    Do $CLASSMETHOD(ap, "MarkHandedHeader", session, ..#RECEIVER, h.%Id(), 1)
+    Do $CLASSMETHOD(ap, "MarkSeen", session, ..#RECEIVER)
+    Do $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control, "Closed"), ..#RECEIVER, .problem)
+    Do $$$AssertEquals(problem, "", "suspended still: the refusal is the one the case has")
+    Set h.Status = 9
+    Do h.%Save()
+    Set f = $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control, "Closed"), ..#RECEIVER, .problem)
+    Do $$$AssertNotTrue($ISOBJECT(f), "taken since: no second case")
+    Do $$$AssertTrue((problem [ control) && (problem [ ("header " _ h.%Id())) && (problem [ "find that message's case"), "and it is said: " _ problem)
+    Do $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control, "Closed"), ..#RECEIVER, .problem)
+    Do $$$AssertEquals(problem, "", "once")
+}
+
+/// Each thing the feed has to say is said once for its message and cause, however often the receiver repeats the refusal.
+Method TestEachProblemIsSaidOnce()
+{
+    Set m = "Shutter.Intake.AckMatch"
+    Set session = 999987000 + $RANDOM(900), control = "UTONCE" _ session, none = "UTNEVER" _ session
+    Do ..SentFor(control, "UTPAT6", session)
+    Do ..SentFor(control, "UTPAT7", session + 1)
+    For id = control, none {
+        Do $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", id, "No"), ..#RECEIVER, .problem)
+        Do $$$AssertTrue(problem [ id, "said: " _ problem)
+        Set f = $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", id, "No"), ..#RECEIVER, .problem)
+        Do $$$AssertTrue((problem = "") && '$ISOBJECT(f), "and once: " _ problem)
+    }
+    // A third message with the id is a new cause.
+    Do ..SentFor(control, "UTPAT8", session + 2)
+    Do $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control, "No"), ..#RECEIVER, .problem)
+    Do $$$AssertTrue(problem [ control, "a newer message with the id is said again: " _ problem)
+}
+
+/// What a release before 1.5.3 handed over has no header on record: a repeated refusal just after the upgrade is no alarm.
+Method TestAMarkFromAnEarlierReleaseRaisesNothing()
+{
+    Set m = "Shutter.Intake.AckMatch", ap = "Shutter.Intake.AlertProcess"
+    Set session = 999985000 + $RANDOM(900), control = "UTOLD" _ session
+    Set first = ..SentFor(control, "UTPAT9", session)
+    Do $CLASSMETHOD(ap, "MarkHanded", session, ..#RECEIVER, control)
+    Do $CLASSMETHOD(ap, "MarkSeen", session, ..#RECEIVER)
+    Set f = $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control, "No"), ..#RECEIVER, .problem)
+    Do $$$AssertTrue((problem = "") && '$ISOBJECT(f), "no alert and no case: " _ problem)
+    Do ..Header(first.MessageBodyId, session)
+    Do $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control, "No"), ..#RECEIVER, .problem)
+    Do $$$AssertTrue(problem [ control, "a delivery after that is told apart again")
+}
+
+/// One patient's message sent again by its sender, with a new time and session, keeps its case; another type of message does not.
+Method TestASendersOwnResendKeepsItsCase()
+{
+    Set m = "Shutter.Intake.AckMatch"
+    Set session = 999983000 + $RANDOM(900), control = "UTSENDER" _ session
+    Do ..SentFor(control, "UTPATA", session)
+    Set newer = ..SentFor(control, "UTPATA", session + 1, "20261105000900")
+    Set f = $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control, "No"), ..#RECEIVER, .problem)
+    Do $$$AssertTrue($ISOBJECT(f) && (problem = ""), "a case: " _ problem)
+    If $ISOBJECT(f) Do $$$AssertEquals(f.HeaderId, newer.%Id(), "on the newest")
 }
 
 }
