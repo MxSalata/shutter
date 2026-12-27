@@ -1221,8 +1221,9 @@ listeners on the loopback address of a test instance:
   copy, no log row, and the original bytes gone from the stored message. Shutter cannot detect or repair that, and the
   engine's own retries send it as stored, as they do a truncated body or an identity fault inside a message: Shutter reads
   identifiers, never corrects them. `Charset` does not exist on HL7 TCP items.
-- **Orders and results across patients.** Nothing here reads an order's or result's patient across merges (A40, A47) or
-  identifier corrections, and arrival order is not proof of order and result, cancellation or amendment order.
+- **Orders and results across patients.** Only the patient check before a resend (above) reads merges (A40, A47) and
+  identifier corrections, only for an order or result with an order number, and only to hold it. A case on an order or
+  result does not, and arrival order is not proof of order and result, cancellation or amendment order.
 - **"Still in the engine's hands" is read for stock HL7 TCP operations.** A site's own operation class, or a receiver
   reached through a business process, is not read, and the ADT guard does not apply there: keep `FailureTimeout` 0 at such
   a receiver that also has an API. At a stock HL7 TCP operation the guard holds in both orders (approval first, or the
@@ -1257,8 +1258,8 @@ listeners on the loopback address of a test instance:
 - **Since this section was first written:** 1.3.0 added the offered list of messages that never reached the receiver,
   the outage email (Outage Mailer) and the findings on characters, reply words and OBX (working end to end since 1.4.0),
   and 1.4.0 the resend of the offered messages, orders and results included, after one approval at a receiver set up for
-  it (CONTRACTS 17.8). **Still not in this build:** an agent's summary of an outage, an assistant for the profile, and the
-  hold on a patient's ADT traffic (it was not built, so none of its measurements ran).
+  it (CONTRACTS 17.8). 1.5.0 added Ask Shutter to the site profile's set-up. **Still not in this build:** an agent's
+  summary of an outage, and the hold on a patient's ADT traffic (it was not built, so none of its measurements ran).
 - **Not measured for this version,** so the words on these points say unknown rather than claim: the engine's `Status`
   through an AR retry loop, after an AE, and after a no-retry receiver returns on an idle feed; the job list's active message
   under retry; whether a header completed after retries keeps its earlier rows.
