@@ -192,12 +192,37 @@ Method Queue(bodyDigest As %String, user As %String) As %Status
     If ..ToAddr = "" Quit $$$ERROR($$$GeneralError, "The escalation has no recipient")
     Set problem = ..Check(.field)
     If problem '= "" Quit $$$ERROR($$$GeneralError, field _ ": " _ problem)
-    Set ..State = "queued", ..SentBy = user
+    // The transport is empty until the operation starts to send, which is how it knows a send that was cut off (MarkSending).
+    Set ..State = "queued", ..SentBy = user, ..Transport = ""
     Set sc = ..%Save()
     Quit:$$$ISERR(sc) sc
     // The record names the digest of the text queued, so the timeline alone shows what the person approved for sending. The
     // person's act is a queue: whether the mail server took it or it was saved as a file is the operation's line after.
     Quit ..Note("Escalation " _ ..Seq _ " queued by " _ user _ " for " _ ..ToAddr _ "; digest of the text queued " _ ..BodyDigest, user)
+}
+
+/// The operation is about to hand it to the mail server: recorded and committed first, so a send a restart cut off is known
+/// when the engine hands the message round again (SendCutOff).
+Method MarkSending() As %Status
+{
+    Set ..Transport = "smtp"
+    Quit ..%Save()
+}
+
+/// Whether a send of this queued escalation started and never came back.
+Method SendCutOff() As %Boolean
+{
+    Quit (..State = "queued") && (..Transport = "smtp")
+}
+
+/// The send was cut off between the mail server and the record of its answer: failed, saying it may have gone, and nothing
+/// is sent again by itself.
+Method MarkUnsure() As %Status
+{
+    Set ..State = "failed", ..Transport = "", ..Result = "May have been sent: Shutter restarted during the send, before the mail server's answer was recorded. Ask the team whether it arrived before you send it again."
+    Set sc = ..%Save()
+    Quit:$$$ISERR(sc) sc
+    Quit ..Note("Escalation " _ ..Seq _ " may have been sent: Shutter restarted during the send, before the mail server's answer was recorded. It was not sent again", "system")
 }
 
 /// The mail server accepted it (smtp): state sent. The server's acceptance is not a delivery to a person, and its words
@@ -223,7 +248,7 @@ Method MarkSaved(path As %String) As %Status
 
 Method MarkFailed(error As %String) As %Status
 {
-    Set ..State = "failed", ..Result = $EXTRACT(error, 1, 2000)
+    Set ..State = "failed", ..Transport = "", ..Result = $EXTRACT(error, 1, 2000)
     Set sc = ..%Save()
     Quit:$$$ISERR(sc) sc
     Quit ..Note("Escalation " _ ..Seq _ " could not be sent: " _ $EXTRACT(error, 1, 300), "system")

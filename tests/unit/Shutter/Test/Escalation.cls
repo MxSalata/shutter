@@ -461,4 +461,62 @@ ClassMethod HeaderOf(headers As %List, name As %String) As %String
     Quit ""
 }
 
+/// The operation with an adapter that only counts, and its mail server named.
+Method MailOperation(e As Shutter.Store.Escalation) As Shutter.Operation.EscalationMail
+{
+    Set op = ##class(Shutter.Operation.EscalationMail).%New("UT Mail")
+    Set op.Adapter = ##class(Shutter.Test.MailAdapter).%New()
+    Set op.Adapter.SMTPServer = "mail.invalid", op.Adapter.Row = e.%Id()
+    Quit op
+}
+
+/// One send of the escalation's message, as the engine hands it over, with the site's rules letting it go.
+Method HandOver(op As Shutter.Operation.EscalationMail, e As Shutter.Store.Escalation)
+{
+    Set m = ##class(Shutter.Msg.EscalationSend).%New()
+    Set m.EscalationId = e.%Id()
+    Do $$$AssertStatusOK(op.OnEscalationSend(m, .resp), "handed to the operation")
+}
+
+/// A restart between the mail server and the record of its answer: the engine hands the message round again, and the email
+/// is not sent twice. It reads failed, saying it may have gone, and a person can send it again.
+Method TestASendCutOffIsNotSentTwice()
+{
+    Set kept = ##class(Shutter.Test.RecoveryState).Keep()
+    Do ##class(Shutter.Test.RecoveryState).Mode("enabled")
+    Kill ^||Shutter.TestMail
+    Set e = ..Escalation(1, "draft")
+    Set domains = ##class(Shutter.Store.SiteProfile).AllowedDomains()
+    Set e.ToAddr = "team@" _ $SELECT($LISTLENGTH(domains): $LIST(domains, 1), 1: "example.org")
+    If '$LISTLENGTH(domains) {
+        Set row = ##class(Shutter.Store.SiteProfile).Row(), p = {}.%FromJSON(row.Json)
+        Do p.%Set("mail", {"allowed_domains": ["example.org"]})
+        Set row.Json = p.%ToJSON()
+        Do $$$AssertStatusOK(row.%Save(), "a domain is allowed")
+    }
+    Do $$$AssertStatusOK(e.Queue("d1", "operator"), "queued")
+    Set op = ..MailOperation(e)
+    Do ..HandOver(op, e)
+    Do $$$AssertEquals($GET(^||Shutter.TestMail), 1, "sent once")
+    Do $$$AssertEquals($GET(^||Shutter.TestMail(1)), "queued/smtp", "with the start of the send on record before it goes")
+    Do $$$AssertEquals(..Column(1, "State"), "sent", "and it reads sent")
+    // What the restart leaves: the row as it was at the send, and the message in the queue again.
+    Do e.%Reload()
+    Set e.State = "queued", e.Transport = "smtp"
+    Do $$$AssertStatusOK(e.%Save(), "the row as the restart left it")
+    Do ..HandOver(op, e)
+    Do $$$AssertEquals($GET(^||Shutter.TestMail), 1, "not sent a second time")
+    Do $$$AssertEquals(..Column(1, "State") _ "/" _ ..Column(1, "Transport"), "failed/", "it reads failed")
+    Do $$$AssertTrue($EXTRACT(..Column(1, "Result"), 1, 18) = "May have been sent", "saying it may have gone: " _ ..Column(1, "Result"))
+    Do $$$AssertTrue(..LastEvent("escalation").text [ "may have been sent", "and so does the case's line: " _ ..LastEvent("escalation").text)
+    // A person who has asked the team sends it again.
+    Do e.%Reload()
+    Do $$$AssertStatusOK(e.Queue("d1", "operator"), "queued again by a person")
+    Do ..HandOver(op, e)
+    Do $$$AssertEquals($GET(^||Shutter.TestMail), 2, "and sent")
+    Do $$$AssertEquals(..Column(1, "State"), "sent", "it reads sent")
+    Kill ^||Shutter.TestMail
+    Do ##class(Shutter.Test.RecoveryState).Put(kept)
+}
+
 }

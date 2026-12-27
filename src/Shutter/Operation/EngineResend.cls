@@ -114,9 +114,7 @@ ClassMethod One(outage As Shutter.Store.Outage, row As Shutter.Store.ResendRecor
     // The message: every rule of the set read again, this run's own unsent rows aside.
     Set check = ..Recheck(ns, item, row.OriginHeaderId, outage.Receiver, ..RunCases(row.RunId), ..RunHeaders(row.RunId))
     If check.verdict = "skip" {
-        Set row.State = "stopped", row.Words = $EXTRACT("not sent: " _ check.why, 1, 1000), row.EndedAt = ##class(Shutter.Util.Time).NowUTC()
-        Do row.%Save()
-        Quit "go"
+        Quit ..Skip(outage, row, check.why)
     }
     If check.verdict = "stop" Do ..Stop(outage, check.why) Quit "stop"
     Set headerId = check.headerId
@@ -136,6 +134,19 @@ ClassMethod One(outage As Shutter.Store.Outage, row As Shutter.Store.ResendRecor
     Set wait = ..WaitSeconds(ns, item, isStock)
     Set status = ..Settle(ns, newId, wait)
     Quit ..Outcome(outage, row, approval, headerId, newId, status, wait)
+}
+
+/// One message set aside, with why: "go" once that is on record. A row that can't be saved still reads approved and would be
+/// picked again for ever, so the run stops for a person instead: "stop".
+ClassMethod Skip(outage As Shutter.Store.Outage, row As Shutter.Store.ResendRecord, why As %String) As %String
+{
+    Set row.State = "stopped", row.Words = $EXTRACT("not sent: " _ why, 1, 1000), row.EndedAt = ##class(Shutter.Util.Time).NowUTC()
+    Set sc = row.%Save()
+    If $$$ISOK(sc) Quit "go"
+    // As stored, so the stop can set it aside with the rest.
+    Do row.%Reload()
+    Do ..Stop(outage, "message header " _ row.OriginHeaderId _ " was not sent (" _ why _ "), and that could not be recorded (" _ $SYSTEM.Status.GetErrorText(sc) _ "): nothing more was sent")
+    Quit "stop"
 }
 
 /// The send of one message, the recovery control last (CONTRACTS 18): under the control's lock until the engine has the

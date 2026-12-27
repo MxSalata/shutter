@@ -473,4 +473,26 @@ Parameter RECEIVER = "EngineResend Test";
 
 Parameter ITEM = "EngineResend Test Out";
 
+/// A message set aside whose row can't be saved stops the run for a person: the row still reads approved, so going on would
+/// pick it again for ever.
+Method TestASkipThatCannotBeSavedStopsTheRun()
+{
+    Do ..Receiver()
+    Set o = ..Offered()
+    Do $$$AssertEquals(##class(Shutter.API.Outages).Approve(o, {"digest": "d1", "note": "checked"}, "appr1", .reply), "200 OK", "approved")
+    Set run = reply.approval.id, first = ..RunRow(run, 1)
+    Do $$$AssertEquals(##class(Shutter.Operation.EngineResend).Skip(o, first, "held by the patient check"), "go", "a skip that is on record: the run goes on")
+    Do $$$AssertEquals(..RunRow(run, 1).State, "stopped", "and its row is set aside")
+    Set second = ..RunRow(run, 2)
+    Set second.OutageId = $TRANSLATE($JUSTIFY("", 40000), " ", "x")
+    Do $$$AssertTrue($$$ISERR(second.%ValidateObject()), "a row that can't be saved")
+    Do $$$AssertEquals(##class(Shutter.Operation.EngineResend).Skip(o, second, "held by the patient check"), "stop", "the run stops")
+    Kill second
+    Do o.%Reload()
+    Do $$$AssertEquals(o.State, "needs_person", "and the outage goes to a person")
+    Do $$$AssertTrue(##class(Shutter.Store.OutageEvent).Of(o.%Id()).%ToJSON() [ "could not be recorded", "which says why")
+    &sql(SELECT COUNT(*) INTO :n FROM Shutter_Store.ResendRecord WHERE RunId = :run AND State = 'approved')
+    Do $$$AssertEquals(n, 0, "nothing is left to pick again")
+}
+
 }

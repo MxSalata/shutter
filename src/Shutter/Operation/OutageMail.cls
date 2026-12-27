@@ -105,7 +105,7 @@ ClassMethod Compose(o As %DynamicObject, state As %String, link As %String = "")
     }
     Set lists = o.%Get("lists")
     If $ISOBJECT(lists) && $ISOBJECT(lists.%Get("offered")) && lists.offered.%Size() {
-        Set b = b _ lists.offered.%Size() _ " message" _ $SELECT(lists.offered.%Size() = 1: " never reached", 1: "s never reached") _ " the receiver and " _ $SELECT(lists.offered.%Size() = 1: "is", 1: "are") _ " listed on the page for a person. Shutter will not send them." _ nl
+        Set b = b _ lists.offered.%Size() _ " message" _ $SELECT(lists.offered.%Size() = 1: " never reached", 1: "s never reached") _ " the receiver and " _ $SELECT(lists.offered.%Size() = 1: "is", 1: "are") _ " listed on the page for a person. " _ $SELECT($CLASSMETHOD(json, "Bool", o, "approvable"): "Shutter sends them again only if an approver approves it on the page: check there before anyone sends them by hand.", 1: "Shutter will not send them.") _ nl
     }
     Set words = o.%Get("words")
     If $ISOBJECT(words) {

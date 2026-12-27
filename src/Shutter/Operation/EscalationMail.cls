@@ -25,6 +25,8 @@ Method OnEscalationSend(request As Shutter.Msg.EscalationSend, Output response A
     Set esc = ##class(Shutter.Store.Escalation).%OpenId(request.EscalationId)
     If '$ISOBJECT(esc) Quit $$$ERROR($$$GeneralError, "No escalation " _ request.EscalationId)
     If esc.State '= "queued" Quit $$$OK
+    // The engine hands a message round again after a restart: one whose send had started may be with the team already.
+    If esc.SendCutOff() Quit esc.MarkUnsure()
     // The last check before anything leaves: the subject and the addresses against the profile as it stands now (the
     // allowed domains may have changed since the send was accepted, or the row was changed outside the API). A refused
     // escalation fails with the reason on the timeline; it can be edited and sent again.
@@ -38,6 +40,7 @@ Method OnEscalationSend(request As Shutter.Msg.EscalationSend, Output response A
             Do esc.MarkSaved(file)
         } Else {
             Set mail = ..Mail(esc)
+            $$$ThrowOnError(esc.MarkSending())
             Set sc = ..Adapter.SendMail(mail, .failed)
             If $$$ISERR(sc) {
                 Do esc.MarkFailed($SYSTEM.Status.GetErrorText(sc))

@@ -1271,6 +1271,15 @@ ClassMethod EscalationRefused(field As %String, problem As %String) As %Status [
     Quit ..Fail("422 Unprocessable Entity", "address_not_allowed", "The " _ field _ " address is not allowed: " _ problem, extra)
 }
 
+/// The 503 of a send no operation took: the escalation reads failed, so it can be sent again, and never stays queued. "Not
+/// sent" leads its result, as for any email held before it left.
+ClassMethod EscalationNotQueued(esc As Shutter.Store.Escalation, code As %String, why As %String) As %Status [ Private ]
+{
+    Set sc = esc.MarkFailed("Not sent: " _ why)
+    If $$$ISERR(sc) Do ##class(Ens.Util.Log).LogWarning($CLASSNAME(), "CaseEscalationSend", "Escalation " _ esc.Seq _ " could not be marked failed: " _ $SYSTEM.Status.GetErrorText(sc))
+    Quit ..Fail("503 Service Unavailable", code, why)
+}
+
 /// Send a draft: the body's digest must be the one the person read; the mail goes through the Escalation Mail
 /// operation (the site's mail server, or an .eml file when none is set), and the answer is the queued escalation.
 ClassMethod CaseEscalationSend(caseId As %String, seq As %String) As %Status
@@ -1304,10 +1313,10 @@ ClassMethod CaseEscalationSend(caseId As %String, seq As %String) As %Status
     Set msg = ##class(Shutter.Msg.EscalationSend).%New()
     Set msg.EscalationId = esc.%Id()
     Set sc = ##class(Ens.Director).CreateBusinessService("Shutter API", .service)
-    If $$$ISERR(sc) || '$ISOBJECT(service) Quit ..Fail("503 Service Unavailable", "no_service", "The API service is not running: " _ $SYSTEM.Status.GetErrorText(sc))
+    If $$$ISERR(sc) || '$ISOBJECT(service) Quit ..EscalationNotQueued(esc, "no_service", "The API service is not running: " _ $SYSTEM.Status.GetErrorText(sc))
     Set service.Target = "Escalation Mail", service.Async = 1
     Set sc = service.ProcessInput(msg)
-    If $$$ISERR(sc) Quit ..Fail("503 Service Unavailable", "not_queued", "The email could not be queued: " _ $SYSTEM.Status.GetErrorText(sc))
+    If $$$ISERR(sc) Quit ..EscalationNotQueued(esc, "not_queued", "The email could not be queued: " _ $SYSTEM.Status.GetErrorText(sc))
     Set text = esc.ToObject().%ToJSON()
     Do ..Remember(bodyText, "202 Accepted", text)
     Set %response.Status = "202 Accepted"

@@ -33,6 +33,13 @@ Method TestComposeNamesNoPatient()
     For text = "Receiver: Results Out (Results Out in LABSITE)", "it reads offered", "The engine's reading: cant tell.", "Settled so far: 3 Completed, 2 Error, 1 Suspended, 0 set aside.", "1 message never reached the receiver and is listed on the page for a person. Shutter will not send them.", "Do: start the listener.", "Call: the lab on 01632 960998.", "https://shutter.example/shutter/index.html#/incidents" {
         Do $$$AssertTrue(m.body [ text, "says: " _ text)
     }
+    // A receiver set up for it: an approver may be about to release these very messages, so nobody is told Shutter will not.
+    Do o.%Set("approvable", 1, "boolean")
+    Set may = ##class(Shutter.Operation.OutageMail).Compose(o, "needs_person")
+    Do $$$AssertNotTrue(may.body [ "will not send", "approvable: it does not say Shutter will not send them")
+    Do $$$AssertTrue(may.body [ "only if an approver approves it on the page: check there before anyone sends them by hand", "it says who decides, and to check first: " _ may.body)
+    Do o.%Set("approvable", 0, "boolean")
+    Do $$$AssertTrue(##class(Shutter.Operation.OutageMail).Compose(o, "needs_person").body [ "Shutter will not send them.", "not approvable: it will not")
     For secret = "CTL-SECRET-41", "MRN-SECRET-9", "Header 41" { Do $$$AssertNotTrue((m.body _ m.subject) [ secret, "names no " _ secret) }
     Set m = ##class(Shutter.Operation.OutageMail).Compose(o, "open")
     Do $$$AssertTrue(m.body [ "on Shutter's Incidents page", "no link set: the page by name")
