@@ -614,6 +614,13 @@ back as shipped: a pool size raised in the Production Configuration page (`Recei
   deleted, which comes back: switch it off instead. In shape B (section 4) the install never rebuilds the site's
   production, so there is nothing to keep.
 
+**Upgrading to 1.5.3 with an acknowledgement feed (section 9.9).** Your process on the feed is your copy of the example, and
+`AckMatch` comes with the mapping, so the class needs no edit if it follows the example. After the upgrade, in each such
+namespace: restart the process's item (a running job keeps the old code); check that your copy still raises `problem` as an
+alert, since two failures that were silent or opened a case on the wrong patient now arrive only that way; and check that
+someone receives those alerts (`Ens.Alert`, or the item your alert intake passes them on to). In every installation, stop
+and start `Shutter.Production` after the install, as for any release.
+
 **Upgrading to 1.1.0.** Run the install once, as above, and then stop and start `Shutter.Production`: a business operation
 that runs for a long time keeps its old code until its production restarts. The install adds the item `Receiver Watch`
 (section 11), and the Doctor's `missing_items` names it until it is there; in shape B, `InstallInto` adds it. Then:
@@ -981,10 +988,13 @@ Measured, on a namespace onboarded as above, with a listener answering CA and an
 | AR for an ADT | A case of kind `rejected`, reason `ack_AR`. A draft receiver blocks any write |
 | The same AE again, or one for a message an AE on the connection already reported | No second case |
 | AR naming a control id not found | No case, and an alert to your consumer naming the control id |
+| AE for a message that failed, was sent again from the trace and was taken | No second case, and one alert naming the control id and the resend's header (from 1.5.3; before, nothing) |
+| AE naming a control id two patients' messages were sent with | No case, and an alert naming both headers (from 1.5.3; before, a case on the newer message, which could be the wrong patient's) |
 
 Limits of this route: it matches MSA-2 to the MSH-10 of what the operation sent, among the last 5000 messages to that item, newest first (`lookback`; IRIS has no index on it, so a
 larger one costs a read of each), so a receiver that answers with another id gets the alert above. A DTL on the route is fine for the match, and the case holds what the operation sent (section 10). A negative code for
-another message of a session that has already handed one to Shutter gets no case, and an alert naming that message. Only ACKs on an HL7 service were tried, and only on stock TCP services.
+another message of a session that has already handed one to Shutter gets no case, and an alert naming that message. A control id used again more than 5000
+messages later is not noticed: the newest message with it gets the case. Only ACKs on an HL7 service were tried, and only on stock TCP services.
 
 **Not there: waiting for an ACK that never comes.** Nothing times out a message whose application ACK has not arrived. This is planned, not built.
 

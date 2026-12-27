@@ -371,6 +371,40 @@ def ack_levels():
     print("feed answers:", send(7132, ack_message("AE", control, "Again on the feed"), "feedsync", 1))
     time.sleep(6)
     check("the same message's AE on the feed opens no second case", len(order_cases()) == n + 1, order_cases())
+    # The team sends that message again (the operation's reply codes let it pass this time), and the application then refuses the resend.
+    n, last = len(order_cases()), max(alert_log("ORDERS") or [0])
+    header = """Set rs=##class(%SQL.Statement).%ExecDirect(,"SELECT ID, SessionId, Status, MessageBodyId FROM Ens.MessageHeader WHERE TargetConfigName='Order App Out' AND MessageBodyClassName='EnsLib.HL7.Message' ORDER BY ID DESC") """
+    listed = lambda: [tuple(x.split("|")) for x in re.findall(r"<<<(.*?)>>>", session("ORDERS", header + """While rs.%Next() { Set m=##class(EnsLib.HL7.Message).%OpenId(rs.%Get("MessageBodyId")) If $IsObject(m),m.GetValueAt("1:10")=\"""" + control + """\" Write !,"<<<",rs.%Get("ID"),"|",rs.%Get("SessionId"),"|",rs.%Get("Status"),">>>",! }"""))]
+    failed_first = listed()
+    session("ORDERS", 'Set p=##class(Ens.Config.Production).%OpenId("OnbAck.Production"),i=p.FindItemByConfigName("Order App Out"),s=##class(Ens.Config.Setting).%New(),s.Target="Host",s.Name="ReplyCodeActions",s.Value=":*=C" Do i.Settings.Insert(s) Do p.%Save(),##class(Ens.Director).UpdateProduction(30,1)')
+    print(session("ORDERS", f'Set sc=##class(Ens.MessageHeader).ResendDuplicatedMessage({failed_first[0][0]},.new) Write !,"RESENT ",sc," ",$GET(new),!')[-120:])
+    end = time.time() + 30
+    while time.time() < end and not (len(listed()) == 2 and listed()[0][2] == "9"):
+        time.sleep(2)
+    rows = listed()
+    print("headers of the message, newest first (id, session, status):", rows)
+    check("the resend is a header of its own in the same session, and completes", len(rows) == 2 and rows[0][1] == rows[1][1] and rows[0][2] == "9", rows)
+    print("feed answers:", send(7132, ack_message("AE", control, "Closed encounter"), "feedresent", 1))
+    time.sleep(6)
+    fresh = [x for k, x in alert_log("ORDERS", last).items()]
+    said = [x for x in fresh if "App ACK Match" in x and control in x]
+    check("a refusal of the resend is said: an alert naming the message and the resend's header", len(said) == 1 and rows and f"header {rows[0][0]}" in said[0], fresh)
+    check("and it opens no second case", len(order_cases()) == n, order_cases())
+    send(7132, ack_message("AE", control, "Closed encounter"), "feedresent2", 1)
+    time.sleep(5)
+    check("said once: the same refusal again adds nothing", len([x for x in alert_log("ORDERS", last).values() if "App ACK Match" in x and control in x]) == 1, alert_log("ORDERS", last))
+    # One control id, two patients: nothing says which message the refusal answers.
+    control, last = f"TWICE{tag}", max(alert_log("ORDERS") or [0])
+    first, mrn = hl7("orm", control), "MRN" + control
+    for text, name in ((first, "twice1"), ([s.replace(mrn, "MRN7777") for s in first], "twice2")):
+        send(7131, text, name)
+        time.sleep(3)
+    check("both messages are sent", len(listed()) == 2 and all(x[2] == "9" for x in listed()), listed())
+    print("feed answers:", send(7132, ack_message("AE", control, "Not known"), "feedtwice", 1))
+    time.sleep(8)
+    said = [x for x in alert_log("ORDERS", last).values() if "App ACK Match" in x and control in x]
+    check("a refusal that could answer either of two messages opens no case", len(order_cases()) == n, order_cases())
+    check("and raises an alert that names both headers and no patient", len(said) == 1 and all(x[0] in said[0] for x in listed()) and mrn not in said[0] and "MRN7777" not in said[0], said)
     subprocess.run(["docker", "exec", CTR, "pkill", "-f", "ack_listener.py"], capture_output=True)
 
 

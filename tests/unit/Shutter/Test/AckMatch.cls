@@ -133,4 +133,73 @@ Method TestFindsTheMessageAndForwardsOnce()
     Do $$$AssertTrue($CLASSMETHOD(ap, "Seen", session, ..#RECEIVER), "and the alert intake reads it as seen too")
 }
 
+/// A message for a patient, saved, with its own header in the session.
+Method SentFor(control As %String, patient As %String, session As %String, time As %String = "20261105000000") As Ens.MessageHeader
+{
+    Set msg = ##class(EnsLib.HL7.Message).ImportFromString("MSH|^~\&|OCS|HOSP|APP|HOSP|" _ time _ "||ORM^O01|" _ control _ "|P|2.5.1" _ $CHAR(13) _ "PID|1||" _ patient _ "^^^HOSP^MR" _ $CHAR(13))
+    Do msg.%Save()
+    Quit ..Header(msg.%Id(), session)
+}
+
+/// A header to the receiver on a stored message, as the engine's resend makes one: the same body, the same session.
+Method Header(body As %String, session As %String) As Ens.MessageHeader
+{
+    Set h = ##class(Ens.MessageHeader).%New()
+    Set h.SessionId = session, h.SourceConfigName = "UT Router", h.TargetConfigName = ..#RECEIVER
+    Set h.MessageBodyClassName = "EnsLib.HL7.Message", h.MessageBodyId = body
+    Do h.%Save()
+    Set ..Headers = ..Headers _ $LISTBUILD(h.%Id()), ..Sessions = ..Sessions _ $LISTBUILD(session)
+    Quit h
+}
+
+/// A message that failed on the connection and has its case, was sent again and taken, and is refused by the application
+/// afterwards: the refusal is about the second delivery, so it is said. It was dropped with no case and no alert.
+Method TestARefusalAfterAResendIsSaid()
+{
+    Set m = "Shutter.Intake.AckMatch", ap = "Shutter.Intake.AlertProcess"
+    Set session = 999995000 + $RANDOM(900), control = "UTRESENT" _ session
+    Set first = ..SentFor(control, "UTPAT1", session)
+    // What the alert intake leaves for the failed delivery.
+    Do $CLASSMETHOD(ap, "MarkHanded", session, ..#RECEIVER, control)
+    Do $CLASSMETHOD(ap, "MarkHandedHeader", session, ..#RECEIVER, first.%Id())
+    Do $CLASSMETHOD(ap, "MarkSeen", session, ..#RECEIVER)
+    Do $$$AssertNotTrue($ISOBJECT($CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control, "x"), ..#RECEIVER, .problem)), "a refusal of the delivery that has its case opens no second one")
+    Do $$$AssertEquals(problem, "", "and is no problem")
+    Set second = ..Header(first.MessageBodyId, session)
+    Set f = $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control, "Closed encounter"), ..#RECEIVER, .problem)
+    Do $$$AssertNotTrue($ISOBJECT(f), "a refusal of the resend opens no case")
+    Do $$$AssertTrue((problem [ control) && (problem [ ("header " _ second.%Id())) && (problem [ "AE") && (problem [ "Closed encounter") && (problem [ "find that message's case"), "and is said, naming the resend's header: " _ problem)
+    Do $$$AssertNotTrue(problem [ "UTPAT1", "with no patient in it")
+    Do $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control, "Closed encounter"), ..#RECEIVER, .problem)
+    Do $$$AssertEquals(problem, "", "once: the same refusal again adds nothing")
+}
+
+/// Two patients' messages under one control id: the acknowledgement could answer either, so there is no case and it is said.
+Method TestAControlIdUsedTwiceOpensNoCase()
+{
+    Set m = "Shutter.Intake.AckMatch"
+    Set session = 999993000 + $RANDOM(900), control = "UTTWICE" _ session
+    Set older = ..SentFor(control, "UTPAT2", session), newer = ..SentFor(control, "UTPAT3", session + 1)
+    Set f = $CLASSMETHOD(m, "ForwardFor", ..Ack("AE", control, "Not known"), ..#RECEIVER, .problem)
+    Do $$$AssertNotTrue($ISOBJECT(f), "no case: it could name the wrong patient")
+    Do $$$AssertTrue((problem [ control) && (problem [ older.%Id()) && (problem [ newer.%Id()) && (problem [ "wrong patient"), "and it names both headers: " _ problem)
+    Do $$$AssertNotTrue((problem [ "UTPAT2") || (problem [ "UTPAT3"), "and neither patient")
+    Do $CLASSMETHOD(m, "FindSent", control, ..#RECEIVER, 1, .other)
+    Do $$$AssertEquals(other, "", "only what the lookback reads is compared")
+}
+
+/// One message sent more than once is still one: the same body or text, or an edited resend in the same session.
+Method TestAResendIsNotADifferentMessage()
+{
+    Set m = "Shutter.Intake.AckMatch"
+    Set session = 999991000 + $RANDOM(900), control = "UTSAME" _ session
+    Do ..SentFor(control, "UTPAT4", session)
+    Set again = ..SentFor(control, "UTPAT4", session + 1)
+    Set found = $CLASSMETHOD(m, "FindSent", control, ..#RECEIVER, "", .other)
+    Do $$$AssertEquals(found.%Id() _ "|" _ other, again.%Id() _ "|", "the same text again in another session is the same message, the newest one found")
+    Set edited = ..SentFor(control, "UTPAT4", session + 1, "20261105000500")
+    Set found = $CLASSMETHOD(m, "FindSent", control, ..#RECEIVER, 2, .other)
+    Do $$$AssertEquals(found.%Id() _ "|" _ other, edited.%Id() _ "|", "and so is an edited resend in the same session")
+}
+
 }

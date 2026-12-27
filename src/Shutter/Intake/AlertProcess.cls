@@ -96,6 +96,7 @@ Method OnRequest(request As %Library.Persistent, Output response As %Library.Per
     }
     Do ..MarkPending(session, source)
     Do ..MarkHanded(session, source, ..ControlOf(header))
+    Do ..MarkHandedHeader(session, source, header.%Id())
     $$$TRACE("Alert from " _ source _ ": message header " _ header.%Id() _ " (" _ header.SourceConfigName _ ") handed to " _ ..ForwarderTarget _ " as " _ forward.FailureKind)
     Quit $$$OK
 }
@@ -426,6 +427,20 @@ ClassMethod MarkHanded(sessionId As %String, item As %String, control As %String
 {
     Set now = ##class(Shutter.Util.Time).EpochSeconds()
     Set ^Shutter.AlertIntake("handed", sessionId, item _ "|" _ control) = now
+    Do ..DropOlder("handed", now, 86400)
+}
+
+/// Whether this delivery, by its header, is the one handed to Shutter for the session at this item (kept a day, beside the
+/// control id): a resend is a header of its own, so what the receiver says of it later is not taken for the first one's.
+ClassMethod HandedHeader(sessionId As %String, item As %String, headerId As %String) As %Boolean
+{
+    Quit $DATA(^Shutter.AlertIntake("handed", sessionId, item _ "|header|" _ headerId)) > 0
+}
+
+ClassMethod MarkHandedHeader(sessionId As %String, item As %String, headerId As %String)
+{
+    Set now = ##class(Shutter.Util.Time).EpochSeconds()
+    Set ^Shutter.AlertIntake("handed", sessionId, item _ "|header|" _ headerId) = now
     Do ..DropOlder("handed", now, 86400)
 }
 
