@@ -28,6 +28,7 @@ import { HINT_EVENTS } from '@/theme';
 import { ChainBar } from './ChainBar';
 import { describeHeld, describeKinds, describePolicy, INCIDENT_STATES, statesFromCounts } from './describe';
 import './incidents.css';
+import { GroupSection } from './group/GroupSection';
 import { OutageSection } from './outage/OutageSection';
 
 /**
@@ -212,6 +213,7 @@ export default function IncidentsPage() {
       <Stack gap="md">
         {storm ? <StormCard storm={storm} /> : null}
         <OutageSection />
+        <GroupSection />
         {held && held.count > 0 ? <HeldInterfaces held={held} /> : null}
         {incidents.isError ? (
           <ErrorAlert

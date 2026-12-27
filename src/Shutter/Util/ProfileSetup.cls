@@ -70,7 +70,7 @@ ClassMethod Fields() As %DynamicArray
     // The site's own switches and rules.
     For path = "recovery.*", "notifications.*", "policy.*", "merges", "unconditional_resend", "authoritative_source", "feed.*", "incident.*", "teams.*", "reminders.*", "model_content.*", "further_messages.*", "approvers.*", "mail.*" Do t.%Push([(path), "P"])
     // Kept as stored, never set from the page.
-    For path = "version", "history_policy", "failure_census.*", "receivers[].demo.*", "receivers[].fhir.*", "receivers[].documents.*", "receivers[].draft", "receivers[].namespace", "receivers[].item" Do t.%Push([(path), "kept"])
+    For path = "version", "history_policy", "failure_census.*", "notices.*", "receivers[].app_ack.*", "receivers[].refusal_causes.*", "receivers[].demo.*", "receivers[].fhir.*", "receivers[].documents.*", "receivers[].draft", "receivers[].namespace", "receivers[].item" Do t.%Push([(path), "kept"])
     Quit t
 }
 

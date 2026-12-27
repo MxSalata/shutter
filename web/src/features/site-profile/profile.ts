@@ -516,6 +516,7 @@ export function validateProfile(p: unknown): string {
     'notifications',
     'reminders',
     'failure_census',
+    'notices',
   ];
   for (const key of Object.keys(p)) if (!top.includes(key)) return `${key}: unknown field`;
   if ('version' in p && (!numeric(p.version) || asNumber(p.version) < 0))
@@ -607,6 +608,9 @@ export function validateProfile(p: unknown): string {
   // The census's limits are the server's to check (CONTRACTS 19): the page has no field for them, and keeps them as read.
   if ('failure_census' in p && (!isObject(p.failure_census) || Array.isArray(p.failure_census)))
     return 'failure_census: must be an object';
+  // So are the notices' (CONTRACTS 21.2).
+  if ('notices' in p && (!isObject(p.notices) || Array.isArray(p.notices)))
+    return 'notices: must be an object';
   // Whether Shutter attempts recovery at all, and whether email goes out while it doesn't (CONTRACTS 18).
   if ('recovery' in p) {
     if (!isObject(p.recovery)) return 'recovery: must be an object';

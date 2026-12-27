@@ -1469,6 +1469,13 @@ export const handlers = [
       { status: 501 },
     ),
   ),
+  // The groups (CONTRACTS 21) come from a live engine too.
+  http.get(`${BASE}/groups`, () =>
+    HttpResponse.json(
+      { error: 'not_in_trial', detail: 'Groups are made from a live engine, not the trial' },
+      { status: 501 },
+    ),
+  ),
   http.get(`${BASE}/incidents`, ({ request }) => {
     if (!session) return signedOut();
     const state = new URL(request.url).searchParams.get('state');

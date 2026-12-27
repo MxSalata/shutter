@@ -50,6 +50,15 @@ describe('the failure census setting (CONTRACTS 19)', () => {
   });
 });
 
+describe('the notices (CONTRACTS 21)', () => {
+  const base = { receivers: [{ name: 'Out', tier: 2 }] };
+
+  it('are the server’s to check, and kept as read', () => {
+    expect(validateProfile({ ...base, notices: { enabled: true } })).not.toContain('notices');
+    expect(validateProfile({ ...base, notices: [] })).toBe('notices: must be an object');
+  });
+});
+
 describe('the recovery mode (CONTRACTS 18)', () => {
   const base = (): Record<string, unknown> => ({
     receivers: [{ name: 'Out', tier: 2 }],

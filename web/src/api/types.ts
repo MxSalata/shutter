@@ -392,6 +392,21 @@ export interface CaseDetail extends CaseSummary {
   resends?: CaseResend[];
   /** What the case's agent runs cost (v1.71, CONTRACTS 5); absent from older builds. */
   cost?: CaseCost;
+  /** The groups the case's message is in (v1.76, CONTRACTS 21), newest first; absent from older builds. */
+  groups?: CaseGroup[];
+  /** Whether a hand close may say that the data was typed in at the receiving system (v1.76, CONTRACTS 21.9). */
+  handEntry?: { offered: boolean; why?: string };
+}
+
+/** One group a case's message is in (CONTRACTS 21.4). */
+export interface CaseGroup {
+  id: string;
+  kind: string;
+  state: string;
+  receiver: string;
+  label?: string | null;
+  openCount: number;
+  listed: number;
 }
 
 /**
@@ -1368,7 +1383,12 @@ export interface SiteProfile {
     max_headers?: number;
     retention_days?: number;
     settle_seconds?: number;
+    /** 0 is off; the census runs by itself this often (CONTRACTS 21.2). */
+    schedule_hours?: number;
+    routers?: boolean;
   };
+  /** What the site's own alert process is told (CONTRACTS 21.2): off unless enabled. */
+  notices?: { enabled?: boolean; events?: string[]; approval_expiring_hours?: number };
   /** A scheduled mail for cases left open (CONTRACTS 6.4): off unless enabled, in the feed's time zone. */
   reminders?: {
     enabled?: boolean;
