@@ -455,7 +455,8 @@ ClassMethod MaskNode(node As %DynamicAbstractObject, list As %List, fixed As %St
 Parameter RUNSTART = "(?:(?<![0-9])|(?<=%[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4}))";
 
 /// A text with each value of the list hidden wherever it stands (PatternsOf says where), then any ten-digit number left,
-/// written as an NHS number is. A SHA-256 digest and a token already there are set aside first, so neither is broken up.
+/// written as an NHS number is. A SHA-256 digest and a token already there are set aside first, so neither is broken up,
+/// and no ten digits are looked for in a digest cut short.
 /// What stands in goes in as one private character and is spelt out at the end, so no value is looked for inside it.
 ClassMethod MaskText(text As %String, list As %List) As %String [ Private ]
 {
@@ -483,7 +484,7 @@ ClassMethod MaskText(text As %String, list As %List) As %String [ Private ]
     }
     Set pos = 1
     For {
-        Set at = $LOCATE(text, ..#RUNSTART _ "[0-9]{3}[ .-]?[0-9]{3}[ .-]?[0-9]{4}(?![0-9])", pos, after)
+        Set at = $LOCATE(text, ..#RUNSTART _ "(?<!sha256:[0-9A-Fa-f]{0,54})[0-9]{3}[ .-]?[0-9]{3}[ .-]?[0-9]{4}(?![0-9])", pos, after)
         Quit:at=0
         Set text = $EXTRACT(text, 1, at - 1) _ $CHAR(63000) _ $EXTRACT(text, after, *), pos = at + 1
     }

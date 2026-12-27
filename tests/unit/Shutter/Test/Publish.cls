@@ -295,7 +295,7 @@ Method TestEveryFormOfANumberIsHidden()
         Do $$$AssertEquals(left, "", text _ " : " _ got)
     }
     // And a text with none of them is left as it is.
-    For text = "HTTP 422 at 2026-10-15T08:20:00Z, version 12, port 52773", "sha256:0041234500412345004123450041234500412345004123450041234500412345", "C-000012 waits on I-000003", "policy 2026-11-07.1, 70 s, header 4123", "NAME" {
+    For text = "HTTP 422 at 2026-10-15T08:20:00Z, version 12, port 52773", "sha256:0041234500412345004123450041234500412345004123450041234500412345", "plan digest sha256:aa1234567890", "C-000012 waits on I-000003", "policy 2026-11-07.1, 70 s, header 4123", "NAME" {
         Do $$$AssertEquals(..Sends(c, text), text, "left as it is: " _ text)
     }
 }
