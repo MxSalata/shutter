@@ -1013,7 +1013,7 @@ Measured, on a namespace onboarded as above, with a listener answering CA and an
 
 Limits of this route: it matches MSA-2 to the MSH-10 of what the operation sent, among the last 5000 messages to that item, newest first (`lookback`; IRIS has no index on it, so a
 larger one costs a read of each), so a receiver that answers with another id gets the alert above. A DTL on the route is fine for the match, and the case holds what the operation sent (section 10). A negative code for
-another message of a session that has already handed one to Shutter gets no case, and an alert naming that message. Each different refusal has its own alert: another
+another message of a session that has already handed one to Shutter gets no case, and an alert naming that message. Each different refusal that opens no case has its own alert: another
 message, another code or other words, also when the receiver sends no MSA-2 or always the same. The same refusal of the same message is not raised
 again for a day. Where the message can't be told (no such control id, or one that two messages share), the same again may be another message's, so
 repeats are counted and one alert gives their number, an hour after the first. After ten alerts for a receiver in ten minutes the tenth says so, and

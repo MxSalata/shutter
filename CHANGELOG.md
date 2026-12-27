@@ -34,8 +34,10 @@ install guide, section 8.
   failed, was sent again (Resend or Resubmit) and taken, and was then refused by the application got no case and no alert.
   It now raises an alert naming the message and its header. When a sender used one control id for two patients' messages,
   or for two types of message, the refusal opened a case on the newer one, whoever it was about. It now opens none and
-  raises an alert naming both. Each different refusal raises its own alert, by message, code and words, also when the
-  receiver sends no control id or always the same. The same refusal of the same message is not raised again for a day.
+  raises an alert naming both. Each different refusal that opens no case raises its own alert, by message, code and
+  words, also when the receiver sends no control id or always the same. The same refusal of the same message is not
+  raised again for a day. The feed's first refusal of a delivery whose failure on the connection already has its case is
+  taken as that failure, and only logged.
   Repeats that could be another message's are counted, and so are refusals past ten alerts in ten minutes for a receiver:
   one alert then gives their number, and the event log holds each.
 - **Escalation emails.** One that could not be queued stayed "queued" for ever; it now reads failed and can be sent
