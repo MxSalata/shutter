@@ -123,6 +123,9 @@ XData ProductionDefinition
   <Item Name="Receiver Watch" Category="Recovery" ClassName="Shutter.Operation.ReceiverWatch" PoolSize="1" Enabled="true" Foreground="false" Comment="Reads what the engine shows about each receiver the site profile watches, and opens one outage per receiver; it opens no connection, sends nothing, and does nothing with no watch block" LogTraceEvents="false" Schedule="">
     <Setting Target="Adapter" Name="CallInterval">5</Setting>
   </Item>
+  <Item Name="Group Watch" Category="Recovery" ClassName="Shutter.Operation.GroupWatch" PoolSize="1" Enabled="true" Foreground="false" Comment="Gathers the messages that share a problem into one group: refusals with one cause, messages the application never answered, failures with no case; it sends nothing, changes no case, and does nothing until the site profile turns a part on" LogTraceEvents="false" Schedule="">
+    <Setting Target="Adapter" Name="CallInterval">10</Setting>
+  </Item>
   <Item Name="Engine Resend" Category="Recovery" ClassName="Shutter.Operation.EngineResend" PoolSize="1" Enabled="true" Foreground="false" Comment="Sends again, one at a time through the engine, the messages of a receiver's outage that a person approved; it does nothing until an approval, and only at a receiver whose profile entry says engine_resend" LogTraceEvents="false" Schedule="">
     <Setting Target="Adapter" Name="CallInterval">2</Setting>
   </Item>

@@ -13,18 +13,19 @@ Parameter CSVCOLUMNS = "record_type,run_id,receiver,source_namespace,target,deli
 Parameter STATEMENT = "This compares engine-visible delivery failures with Shutter cases. It does not detect a message the engine completed but the receiving application later lost.";
 
 /// What the profile's failure_census block may hold, and its limits: name, least, most.
-Parameter LIMITS = "max_window_hours,1,744;max_headers,1,1000000;retention_days,1,3650;settle_seconds,0,86400";
+Parameter LIMITS = "max_window_hours,1,744;max_headers,1,1000000;retention_days,1,3650;settle_seconds,0,86400;schedule_hours,0,24";
 
 /// The census's settings in a profile (given, else the current one), every limit filled in. Off unless the profile says on.
 ClassMethod Settings(profile As %DynamicObject = "") As %DynamicObject
 {
     If '$ISOBJECT(profile) Set profile = ##class(Shutter.Store.SiteProfile).Current()
     Set block = profile.%Get("failure_census")
-    Set s = {"max_window_hours": 24, "max_headers": 10000, "retention_days": 30, "settle_seconds": 120}
-    Do s.%Set("enabled", 0, "boolean")
+    Set s = {"max_window_hours": 24, "max_headers": 10000, "retention_days": 30, "settle_seconds": 120, "schedule_hours": 0}
+    Do s.%Set("enabled", 0, "boolean"), s.%Set("routers", 0, "boolean")
     If '$ISOBJECT(block) Quit s
     If block.%GetTypeOf("enabled") = "boolean" Do s.%Set("enabled", block.%Get("enabled"), "boolean")
-    For k = "max_window_hours", "max_headers", "retention_days", "settle_seconds" {
+    If block.%GetTypeOf("routers") = "boolean" Do s.%Set("routers", block.%Get("routers"), "boolean")
+    For k = "max_window_hours", "max_headers", "retention_days", "settle_seconds", "schedule_hours" {
         If block.%GetTypeOf(k) = "number" Do s.%Set(k, block.%Get(k), "number")
     }
     Quit s
@@ -38,8 +39,8 @@ ClassMethod ProfileProblem(profile As %DynamicObject) As %String
     If '$ISOBJECT(block) || block.%IsA("%Library.DynamicArray") Quit "failure_census: must be an object"
     Set iter = block.%GetIterator()
     While iter.%GetNext(.k, .v) {
-        If k = "enabled" {
-            If block.%GetTypeOf(k) '= "boolean" Return "failure_census.enabled: must be true or false"
+        If (k = "enabled") || (k = "routers") {
+            If block.%GetTypeOf(k) '= "boolean" Return "failure_census." _ k _ ": must be true or false"
             Continue
         }
         Set found = 0
@@ -51,7 +52,32 @@ ClassMethod ProfileProblem(profile As %DynamicObject) As %String
         }
         If 'found Return "failure_census." _ k _ ": unknown setting"
     }
+    // A run on a schedule covers the time since the last one, so it can't be longer than one run may be.
+    Set s = ..Settings(profile)
+    If s."schedule_hours" > s."max_window_hours" Quit "failure_census.schedule_hours: must be no more than max_window_hours (" _ s."max_window_hours" _ ")"
     Quit ""
+}
+
+/// Whether Group Watch runs the census by itself: enabled, with a schedule.
+ClassMethod Scheduled(profile As %DynamicObject = "") As %Boolean
+{
+    Set s = ..Settings(profile)
+    Quit s.enabled && (s."schedule_hours" > 0)
+}
+
+/// Whether this build acts on schedule_hours and routers (CONTRACTS 21.4).
+Parameter SCHEDULEINBUILD = 0;
+
+/// Group Watch's part "census": starts the run that is due and puts what has no case in groups (CONTRACTS 21.8).
+ClassMethod PollSchedule() As %Status
+{
+    Quit $$$OK
+}
+
+/// The sentences of a no_case group's card, or an empty array for the ones Shutter.API.Groups has.
+ClassMethod GroupWords(group As Shutter.Store.Group) As %DynamicArray
+{
+    Quit []
 }
 
 /// The receivers a census can run on: [{receiver, namespace, item}]. Only what onboarding registered, or a profile entry that

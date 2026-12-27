@@ -1,6 +1,6 @@
 # Contracts between Shutter's parts
 
-Version 1.75, 28 December 2026. These are the interfaces the parts of Shutter are built against. Change the version and the date when something here changes, and say what changed at the end.
+Version 1.76, 28 December 2026. These are the interfaces the parts of Shutter are built against. Change the version and the date when something here changes, and say what changed at the end.
 
 ## 1. The downstream system's API
 
@@ -2449,7 +2449,7 @@ demo items, switched off on a site install with the others.
   -Dproduction=Your.Production"`), in that production's namespace with the core classes loaded: refuses an empty name or a
   production that does not exist, records it in `^Shutter.Config("production")`, runs the namespace-level parts of a
   non-demo install (no message purge), and adds to the production, when it has none of that name, each of Shutter's
-  items as `Shutter.Production` defines it (`Setup.INSTALLITEMS`: HL7 Index, Case Releaser, Receiver Watch (17), Escalation Mail, Case Workflow, Case Review (13), Failure Census (19), Incident
+  items as `Shutter.Production` defines it (`Setup.INSTALLITEMS`: HL7 Index, Case Releaser, Receiver Watch (17), Group Watch (21), Escalation Mail, Case Workflow, Case Review (13), Failure Census (19), Incident
   Workflow, Evidence Collector, the agent items when their class is compiled, Gate, Shutter Approvers, Shutter API,
   Verifier, Case Intake, Case Intake Store; never the feed or the demo items), writes the default settings keyed to it
   (the receiver's address on Evidence Collector and Verifier, no wildcard row) and, when it is running, updates it in
@@ -3716,8 +3716,135 @@ The case's `Outcome` is the Judge's sentence on every final result. Every stop's
 
 That `If-Match` or an approval makes the write idempotent; that a verified version proves where the patient is or that any downstream saw the change; that an AuditEvent, a Provenance, a 200, a newer ETag or `meta.lastUpdated` is a receipt; that `$validate` or any pre-check is a dry run; that version ids are numbers, increase by one or can be ordered; "conditional update" for the `If-Match` write, "FHIR support", "idempotent"; that the proof holds on any server but the one named; that the test server's run shows any server's behaviour; that the ADT path changed, or that leaving `Gate.cls` unedited means no change or risk to it; that no `next` link proves an intact history, or that "the whole history" was read; that adjacent history entries prove adjacent commits; that the Patient and Location reads are an atomic precondition; that a Location ETag prevents another Encounter taking a bed; that different ETags alone prove one version later than another; that an ignored normalisation path means nothing clinically relevant changed; that a settled engine proves the receiver holds no queued work, or that nobody will resend the HL7 message later; that the marker proves who wrote; that a surviving entry proves the move was not corrected; that a build string proves the endpoint passed Shutter's checks; that a fence row or a permit alone guarantees one PUT; that the receiver will refuse a changed version (it did when measured); that a repository update proves the ward application accepted the move; that Shutter's FHIR credentials can change only Encounters; that the board reviewed a FHIR plan; that any FHIR R4 server is supported; that a branch is the released application.
 
+## 21. Groups: messages that share a problem (v1.76)
+
+The base of 1.6.0. Three kinds of problem share one list on the Incidents page: `cause`, a receiver's refusals with one cause;
+`no_answer`, messages a receiver accepted and its application never answered; `no_case`, failures no case was opened for. A
+group points at messages and cases. It sends nothing, changes no case, and holds no patient identifier and none of the
+receiver's free text. Everything here is off until the site profile turns it on.
+
+### 21.1 The tables
+
+In Shutter's namespace only. Names of receivers, namespaces, items, headers and control ids are compared exactly.
+
+- **`Shutter.Store.Group`** (SQL `Shutter_Store.ProblemGroup`; `GROUP` is a reserved word). `ActiveKey` is unique, so there is one open
+  group per problem: kind, rule id and receiver (`Key`). Written only by its own methods, under the lock `^Shutter.Group("write")`:
+
+| Method | What it does |
+|---|---|
+| `Put(problem, message, .group, .opened, .added)` | one message into its problem's open group, opened if there is none. `problem`: `{kind, receiver, namespace, item, cause, ruleId, label, call, runbook}`; `message`: `{namespace, headerId, controlId, caseId, at, code}`; the kind, the receiver, the message's namespace and header are required. `headerId` is **the delivery's own header**. The same message twice adds nothing. All or nothing |
+| `Settle(groupId, namespace, headerId, state, by, caseId, .moved)` | an open message reaches `answered_late`, `refused_later`, `handled_by_hand` or `closed`; a message that is not open does not move |
+| `SettleAll(.closed)` | every open group compared with the cases (below), and closed when nothing in it is open |
+| `Close(groupId, version, reason, by, .moved)` | a person's close, refused when the version moved |
+| `Active(kind, receiver, ruleId)`, `Key(...)` | the open group of a problem; its key |
+| `CasePurged(caseId)`, `PurgeClosedBefore(cutoff)` | what `Case.PurgeCase` and the retention task call |
+
+- **`Shutter.Store.GroupMember`**, one row per message, unique on group, namespace and header. `CaseId` is the public id (`C-000042`).
+  `Seen` is JSON of ids and times, set by `Note(memberId, seen)`: `{word, headerId, at, since, secondHeaderId, secondAt}`.
+- **`Shutter.Store.GroupEvent`**: `Add(groupId, kind, detail, by)`, `Of(groupId)`. Kinds: `opened`, `handled_by_hand`, `close_cases`, `closed`.
+- **`Shutter.Store.SentMessage`** (21.6) and **`Shutter.Store.Notice`** (21.7) are defined and empty in this version.
+
+**What settles a message.** `cause` and `no_answer`: its case is `resolved`, or `failed` and `abandoned`. An escalated or blocked case still
+waits for a person, so it keeps the group open. `no_case`: a case of that namespace whose origin is that header exists; the message then
+names it. **The cap.** `no_answer` and `no_case` keep 5,000 rows and count the rest in `overflow`; such a group never closes by itself.
+**After a close** the next message of the problem opens a new group, whose `previous` is the closed one. `version` moves on every change of
+the row or its messages. Closed groups go after the retention days, whatever `PurgeClosedCases` says; a purged case leaves its message in
+the group, settled, without the case.
+
+Two indexes are new: `ResendRecord.OriginIdx` (namespace, origin header) and `Case.OriginIdx` (source namespace, origin header). The install
+builds each once over the rows already there (`Setup.BuildNewIndexes`).
+
+### 21.2 The settings
+
+All absent in the shipped profile. `Shutter.Util.GroupSettings` holds the checks (`ReceiverProblem`, `NoticesProblem`) and one reader each
+(`AppAck`, `Causes`, `Notices`, `ReceiversWith`); nothing else reads these keys. An unknown setting is refused at a save.
+
+```json
+{ "receivers": [ { "name": "Lab", "watch": { "namespace": "SITE", "item": "Lab Out" },
+    "app_ack": { "mode": "off", "feed": "Lab Answers", "types": ["ORM^O01"], "limit_minutes": 240 },
+    "refusal_causes": { "enabled": false, "adt_items": ["ADT to Lab"], "rules": [
+      { "id": "lab-code", "cause": "unknown_code", "label": "Test code not in the lab's table", "code": "103", "phrase": "", "call": "Lab systems" } ] } } ],
+  "failure_census": { "enabled": false, "schedule_hours": 0, "routers": false },
+  "notices": { "enabled": false, "events": ["approval_waiting", "approval_expiring", "no_case", "no_answer", "cause", "cant_judge"], "approval_expiring_hours": 4 } }
+```
+
+- `app_ack`: `mode` `off`, `measure` or `on`. Any mode but `off` needs `feed`; `on` also needs `types` (a type and an event, `ORM^O01`) and
+  `limit_minutes` (5 to 10,080; no default). It needs `watch`, and is refused with `ack_level` `application`.
+- `refusal_causes`: at most 50 `rules`; `id` unique, letters, digits and hyphens, at most 64; `cause` one of `unknown_code`, `patient_not_found`,
+  `demographics_mismatch`, `merge_failed`, `duplicate`, `character`, `other`; `label` at most 80 characters; `code` (40), `phrase` (6 to 200) or both;
+  `call` at most 400. At most 20 `adt_items`.
+- `failure_census.schedule_hours`: 0 (off) to 24, and no more than `max_window_hours`; it counts only with `enabled`. `routers`: true or false.
+- `notices.approval_expiring_hours`: 1 to 168. No `events` means all of them.
+
+### 21.3 Group Watch
+
+The item **Group Watch** (`Shutter.Operation.GroupWatch`, category Recovery, pool 1, every 10 s) is in `Shutter.Production` and in
+`Setup.INSTALLITEMS`. Each poll runs, in this order, each in its own `Try` and only when it is on:
+
+| Part | Calls | On when |
+|---|---|---|
+| `notices` | `Shutter.Util.Notices.Poll` | `notices.enabled` |
+| `causes` | `Shutter.Util.RefusalCause.Poll` | a receiver has `refusal_causes.enabled` |
+| `settle` | `Shutter.Store.Group.SettleAll` | always: a group outlives its switch |
+| `answers` | `Shutter.Util.AnswerIndex.Poll` | a receiver has `app_ack` at `measure` or `on` |
+| `census` | `Shutter.Util.FailureCensus.PollSchedule` | the census is enabled with a schedule |
+
+A part takes no argument, does a bounded amount of work, returns a status and leaves no transaction or lock behind. Its last poll, last good
+poll and failure are in `^Shutter.Group("part", name)`; its own marks go under `^Shutter.Group("mark", part, ...)`. The demo's reset takes
+`^Shutter.Group` with the tables. A part whose class has `INBUILD` 0 (for the census `SCHEDULEINBUILD`) takes the setting and does nothing: the Doctor
+lists it in `groups.declared_not_in_build`. The Doctor's `groups`: `{open, by_kind, parts, declared_not_in_build}`.
+
+### 21.4 The routes
+
+- `GET /groups?state=open|all` (`Shutter_Operate`) -> `{items: [Group], parts: [{name, on, inBuild, lastAt, lastOkAt, error}]}`.
+- `GET /groups/{id}?page=1` (`Shutter_Operate`) -> Group with `members: {page, pageSize, total, items}` (100 a page, the open ones first) and `events: [{at, kind, detail, by}]`.
+- `POST /groups/{id}/acts` (`Shutter_Approve`, as an outage's) `{act, version, reason}` -> 200 the Group; 400 `bad_request`; 404 `not_found`; 409
+  `version_changed` (with `currentVersion`) or `wrong_state`; 413 over 8,192 characters. The person is the signed-in user.
+
+Group: `{id, kind, state, version, receiver, namespace, item, cause, ruleId, label, openCount, listed, overflow, codes: [{code, count}], firstAt, lastAt, openedAt,
+call, runbook, closedBy, closedAt, reason, previous: {id, closedAt, closedBy, reason} | null, words: [sentence], acts: [act]}`. A member: `{namespace, headerId, controlId,
+caseId, at, code, state, by, stateAt, seen, acts}`. Every field is present, null where empty. `words` comes from the kind's class (`GroupWords(group)` of `RefusalCause`,
+`AnswerIndex` or `FailureCensus`) when that returns any, else from `Shutter.API.Groups`; an overflow's sentence is added to either.
+
+`acts` of a group: `close`. Reserved for the next pieces: `close_cases` on a group (`{act, version, reason}`: the linked open cases, 200 at a time), and
+`handled_by_hand` on a member (`{act, version, namespace, headerId, note}`), which lists it once `HandEntry.INBUILD` is 1. `GET /cases/{id}` carries
+`groups: [{id, kind, state, receiver, label, openCount, listed}]` and `handEntry` (21.9).
+
+The parts of 21.5 to 21.8 have their classes here with empty methods; the pieces fill them.
+
+### 21.5 Causes
+
+`Put` with kind `cause`, `ruleId` and `cause` of the first rule that matches, both empty when none does; one message per case; `code` the receiver's.
+
+### 21.6 Answers
+
+`SentMessage` rows, and `Put` with kind `no_answer`. `GET /answers` (`Shutter_Operate`) -> `{receivers: [{receiver, namespace, item, feed, mode, limitMinutes, state: "measuring" | "judging" | "cant_judge" | "catching_up", why, since, types: [{type, listed, sent, answered, refused, unanswered, p50Seconds, p95Seconds, p99Seconds, maxSeconds, note}], unmatched, ambiguous, gone, unreadable, unmatchedHeaders: [header id, at most 10], suggestedLimitMinutes, secondAnswers: {count, lastAt, canTell}}]}`; numbers are null where nothing was measured. `AnswerIndex.CantJudge()` -> `[{receiver, why}]`.
+
+### 21.7 Notices
+
+`Notice` rows, one per event and subject. The service in a watched production reads the rows of its own namespace whose state is `due` and route `alert`, by `Shutter.Util.Notices` run in Shutter's namespace, and marks what it raised in its own namespace.
+
+### 21.8 The census by itself
+
+`Put` with kind `no_case`: the item is the receiver's, or the router's own name for a router's refusals.
+
+### 21.9 Typed in at the receiver
+
+`Shutter.Util.HandEntry` writes the ledger row (`ResendRecord`, state `handled_by_hand`, 17.8) that stops an outage's resend set from offering the message. `POST /cases/{id}/close` takes
+`typedIn: true`, for a holder of `Shutter_Approve` (else 403 `forbidden`), and calls `ForCase` before the case is closed: an answer other than 200 is returned and the case stays. `GET /cases/{id}`
+says whether to offer it: `handEntry: {offered, why}`. In this version `offered` is false everywhere and `typedIn` is refused with 409 `not_offered`.
+
+### 21.10 A patient's number in a question
+
+`POST /page-questions` and a free question of `POST /cases/{id}/questions` ask `Shutter.Util.QuestionCheck.Warning(text, case)` before anything is sent or stored. A sentence stops the
+question with 409 `patient_number_seen`; the same body with `sendAsTyped: true` goes on. The sentence never repeats the number. In this version nothing is flagged.
+
 ## Changes
 
+- v1.76, 28 Dec 2026: 21 (new): the groups, their tables, settings, item and routes, the base of 1.6.0; everything off. 5: `GET /cases/{id}` carries
+  `groups` and `handEntry`; `POST /cases/{id}/close` takes `typedIn`; the two question routes take `sendAsTyped`. 6.4: `app_ack`,
+  `refusal_causes` and `notices`, and `failure_census` takes `schedule_hours` and `routers`. 12: Group Watch in INSTALLITEMS, the new
+  tables in the reset, two indexes built at the install, and closed groups purged by the retention task.
 - v1.75, 28 Dec 2026: 15: the publisher learns a case's identifiers before any text leaves, and its answers live in
   `Shutter.Publish.Answers` (and the evidence tools' bodies in `Shutter.Util.CaseEvidence`), which the core has too. 18: a recovery write a restart cut off is answered `uncertain`
   (`write_cut_off`), never refused. 11: an acknowledgement that could answer two messages, or that refuses a resend, raises

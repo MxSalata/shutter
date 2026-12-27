@@ -26,6 +26,9 @@ Property Item As %String(MAXLEN = 128) [ Required ];
 /// The header resent: the origin, or Shutter's own earlier clone standing in its place.
 Property OriginHeaderId As %String(MAXLEN = 40) [ Required ];
 
+/// "Was this message already recorded as handled?" is asked per message (built at the install: Shutter.Setup.BuildNewIndexes).
+Index OriginIdx On (Namespace, OriginHeaderId);
+
 /// The header the engine made for the resend, once the call returned it.
 Property NewHeaderId As %String(MAXLEN = 40);
 

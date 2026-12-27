@@ -166,6 +166,9 @@ Property SourceRoute As %String(%JSONFIELDNAME = "sourceRoute", MAXLEN = 128);
 
 Property OriginHeaderId As %String(%JSONFIELDNAME = "originHeaderId", MAXLEN = 40);
 
+/// "Has this message a case?" (built at the install: Shutter.Setup.BuildNewIndexes).
+Index OriginIdx On (SourceNamespace, OriginHeaderId);
+
 /// The production session of the case workflow, once it runs.
 Property WorkflowSessionId As %String(%JSONFIELDNAME = "workflowSessionId", MAXLEN = 20);
 
@@ -356,6 +359,10 @@ ClassMethod PurgeCase(id As %String) As %Status
     If $$$ISOK(sc) Set sc = ..Exec("DELETE FROM Shutter_Store.SnapshotItem WHERE Snapshot IN (SELECT ID FROM Shutter_Store.Snapshot WHERE ""Case"" = ?)", id)
     If $$$ISOK(sc) Set sc = ..Exec("DELETE FROM Shutter_Store.Snapshot WHERE ""Case"" = ?", id)
     If $$$ISOK(sc) Set sc = ..Exec("DELETE FROM Shutter_Store.CaseEvent WHERE ""Case"" = ?", id)
+    // Its messages keep their place in the groups of CONTRACTS 21, without the case.
+    Set publicId = ""
+    &sql(SELECT CaseId INTO :publicId FROM Shutter_Store."Case" WHERE ID = :id)
+    If $$$ISOK(sc) && (SQLCODE = 0) Set sc = ##class(Shutter.Store.Group).CasePurged(publicId)
     If $$$ISOK(sc) Set sc = ..%DeleteId(id)
     If $$$ISOK(sc) { TCOMMIT } Else { TROLLBACK  Quit sc }
     Kill ^Shutter.Counter("event", id), ^Shutter.Counter("plan", id), ^Shutter.Counter("snapshot", id)

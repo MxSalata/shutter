@@ -25,7 +25,7 @@ CALL = re.compile(r"\.\.(\w+)\(")
 # The helpers a route calls that never hold its Allow: following them would find nothing, or another route's check.
 PLUMBING = {
     "Allow", "Fail", "Json", "Body", "Idempotent", "Remember", "Project", "Rows", "User", "Require", "CaseOr404",
-    "IncidentOr404", "OutageOr404", "PortalPath", "Me", "Health", "SiteProfileGet", "IdempotencyKey", "ClosureLimit",
+    "IncidentOr404", "OutageOr404", "GroupOr404", "PortalPath", "Me", "Health", "SiteProfileGet", "IdempotencyKey", "ClosureLimit",
     "PreviewWrote", "StoppedAfterTheGate", "ReasonFromEvent", "EscalationRefused", "IncidentSummary", "PlayerEnabled",
 }
 

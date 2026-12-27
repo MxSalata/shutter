@@ -185,6 +185,7 @@ ClassMethod InstallStatus(root As %String = "", demo As %Boolean = "", productio
         If $EXTRACT(r, 1, 6) = "ERROR:" Set sc = $$$ERROR($$$GeneralError, "Retention tasks: " _ r) Quit
         // Replayed runs spend nothing; rows written before this rule held a recording's price.
         Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "UPDATE Shutter_Store.AgentRun SET CostUSD = 0 WHERE Mode = 'replay' AND CostUSD <> 0")
+        Set sc = ..BuildNewIndexes() Quit:$$$ISERR(sc)
         // A key typed into an item's Model or ProviderConfig is hidden in the runs stored before this rule too.
         Do ##class(Shutter.Util.Secret).RepairRuns()
         Set sc = ..StartProduction() Quit:$$$ISERR(sc)
@@ -205,6 +206,20 @@ ClassMethod InstallStatus(root As %String = "", demo As %Boolean = "", productio
         Set sc = ex.AsStatus()
     }
     While $TLEVEL < tlevel { TSTART }
+    Quit sc
+}
+
+/// The indexes 1.6.0 added to tables an earlier release filled: a compile makes an index and leaves the old rows out of it, so
+/// a query by it would miss them. Built once, and noted in ^Shutter.Config("indexes").
+ClassMethod BuildNewIndexes() As %Status
+{
+    Set sc = $$$OK
+    For cls = "Shutter.Store.ResendRecord", "Shutter.Store.Case" {
+        Continue:$DATA(^Shutter.Config("indexes", cls, "OriginIdx"))
+        Set sc = $CLASSMETHOD(cls, "%BuildIndices", $LISTBUILD("OriginIdx"))
+        Quit:$$$ISERR(sc)
+        Set ^Shutter.Config("indexes", cls, "OriginIdx") = ##class(Shutter.Util.Time).NowUTC()
+    }
     Quit sc
 }
 
@@ -1739,7 +1754,7 @@ ClassMethod SeedAll(root As %String) As %Status [ Private ]
 /// the board, never the feed or the demo (ADT In, ADT to Downstream, Downstream Out, ADT to Records, Records Out,
 /// Scenario Player). Case Intake and Case Intake Store are added once Shutter.Production defines them. A new recovery
 /// item is listed here too.
-Parameter INSTALLITEMS = "HL7 Index,Case Releaser,Receiver Watch,Engine Resend,Escalation Mail,Case Workflow,Case Review,Failure Census,Case Question,Incident Workflow,Evidence Collector,Agent Conformance,Agent Encounter,Agent Impact,Agent Coordinator,Agent Board,Gate,Shutter Approvers,Shutter API,Verifier,Case Intake,Case Intake Store,Second Parser";
+Parameter INSTALLITEMS = "HL7 Index,Case Releaser,Receiver Watch,Group Watch,Engine Resend,Escalation Mail,Case Workflow,Case Review,Failure Census,Case Question,Incident Workflow,Evidence Collector,Agent Conformance,Agent Encounter,Agent Impact,Agent Coordinator,Agent Board,Gate,Shutter Approvers,Shutter API,Verifier,Case Intake,Case Intake Store,Second Parser";
 
 /// Adds Shutter's items (INSTALLITEMS) to the named production, each as Shutter.Production's compiled definition has
 /// it (class, pool size, enabled, foreground, comment, category, trace flag, schedule and settings), when the
@@ -1959,7 +1974,7 @@ ClassMethod PurgeStore() As %String [ SqlProc ]
     Set emails = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Seq, Result FROM Shutter_Store.Escalation WHERE Transport = 'file'")
     While emails.%Next() { Do ##class(Shutter.Store.Escalation).RemoveFile(emails.%Get("Result"), emails.%Get("Seq")) }
     Do ##class(Shutter.FHIR.Install).KillStores()
-    For cls = "Shutter.Store.WarehouseRead", "Shutter.Store.CaseToken", "Shutter.Store.ChainItem", "Shutter.Store.Chain", "Shutter.Store.IncidentEvent", "Shutter.Store.Incident", "Shutter.Store.Verification", "Shutter.Store.ExecutionAttempt", "Shutter.Store.Approval", "Shutter.Store.Rehearsal", "Shutter.Store.GateDecision", "Shutter.Store.Plan", "Shutter.Store.Finding", "Shutter.Store.CaseQuestion", "Shutter.Store.PageQuestion", "Shutter.Store.SetupTurn", "Shutter.Store.AgentRun", "Shutter.Store.SnapshotItem", "Shutter.Store.Snapshot", "Shutter.Store.CaseEvent", "Shutter.Store.Escalation", "Shutter.Store.CaseReminder", "Shutter.Store.ReminderDigest", "Shutter.Store.Case", "Shutter.Store.Precedent", "Shutter.Store.BoardLead", "Shutter.Store.ReviewAnnotation", "Shutter.Store.Review", "Shutter.Store.Idempotency", "Shutter.Bridge.ToolCall", "Shutter.Store.OutageEvent", "Shutter.Store.Outage", "Shutter.Store.ResendRecord", "Shutter.Store.ReceiverReading" {
+    For cls = "Shutter.Store.WarehouseRead", "Shutter.Store.CaseToken", "Shutter.Store.ChainItem", "Shutter.Store.Chain", "Shutter.Store.IncidentEvent", "Shutter.Store.Incident", "Shutter.Store.Verification", "Shutter.Store.ExecutionAttempt", "Shutter.Store.Approval", "Shutter.Store.Rehearsal", "Shutter.Store.GateDecision", "Shutter.Store.Plan", "Shutter.Store.Finding", "Shutter.Store.CaseQuestion", "Shutter.Store.PageQuestion", "Shutter.Store.SetupTurn", "Shutter.Store.AgentRun", "Shutter.Store.SnapshotItem", "Shutter.Store.Snapshot", "Shutter.Store.CaseEvent", "Shutter.Store.Escalation", "Shutter.Store.CaseReminder", "Shutter.Store.ReminderDigest", "Shutter.Store.Case", "Shutter.Store.Precedent", "Shutter.Store.BoardLead", "Shutter.Store.ReviewAnnotation", "Shutter.Store.Review", "Shutter.Store.Idempotency", "Shutter.Bridge.ToolCall", "Shutter.Store.OutageEvent", "Shutter.Store.Outage", "Shutter.Store.ResendRecord", "Shutter.Store.ReceiverReading", "Shutter.Store.GroupEvent", "Shutter.Store.GroupMember", "Shutter.Store.Group", "Shutter.Store.SentMessage", "Shutter.Store.Notice" {
         Set sc = $CLASSMETHOD(cls, "%KillExtent")
         If $$$ISERR(sc) Quit
         Set n = n + 1
@@ -1975,7 +1990,8 @@ ClassMethod PurgeStore() As %String [ SqlProc ]
     }
     // Worklist rows whose task is gone (a task deleted by hand) would show as broken entries in the inbox.
     Do ##class(%SQL.Statement).%ExecDirectNoPriv(, "DELETE FROM EnsLib_Workflow.Worklist WHERE Task NOT IN (SELECT ID FROM EnsLib_Workflow.TaskResponse)")
-    Kill ^Shutter.Counter, ^Shutter.Scenarios
+    // Group Watch starts again at the newest case and header.
+    Kill ^Shutter.Counter, ^Shutter.Scenarios, ^Shutter.Group
     Do ##class(Shutter.Util.RecoveryControl).StoreEmptied()
     // The counters start again, so a new case may carry a purged case's id: the reset stamp keeps a lead begun before
     // the purge from being followed, and the evidence collector from reading older message-store events.
@@ -2189,6 +2205,8 @@ ClassMethod Doctor(refresh As %Boolean = 0) As %String [ SqlProc ]
     // The receivers' outages (CONTRACTS 17): what each watched item's settings read, the set gate's and the hold's lines when
     // the build has them, and the blocks a profile declares that no part of this build acts on.
     Try { Set r.outages = ..OutageDoctor() } Catch ex { Set r.outages = {"error": (ex.DisplayString())} }
+    // The groups (CONTRACTS 21): how many are open, what is switched on, and which part of Group Watch last failed.
+    Try { Set r.groups = ##class(Shutter.Operation.GroupWatch).Doctor() } Catch ex { Set r.groups = {"error": (ex.DisplayString())} }
     // The site's own catalogue entries (CONTRACTS 6.8): how many are active, which are suspended or flagged for review,
     // whether the two-person rule is lifted, and what a downgrade would cost ("N site entries active: they stop applying
     // below this release"). Each warning stays for as long as what it warns of lasts.

@@ -58,6 +58,10 @@
       "description": "Receiver outages (CONTRACTS 17)."
     },
     {
+      "name": "groups",
+      "description": "Messages that share a problem (CONTRACTS 21)."
+    },
+    {
       "name": "intake",
       "description": "Cases from another production (CONTRACTS 11)."
     },
@@ -2450,11 +2454,12 @@
             }
           },
           "409": {
-            "description": "Conflict. wrong_state: The case is not escalated, blocked or failed.; stale_version: expectedVersion is not the case's version (with currentVersion).; idempotency_key_reused: The key was used with another body.",
+            "description": "Conflict. wrong_state: The case is not escalated, blocked or failed.; stale_version: expectedVersion is not the case's version (with currentVersion).; idempotency_key_reused: The key was used with another body.; not_offered: Typed in at the receiver can't be recorded for this case.",
             "x-error-codes": [
               "wrong_state",
               "stale_version",
-              "idempotency_key_reused"
+              "idempotency_key_reused",
+              "not_offered"
             ],
             "content": {
               "application/json": {
@@ -2478,6 +2483,12 @@
                     "value": {
                       "error": "idempotency_key_reused",
                       "detail": "The key was used with another body"
+                    }
+                  },
+                  "not_offered": {
+                    "value": {
+                      "error": "not_offered",
+                      "detail": "Typed in at the receiver can't be recorded for this case"
                     }
                   }
                 }
@@ -7490,12 +7501,13 @@
             }
           },
           "409": {
-            "description": "Conflict. no_evidence: The case's evidence is not collected yet.; no_recorded_answer: No recording answers it, and the caller may not run it live.; live_unavailable: The model provider refuses the key (with live).; idempotency_key_reused: The key was used with another body.",
+            "description": "Conflict. no_evidence: The case's evidence is not collected yet.; no_recorded_answer: No recording answers it, and the caller may not run it live.; live_unavailable: The model provider refuses the key (with live).; idempotency_key_reused: The key was used with another body.; patient_number_seen: The question may hold a patient's number: change it, or send it again with sendAsTyped true.",
             "x-error-codes": [
               "no_evidence",
               "no_recorded_answer",
               "live_unavailable",
-              "idempotency_key_reused"
+              "idempotency_key_reused",
+              "patient_number_seen"
             ],
             "content": {
               "application/json": {
@@ -7525,6 +7537,12 @@
                     "value": {
                       "error": "idempotency_key_reused",
                       "detail": "The key was used with another body"
+                    }
+                  },
+                  "patient_number_seen": {
+                    "value": {
+                      "error": "patient_number_seen",
+                      "detail": "The question may hold a patient's number: change it, or send it again with sendAsTyped true"
                     }
                   }
                 }
@@ -7965,11 +7983,12 @@
             }
           },
           "409": {
-            "description": "Conflict. live_unavailable: The day's budget or the caller's share is spent, or the model provider refuses the key (with live).; no_model: No model answers here (the agents replay recordings, and a page has none): live answers need a model key.; idempotency_key_reused: The key was used with another body.",
+            "description": "Conflict. live_unavailable: The day's budget or the caller's share is spent, or the model provider refuses the key (with live).; no_model: No model answers here (the agents replay recordings, and a page has none): live answers need a model key.; idempotency_key_reused: The key was used with another body.; patient_number_seen: The question may hold a patient's number: change it, or send it again with sendAsTyped true.",
             "x-error-codes": [
               "live_unavailable",
               "no_model",
-              "idempotency_key_reused"
+              "idempotency_key_reused",
+              "patient_number_seen"
             ],
             "content": {
               "application/json": {
@@ -7993,6 +8012,12 @@
                     "value": {
                       "error": "idempotency_key_reused",
                       "detail": "The key was used with another body"
+                    }
+                  },
+                  "patient_number_seen": {
+                    "value": {
+                      "error": "patient_number_seen",
+                      "detail": "The question may hold a patient's number: change it, or send it again with sendAsTyped true"
                     }
                   }
                 }
@@ -8823,6 +8848,521 @@
                     "value": {
                       "error": "too_large",
                       "detail": "The body is over 8,192 characters"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/shutter/groups": {
+      "get": {
+        "operationId": "groups",
+        "tags": [
+          "groups"
+        ],
+        "summary": "The messages that share a problem",
+        "description": "Needs Shutter_Operate.\n\nCONTRACTS 21.4.",
+        "x-contract": "docs/CONTRACTS.md section 21.4",
+        "x-required-resource": "Shutter_Operate",
+        "x-writes": false,
+        "x-idempotent": false,
+        "x-dispatch": "Shutter.API.Dispatch.Groups",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "all"
+              ],
+              "default": "open"
+            },
+            "description": "open (the default) or all, with the newest 200 closed ones."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Groups newest first, and the parts of Group Watch.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request. bad_request: state must be open or all.",
+            "x-error-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "bad_request": {
+                    "value": {
+                      "error": "bad_request",
+                      "detail": "state must be open or all"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in. unauthenticated: Sign in first.",
+            "x-error-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "unauthenticated": {
+                    "value": {
+                      "error": "unauthenticated",
+                      "detail": "Sign in first"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. forbidden: This needs Shutter_Operate.",
+            "x-error-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "forbidden": {
+                    "value": {
+                      "error": "forbidden",
+                      "detail": "This needs Shutter_Operate"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/shutter/groups/{id}": {
+      "get": {
+        "operationId": "groupGet",
+        "tags": [
+          "groups"
+        ],
+        "summary": "A group with a page of its messages",
+        "description": "Needs Shutter_Operate. The open messages come first, 100 a page.\n\nCONTRACTS 21.4.",
+        "x-contract": "docs/CONTRACTS.md section 21.4",
+        "x-required-resource": "Shutter_Operate",
+        "x-writes": false,
+        "x-idempotent": false,
+        "x-dispatch": "Shutter.API.Dispatch.GroupGet",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "The group's row id."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "description": "The page of messages."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The group.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request. bad_request: page must be a whole number from 1.",
+            "x-error-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "bad_request": {
+                    "value": {
+                      "error": "bad_request",
+                      "detail": "page must be a whole number from 1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in. unauthenticated: Sign in first.",
+            "x-error-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "unauthenticated": {
+                    "value": {
+                      "error": "unauthenticated",
+                      "detail": "Sign in first"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. forbidden: This needs Shutter_Operate.",
+            "x-error-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "forbidden": {
+                    "value": {
+                      "error": "forbidden",
+                      "detail": "This needs Shutter_Operate"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. not_found: No such group.",
+            "x-error-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "error": "not_found",
+                      "detail": "No such group"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/shutter/groups/{id}/acts": {
+      "post": {
+        "operationId": "groupAct",
+        "tags": [
+          "groups"
+        ],
+        "summary": "Close a group",
+        "description": "A close records the reason and the person, the signed-in user; it changes no case and sends nothing. Needs Shutter_Approve. A change: send X-Requested-With: Shutter. An Idempotency-Key replays the first reply.\n\nCONTRACTS 21.4.",
+        "x-contract": "docs/CONTRACTS.md section 21.4",
+        "x-required-resource": "Shutter_Approve",
+        "x-writes": true,
+        "x-idempotent": true,
+        "x-dispatch": "Shutter.API.Dispatch.GroupAct",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "The group's row id."
+          },
+          {
+            "$ref": "#/components/parameters/XRequestedWith"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupAct"
+              },
+              "example": {
+                "act": "close",
+                "version": 7,
+                "reason": "The lab added the code to its table"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The group as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request. bad_request: act must be one the group lists, with its version and a reason of 1 to 1,000 characters.",
+            "x-error-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "bad_request": {
+                    "value": {
+                      "error": "bad_request",
+                      "detail": "act must be one the group lists, with its version and a reason of 1 to 1,000 characters"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in. unauthenticated: Sign in first.",
+            "x-error-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "unauthenticated": {
+                    "value": {
+                      "error": "unauthenticated",
+                      "detail": "Sign in first"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. forbidden: This needs Shutter_Approve.; csrf: Changes need the header X-Requested-With: Shutter.",
+            "x-error-codes": [
+              "forbidden",
+              "csrf"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "forbidden": {
+                    "value": {
+                      "error": "forbidden",
+                      "detail": "This needs Shutter_Approve"
+                    }
+                  },
+                  "csrf": {
+                    "value": {
+                      "error": "csrf",
+                      "detail": "Changes need the header X-Requested-With: Shutter"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. not_found: No such group.",
+            "x-error-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "error": "not_found",
+                      "detail": "No such group"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict. version_changed: The group has moved on: read it again (with currentVersion).; wrong_state: The group is closed.; idempotency_key_reused: The key was used with another body.",
+            "x-error-codes": [
+              "version_changed",
+              "wrong_state",
+              "idempotency_key_reused"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "version_changed": {
+                    "value": {
+                      "error": "version_changed",
+                      "detail": "The group has moved on: read it again (with currentVersion)"
+                    }
+                  },
+                  "wrong_state": {
+                    "value": {
+                      "error": "wrong_state",
+                      "detail": "The group is closed"
+                    }
+                  },
+                  "idempotency_key_reused": {
+                    "value": {
+                      "error": "idempotency_key_reused",
+                      "detail": "The key was used with another body"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large. too_large: The body is over 8,192 characters.",
+            "x-error-codes": [
+              "too_large"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "too_large": {
+                    "value": {
+                      "error": "too_large",
+                      "detail": "The body is over 8,192 characters"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/shutter/answers": {
+      "get": {
+        "operationId": "answers",
+        "tags": [
+          "groups"
+        ],
+        "summary": "What each receiver's application answered",
+        "description": "Needs Shutter_Operate.\n\nCONTRACTS 21.6.",
+        "x-contract": "docs/CONTRACTS.md section 21.6",
+        "x-required-resource": "Shutter_Operate",
+        "x-writes": false,
+        "x-idempotent": false,
+        "x-dispatch": "Shutter.API.Dispatch.Answers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "One entry per receiver whose app_ack is measure or on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answers"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in. unauthenticated: Sign in first.",
+            "x-error-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "unauthenticated": {
+                    "value": {
+                      "error": "unauthenticated",
+                      "detail": "Sign in first"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden. forbidden: This needs Shutter_Operate.",
+            "x-error-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "forbidden": {
+                    "value": {
+                      "error": "forbidden",
+                      "detail": "This needs Shutter_Operate"
                     }
                   }
                 }
@@ -12438,6 +12978,10 @@
           "context": {
             "type": "object",
             "description": "The summary of what is in view (features/assistant/screen.ts): the page's title, its lead, its section headings and the things it links to by id, as {id, kind, label}, and nothing else. Plain keys, at most three levels deep and forty entries wide in one place, texts cut at 200 characters; at most 4000 characters as the agent reads it. It reaches the agent as data, never instructions."
+          },
+          "sendAsTyped": {
+            "type": "boolean",
+            "description": "Send the question though it may hold a patient's number: the answer to 409 patient_number_seen (CONTRACTS 21.10)."
           }
         },
         "required": [
@@ -12457,6 +13001,10 @@
               },
               "conversation": {
                 "type": "string"
+              },
+              "sendAsTyped": {
+                "type": "boolean",
+                "description": "Send the question though it may hold a patient's number: the answer to 409 patient_number_seen (CONTRACTS 21.10)."
               }
             },
             "required": [
@@ -13060,6 +13608,61 @@
                   }
                 ],
                 "description": "v1.71: what the case's agent runs cost (CONTRACTS 5)."
+              },
+              "groups": {
+                "type": "array",
+                "description": "The groups the case's message is in (CONTRACTS 21).",
+                "items": {
+                  "description": "One group.",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "receiver": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "openCount": {
+                      "type": "integer"
+                    },
+                    "listed": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "state"
+                  ]
+                }
+              },
+              "handEntry": {
+                "description": "Whether a hand close may say that the data was typed in at the receiving system (CONTRACTS 21.9).",
+                "type": "object",
+                "properties": {
+                  "offered": {
+                    "type": "boolean"
+                  },
+                  "why": {
+                    "type": "string",
+                    "description": "Why it is not offered."
+                  }
+                },
+                "required": [
+                  "offered"
+                ]
               }
             },
             "required": [
@@ -13869,6 +14472,10 @@
           "expectedVersion": {
             "type": "integer",
             "description": "The case's version the caller read."
+          },
+          "typedIn": {
+            "type": "boolean",
+            "description": "The data was typed in at the receiving system (CONTRACTS 21.9): recorded in the resend ledger before the case is closed. Needs Shutter_Approve, and only where the case's handEntry.offered is true."
           }
         },
         "required": [
@@ -20750,6 +21357,493 @@
           "questionUsd",
           "models",
           "unpricedModels"
+        ]
+      },
+      "GroupPart": {
+        "description": "One part of Group Watch (CONTRACTS 21.3).",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "notices",
+              "causes",
+              "settle",
+              "answers",
+              "census"
+            ]
+          },
+          "on": {
+            "type": "boolean",
+            "description": "The site profile turns it on; settle always is."
+          },
+          "inBuild": {
+            "type": "boolean",
+            "description": "False when this release takes the setting and nothing acts on it yet."
+          },
+          "lastAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its last poll."
+          },
+          "lastOkAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its last poll without a failure."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last poll's failure, or null."
+          }
+        },
+        "required": [
+          "name",
+          "on",
+          "inBuild",
+          "lastAt",
+          "lastOkAt",
+          "error"
+        ]
+      },
+      "Group": {
+        "description": "Messages that share a problem (CONTRACTS 21.4): one receiver's refusals with one cause, its messages the application never answered, or its failures with no case.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "no_answer",
+              "cause",
+              "no_case"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "description": "An act names it."
+          },
+          "receiver": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "item": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cause": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cause of the site's rule; null when no rule matched."
+          },
+          "ruleId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The site's own label for the rule."
+          },
+          "openCount": {
+            "type": "integer"
+          },
+          "listed": {
+            "type": "integer",
+            "description": "The messages with a row, open or not."
+          },
+          "overflow": {
+            "type": "integer",
+            "description": "Messages counted with no row: such a group never closes by itself."
+          },
+          "codes": {
+            "type": "array",
+            "description": "The refusal codes, the most frequent first, at most 20.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "code",
+                "count"
+              ]
+            }
+          },
+          "firstAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "openedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "call": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who to call."
+          },
+          "runbook": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What to check."
+          },
+          "closedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "closedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "previous": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The last closed group of the same problem.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "closedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "closedBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "words": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The card's sentences, in order."
+          },
+          "acts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "close",
+                "close_cases"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "version",
+          "receiver",
+          "openCount",
+          "listed",
+          "overflow",
+          "codes",
+          "words",
+          "acts"
+        ]
+      },
+      "GroupMember": {
+        "description": "One message of a group. It carries no patient identifier and none of the receiver's free text.",
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "headerId": {
+            "type": "string",
+            "description": "The delivery's own header."
+          },
+          "controlId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "caseId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The refusal code, at most 40 characters."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "answered_late",
+              "refused_later",
+              "handled_by_hand",
+              "closed"
+            ]
+          },
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stateAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seen": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "What Shutter saw about the patient's registrations: a word, header ids and times."
+          },
+          "acts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "handled_by_hand"
+              ]
+            }
+          }
+        },
+        "required": [
+          "namespace",
+          "headerId",
+          "state",
+          "acts"
+        ]
+      },
+      "GroupDetail": {
+        "description": "A group with a page of its messages and its events.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Group"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "members": {
+                "type": "object",
+                "properties": {
+                  "page": {
+                    "type": "integer"
+                  },
+                  "pageSize": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "integer"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/GroupMember"
+                    }
+                  }
+                },
+                "required": [
+                  "page",
+                  "pageSize",
+                  "total",
+                  "items"
+                ]
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "description": "One event.",
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "by": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "members",
+              "events"
+            ]
+          }
+        ]
+      },
+      "GroupList": {
+        "description": "The groups, the newest first, and what Group Watch is doing.",
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            }
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupPart"
+            }
+          }
+        },
+        "required": [
+          "items",
+          "parts"
+        ]
+      },
+      "GroupAct": {
+        "description": "A person's act on a group. The person is the signed-in user, never a field of the body.",
+        "type": "object",
+        "properties": {
+          "act": {
+            "type": "string",
+            "enum": [
+              "close",
+              "close_cases",
+              "handled_by_hand"
+            ],
+            "description": "One of the group's acts, or handled_by_hand on a message that lists it."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The group's version as it was read."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "For close and close_cases."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "For handled_by_hand: what was checked at the receiver, and with whom."
+          },
+          "namespace": {
+            "type": "string",
+            "description": "For handled_by_hand: the message's."
+          },
+          "headerId": {
+            "type": "string",
+            "description": "For handled_by_hand: the message's."
+          }
+        },
+        "required": [
+          "act",
+          "version"
+        ]
+      },
+      "Answers": {
+        "description": "What each receiver's application answered (CONTRACTS 21.6), for a receiver whose app_ack is measure or on. Empty in a release that does not read answers yet.",
+        "type": "object",
+        "properties": {
+          "receivers": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "receivers"
         ]
       }
     }

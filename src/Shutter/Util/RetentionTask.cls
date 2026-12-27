@@ -5,7 +5,7 @@
 /// retention go only when PurgeClosedCases is on, because the record of what was decided is the product; the questions
 /// asked about a page from the Ask Shutter panel and the turns of Set up the site (what a person typed there), their runs
 /// and tool calls go after the same retention days whatever PurgeClosedCases says, since they hang off no case and decide
-/// nothing.
+/// nothing. Closed groups go after the same days.
 Class Shutter.Util.RetentionTask Extends %SYS.Task.Definition
 {
 
@@ -41,11 +41,13 @@ Method OnTask() As %Status
         Set pages = ##class(Shutter.Store.PageQuestion).PurgeBefore(cutoff)
         // The turns of Set up the site (CONTRACTS 14.7): what a person typed, with their runs, under the same days.
         Set turns = ##class(Shutter.Store.SetupTurn).PurgeBefore(cutoff)
+        // Closed groups (CONTRACTS 21), with their messages and events: a list of ids, and the cases keep the record.
+        Set groups = ##class(Shutter.Store.Group).PurgeClosedBefore(cutoff)
         Set escalations = 0
         If ..EscalationDays > 0 {
             Set escalations = ##class(Shutter.Store.Escalation).PurgeTextBefore(##class(Shutter.Util.Time).FromNow(-86400 * ..EscalationDays), ..EscalationDays)
         }
-        Set ^Shutter.Retention("last") = $LISTBUILD(##class(Shutter.Util.Time).NowUTC(), keys, cases, escalations, pages, turns)
+        Set ^Shutter.Retention("last") = $LISTBUILD(##class(Shutter.Util.Time).NowUTC(), keys, cases, escalations, pages, turns, groups)
     } Catch ex {
         Set sc = ex.AsStatus()
         Set ^Shutter.Retention("last_error") = $LISTBUILD(##class(Shutter.Util.Time).NowUTC(), $SYSTEM.Status.GetErrorText(sc))

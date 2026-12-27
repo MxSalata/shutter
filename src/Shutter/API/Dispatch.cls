@@ -113,6 +113,10 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/outages/:id" Method="GET" Call="OutageGet"/>
   <Route Url="/outages/:id/acts" Method="POST" Call="OutageAct"/>
   <Route Url="/outages/:id/approvals" Method="POST" Call="OutageApprove"/>
+  <Route Url="/groups" Method="GET" Call="Groups"/>
+  <Route Url="/groups/:id" Method="GET" Call="GroupGet"/>
+  <Route Url="/groups/:id/acts" Method="POST" Call="GroupAct"/>
+  <Route Url="/answers" Method="GET" Call="Answers"/>
   <Route Url="/failure-census" Method="GET" Call="Shutter.API.FailureCensus:List"/>
   <Route Url="/failure-census" Method="POST" Call="Shutter.API.FailureCensus:Start"/>
   <Route Url="/failure-census/([^/.]+)\.csv" Method="GET" Call="Shutter.API.FailureCensus:Csv"/>
@@ -638,6 +642,8 @@ ClassMethod CaseGet(caseId As %String) As %Status
     Set o.cost = ##class(Shutter.Util.CaseCost).ForCase(id)
     // Shutter's resends of the case's message (v1.53, CONTRACTS 17.8): the ledger rows on its origin header.
     Set o.resends = $SELECT(case.SourceNamespace '= "": ##class(Shutter.Store.ResendRecord).OfHeader(case.SourceNamespace, case.OriginHeaderId), 1: [])
+    // The groups the case is in, and whether its hand close may say that the data was typed in (CONTRACTS 21).
+    Set o.groups = ##class(Shutter.API.Groups).OfCase(case.CaseId), o.handEntry = ##class(Shutter.Util.HandEntry).Offer(case)
     Do ..Technical(case, o)
     Quit ..Json(o)
 }
@@ -1471,6 +1477,8 @@ ClassMethod CaseClose(caseId As %String) As %Status
     Set reason = ""
     If $LISTFIND($LISTBUILD("string", "number"), body.%GetTypeOf("reason")) Set reason = $ZSTRIP($EXTRACT(##class(Shutter.Util.Json).Str(body, "reason"), 1, 2000), "<>W")
     If reason = "" Quit ..Fail("400 Bad Request", "bad_request", "reason is required: what the team did")
+    Set typedIn = (body.%GetTypeOf("typedIn") = "boolean") && body.typedIn
+    If typedIn && '$SYSTEM.Security.Check("Shutter_Approve", "USE") Quit ..Fail("403 Forbidden", "forbidden", "Recording that the data was typed in at the receiving system needs Shutter_Approve")
     Set expected = ##class(Shutter.Util.Json).Str(body, "expectedVersion")
     If (expected '= "") && (+expected '= case.Version) {
         Set extra = {} Set extra.currentVersion = case.Version
@@ -1479,6 +1487,11 @@ ClassMethod CaseClose(caseId As %String) As %Status
     Set r = ..Idempotent(bodyText, .replayed)
     If replayed Quit $$$OK
     If '$LISTFIND($LISTBUILD("escalated", "blocked", "failed"), case.State) Quit ..Fail("409 Conflict", "wrong_state", "The case is " _ case.State _ "; only an escalated, blocked or failed case can be marked handled")
+    // The tick "the data was typed in at the receiving system" (CONTRACTS 21.9): the ledger first, then the case.
+    If typedIn {
+        Set status = ##class(Shutter.Util.HandEntry).ForCase(case, reason, ..User(), .refused)
+        If +status '= 200 Quit ..Fail(status, refused.error, refused.detail)
+    }
     Set msg = ##class(Shutter.Msg.CaseClose).%New()
     Set msg.CaseId = caseId, msg.Reason = reason, msg.Actor = ..User()
     If expected '= "" Set msg.ExpectedVersion = +expected
@@ -2058,6 +2071,71 @@ ClassMethod OutageOr404(id As %String) As Shutter.Store.Outage
     Quit row
 }
 
+/// GET /groups?state=open|all (CONTRACTS 21.4): the messages that share a problem, and what Group Watch is doing.
+ClassMethod Groups() As %Status
+{
+    If '..Allow() Quit $$$OK
+    Set state = $GET(%request.Data("state", 1), "open")
+    If '$LISTFIND($LISTBUILD("open", "all"), state) Quit ..Fail("400 Bad Request", "bad_request", "state must be open or all")
+    Quit ..Json(##class(Shutter.API.Groups).List(state))
+}
+
+/// GET /groups/:id?page=1: one group with a page of its messages and its events.
+ClassMethod GroupGet(id As %String) As %Status
+{
+    If '..Allow() Quit $$$OK
+    Set group = ..GroupOr404(id)
+    If '$ISOBJECT(group) Quit $$$OK
+    Set page = $GET(%request.Data("page", 1), 1)
+    If (page '? 1.6N) || (page < 1) Quit ..Fail("400 Bad Request", "bad_request", "page must be a whole number from 1")
+    Quit ..Json(##class(Shutter.API.Groups).Detail(group, +page))
+}
+
+/// POST /groups/:id/acts {act, version, reason}: a person's act, for a holder of Shutter_Approve as on an outage.
+ClassMethod GroupAct(id As %String) As %Status
+{
+    If '..Allow("Shutter_Approve", 1) Quit $$$OK
+    Set group = ..GroupOr404(id)
+    If '$ISOBJECT(group) Quit $$$OK
+    Set max = ##class(Shutter.API.Groups).#MAXBODY
+    Set bodyText = ""
+    If $ISOBJECT(%request.Content) {
+        If %request.Content.Size > max Quit ..Fail("413 Payload Too Large", "too_large", "The body is longer than " _ max _ " characters")
+        Set bodyText = %request.Content.Read(max + 1)
+    } Else {
+        Set bodyText = $GET(%request.Content)
+    }
+    If $LENGTH(bodyText) > max Quit ..Fail("413 Payload Too Large", "too_large", "The body is longer than " _ max _ " characters")
+    Set body = ##class(Shutter.Util.Json).Parse(bodyText, .psc)
+    If '$ISOBJECT(body) || 'body.%IsA("%DynamicObject") Quit ..Fail("400 Bad Request", "bad_request", "The body must be a JSON object")
+    Set r = ..Idempotent(bodyText, .replayed)
+    If replayed Quit $$$OK
+    Set status = ##class(Shutter.API.Groups).Act(group, body, ..User(), .reply)
+    Set text = reply.%ToJSON()
+    If +status < 300 Do ..Remember(bodyText, status, text)
+    Set %response.Status = status
+    Set %response.ContentType = "application/json"
+    Write text
+    Quit $$$OK
+}
+
+/// GET /answers (CONTRACTS 21.6): what each receiver's application answered, for a receiver whose app_ack is measure or on.
+ClassMethod Answers() As %Status
+{
+    If '..Allow() Quit $$$OK
+    Quit ..Json(##class(Shutter.Util.AnswerIndex).Report())
+}
+
+/// The group with this row id, freshly read, or 404 and "".
+ClassMethod GroupOr404(id As %String) As Shutter.Store.Group
+{
+    Set group = ""
+    If id?1.15N Set group = ##class(Shutter.Store.Group).%OpenId(id)
+    If $ISOBJECT(group) Do group.%Reload()
+    If '$ISOBJECT(group) Do ..Fail("404 Not Found", "not_found", "No group " _ id)
+    Quit group
+}
+
 /// "Break the feed" (CONTRACTS 4.4, v1.35): asks the live hospital for a storm. 202 with the storm's record (state
 /// requested; the player picks it up within 5 s); 409 live_off, storm_in_progress or cooldown (Shutter.Setup.StormRefusal);
 /// 503 no_service when no hospital namespace is recorded. An Idempotency-Key replays the reply.
@@ -2282,6 +2360,11 @@ ClassMethod CaseQuestionAsk(caseId As %String) As %Status
         If $LENGTH(conversation) > 64 Quit ..Fail("400 Bad Request", "bad_request", "conversation is at most 64 characters")
     }
     If (tier '= "explain") && (tier '= "board") Quit ..Fail("400 Bad Request", "bad_request", "tier must be explain or board")
+    // A patient's number typed in the question (CONTRACTS 21.10): said before anything is sent, and the person decides.
+    If (source = "free") && '((body.%GetTypeOf("sendAsTyped") = "boolean") && body.sendAsTyped) {
+        Set warning = ##class(Shutter.Util.QuestionCheck).Warning(text, case)
+        If warning '= "" Quit ..Fail("409 Conflict", "patient_number_seen", warning)
+    }
     If '$ISOBJECT(case.CurrentSnapshot) Quit ..Fail("409 Conflict", "no_evidence", "The case's evidence is not collected yet; ask once it is")
     Set r = ..Idempotent(bodyText, .replayed)
     If replayed Quit $$$OK
@@ -2353,6 +2436,11 @@ ClassMethod PageQuestionAsk() As %Status
     If problem '= "" Quit ..Fail("400 Bad Request", "bad_request", problem)
     Set context = $CLASSMETHOD(pq, "CleanContext", body.%Get("context"), .problem)
     If problem '= "" Quit ..Fail("400 Bad Request", "bad_request", problem)
+    // A patient's number typed in the question (CONTRACTS 21.10): said before anything is sent, and the person decides.
+    If '((body.%GetTypeOf("sendAsTyped") = "boolean") && body.sendAsTyped) {
+        Set warning = ##class(Shutter.Util.QuestionCheck).Warning(text)
+        If warning '= "" Quit ..Fail("409 Conflict", "patient_number_seen", warning)
+    }
     // Who may spend the model budget, as a live case question: the live agents' resource, the day's budget and the caller's
     // share, the provider's answer to the key, and a model to answer at all. A page has no recorded answers.
     Set avail = ##class(Shutter.Util.LiveAgents).Availability(..User())
