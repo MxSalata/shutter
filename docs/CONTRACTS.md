@@ -2205,8 +2205,11 @@ needs only the packages `Shutter.Intake` and `Shutter.Util` for the forwarder an
   v1.75: a second, different message under that control id among those read (another body and text, and not the same patient in
   the same session or with the same MSH-9), so the code could answer either; and a delivery later than the one handed to
   Shutter for that session (it failed, was sent again and taken, and is refused now), be it a new header (Resend) or the same
-  one completed since (Resubmit). Neither names a patient. Every problem that names a message or a control id is given once a
-  day for its message and cause; after that the call answers no forward and no problem. Nothing waits for an
+  one completed since (Resubmit). Neither names a patient. A problem is given once a day for its message, its code and its words. The same
+  again of a known message answers no forward and no problem. The same again where the message can't be told, and any
+  refusal past `AlertProcess.BURST` (10) for the receiver in `BURSTSECONDS` (600), is logged as a warning and counted; the
+  first call after the count is due (`REPEATSECONDS`, 3,600, or the end of the ten minutes) that gives no forward, for an
+  AA or a CA too, gives the count and up to eight of the texts as its problem. Nothing waits for an
   acknowledgement that never comes.
 - **The demo hospital** (shape A as a judge sees it): the image also creates the namespace `HOSPITAL` (`src/Shutter/Installer.cls`;
   `SELECT Shutter.Installer_RunHospital('SHUTTER')` on an instance that has Shutter) with the packages `Shutter.Intake`,
@@ -3055,14 +3058,18 @@ The AI Hub build only: the core edition has no `%AI.MCP.Service`, and the Doctor
 - **What is learnt before a text goes** (v1.75). Most cases settle by rules or site policy, with no agent and so no token
   map yet. So each answer about a case first has the map learn the case's own fields, the identifiers of its HL7 message
   and those of every snapshot. Beside the map, and not stored, it gathers the message's other numbers (PID-2, 4, 18 to 21;
-  MRG-1 to 6; PV1-5, 19 and 50) and those the answer's texts name (after `encounter`, `visit`, `patient`, `MRN`, `NHS`,
-  `hospital`, `episode`, `spell`, `account`, `belongs to`, or in an operation key). Then every string and number outside a
+  MRG-1 to 6; PV1-5, 19 and 50) and those the answer's texts name: in an operation key, or beside a word of
+  `Answers.LABEL` (`encounter`, `visit`, `patient`, `person`, `MRN`, `NHS`, `hospital`, `episode`, `spell`, `account`,
+  `admission`, `attendance`, `appointment`, `PID`, `belongs to` and a few more), any marks and words such as `is`, `no`,
+  `number` and `id` between them, up to 16; right before such a word a run of five digits or more counts too. A date, a
+  value under three characters and a case's or an incident's own id don't. Then every string and number outside a
   fixed list of keys (states, codes, ids, times) is masked, the evidence tools' answers too: a value of the map becomes its
   token, any other `(number withheld)`, and so does a ten-digit number still there, written as an NHS number is.
   **Where a number starts and ends** is wider than the board's rule (9), which leaves a number that `_` or `-` joins to
-  something: punctuation never matters, so a file name, a control id, a path, a URL, JSON and XML hide it. A value of six
-  digits or more is hidden anywhere, grouped or inside a longer run of digits; a shorter one of five characters or more next
-  to letters but not to another digit; one of three or four only by itself. Leading zeros may be more or fewer. SHA-256
+  something: punctuation around it never matters, so a file name, a control id, a path, a URL, JSON and XML hide it. A
+  value of six digits or more is hidden anywhere, with up to three marks or escapes of any kind between two digits, or
+  inside a longer run of digits; a shorter one of five characters or more next to letters but not to another digit, five
+  digits also with one mark, not a colon, between two of them; one of three or four only by itself. Leading zeros may be more or fewer. SHA-256
   digests are left. Shutter hides a wrong number rather than let a right one go. When the
   message can't be read, the tool answers `{error: "identifiers_not_known"}`, and `ListCases` gives the row with an empty
   `headline` and `withheld`. An incident chain's `outcome`, which quotes a case's headline, is masked with the map of each

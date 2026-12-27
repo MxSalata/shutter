@@ -618,8 +618,9 @@ back as shipped: a pool size raised in the Production Configuration page (`Recei
 `AckMatch` comes with the mapping, so the class needs no edit if it follows the example. After the upgrade, in each such
 namespace: restart the process's item (a running job keeps the old code); check that your copy still raises `problem` as an
 alert, since two failures that were silent or opened a case on the wrong patient now arrive only that way; and check that
-someone receives those alerts (`Ens.Alert`, or the item your alert intake passes them on to). A message handed over by the earlier
-release has no header on record, so for a day after the upgrade a refusal of its resend may go unreported. In every installation, stop and start `Shutter.Production` after the install, as for any release.
+someone receives those alerts (`Ens.Alert`, or the item your alert intake passes them on to). A message the earlier
+release handed over is covered too: a refusal of its resend is told by the times of the hand-over and of the delivery. In every
+installation, stop and start `Shutter.Production` after the install, as for any release.
 
 **Upgrading to 1.5.3: cases an earlier release blocked wrongly.** Up to 1.5.2 a write cut off by a restart left its case
 blocked with "refused, so nothing changed", though the receiver may have applied it. The upgrade does not change those
@@ -1003,7 +1004,8 @@ Measured, on a namespace onboarded as above, with a listener answering CA and an
 | AA or CA | The process takes it and does nothing |
 | AE | A case on the receiver, holding the message the AE answered, with the service as its route, `originHeaderId` that message's header, and the text "The receiver's acknowledgement feed answered AE to the message ... sent to ...", with the receiver's words. An ORM escalates, as section 10 says |
 | AR for an ADT | A case of kind `rejected`, reason `ack_AR`. A draft receiver blocks any write |
-| The same AE again, or one for a message an AE on the connection already reported | No second case |
+| The same AE again, or the first one for a message whose failure on the connection already has its case | No second case and no alert; the second kind leaves a warning in the event log |
+| Another AE for a message that has its case, with other words | No second case, and one alert (from 1.5.3) |
 | AR naming a control id not found | No case, and an alert to your consumer naming the control id |
 | AE for a message that failed, was sent again (Resend in the trace, or Resubmit in Suspended Messages) and was taken | No second case, and one alert naming the control id and the header (from 1.5.3; before, nothing) |
 | AE naming a control id two patients' messages were sent with | No case, and one alert naming both headers (from 1.5.3; before, a case on the newer message, which could be the wrong patient's). The same goes for one patient's two messages of different types |
@@ -1011,8 +1013,12 @@ Measured, on a namespace onboarded as above, with a listener answering CA and an
 
 Limits of this route: it matches MSA-2 to the MSH-10 of what the operation sent, among the last 5000 messages to that item, newest first (`lookback`; IRIS has no index on it, so a
 larger one costs a read of each), so a receiver that answers with another id gets the alert above. A DTL on the route is fine for the match, and the case holds what the operation sent (section 10). A negative code for
-another message of a session that has already handed one to Shutter gets no case, and an alert naming that message. Each of these alerts is raised once a day for
-its message and cause, however often the receiver repeats the refusal. A control id used again more than 5000
+another message of a session that has already handed one to Shutter gets no case, and an alert naming that message. Each different refusal has its own alert: another
+message, another code or other words, also when the receiver sends no MSA-2 or always the same. The same refusal of the same message is not raised
+again for a day. Where the message can't be told (no such control id, or one that two messages share), the same again may be another message's, so
+repeats are counted and one alert gives their number, an hour after the first. After ten alerts for a receiver in ten minutes the tenth says so, and
+the rest of those ten minutes go into one alert with their number and up to eight of their texts. That alert goes out with the first acknowledgement of any
+kind after its time, so on a feed that falls silent it waits; meanwhile each refusal it counts is a warning in the namespace's event log. A control id used again more than 5000
 messages later is not noticed: the newest message with it gets the case. Only ACKs on an HL7 service were tried, and only on stock TCP services.
 
 **Not there: waiting for an ACK that never comes.** Nothing times out a message whose application ACK has not arrived. This is planned, not built.

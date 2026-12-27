@@ -24,15 +24,20 @@ install guide, section 8.
   this way keep their words:** the install guide, section 8, has the query that lists them and what to check.
 - **The MCP publisher hides a case's patient and visit numbers.** It now gathers them, from the case, its message
   (PID-2, PID-4 and PID-18 included), its evidence and the texts themselves, before any text leaves, in every tool that
-  answers about a case or an incident. It hides them wherever they stand: in file names, control ids, paths, URLs, JSON and
-  XML, and with leading zeros dropped or added. When it can't gather them it sends no text and says why. What it still
+  answers about a case or an incident. It hides the case's own numbers in file names, control ids, paths, URLs, JSON and
+  XML, with leading zeros dropped or added, and with brackets, commas, spaces or other marks around or between the digits.
+  Another patient's number is hidden when it stands beside a word such as patient, MRN, NHS or visit, or has an NHS
+  number's ten digits. When it can't gather them it sends no text and says why. What it still
   can't know is in the limits page. The reason a person typed for retiring a precedent stays in IRIS. CI now tests what
   every tool answers, the three evidence tools too: the answers moved to classes the core edition has.
 - **A refusal on a receiver's own acknowledgement feed is no longer lost or put on the wrong patient.** A message that
   failed, was sent again (Resend or Resubmit) and taken, and was then refused by the application got no case and no alert.
   It now raises an alert naming the message and its header. When a sender used one control id for two patients' messages,
   or for two types of message, the refusal opened a case on the newer one, whoever it was about. It now opens none and
-  raises an alert naming both. An alert from the feed is raised once a day for its message and cause.
+  raises an alert naming both. Each different refusal raises its own alert, by message, code and words, also when the
+  receiver sends no control id or always the same. The same refusal of the same message is not raised again for a day.
+  Repeats that could be another message's are counted, and so are refusals past ten alerts in ten minutes for a receiver:
+  one alert then gives their number, and the event log holds each.
 - **Escalation emails.** One that could not be queued stayed "queued" for ever; it now reads failed and can be sent
   again. One whose send a restart cut off could be sent twice; it now reads "May have been sent" and waits for a person.
   A row already stuck as queued before the upgrade stays so.
