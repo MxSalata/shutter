@@ -464,7 +464,7 @@ Method TestEnablingChangesNoApprovalAndAControlDoes()
 /// The classes that decide name nothing of this feature, and neither do those that feed them.
 Method TestTheDecidingClassesNeverNameIt()
 {
-    For cls = "Shutter.Operation.Gate", "Shutter.Operation.Verify", "Shutter.Operation.Evidence", "Shutter.Catalogue.Matcher", "Shutter.Catalogue.Entry", "Shutter.Process.CaseWorkflow", "Shutter.Process.Question", "Shutter.Process.IncidentWorkflow", "Shutter.Index.Timeline", "Shutter.Store.Approval", "Shutter.Store.Plan", "Shutter.Store.Snapshot", "Shutter.Store.CaseEvent", "Shutter.Tools.Evidence", "Shutter.Util.WhatIf", "Shutter.Publish.Tools" {
+    For cls = "Shutter.Operation.Gate", "Shutter.Operation.Verify", "Shutter.Operation.Evidence", "Shutter.Catalogue.Matcher", "Shutter.Catalogue.Entry", "Shutter.Process.CaseWorkflow", "Shutter.Process.Question", "Shutter.Process.IncidentWorkflow", "Shutter.Index.Timeline", "Shutter.Store.Approval", "Shutter.Store.Plan", "Shutter.Store.Snapshot", "Shutter.Store.CaseEvent", "Shutter.Tools.Evidence", "Shutter.Util.WhatIf", "Shutter.Publish.Answers", "Shutter.Publish.Tools" {
         // Tools.Evidence and Publish.Tools are only in the whole package, not in the core
         If '##class(%Dictionary.CompiledClass).%ExistsId(cls) Continue
         Do ..NamesNothing(cls)

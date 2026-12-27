@@ -23,7 +23,7 @@
       <!-- Empty: Shutter.Production in this namespace (shape A). A production's name: Shutter's items go into that production (shape B). -->
       <Default Name="production" Value=""/>
       <!-- The core's classes, the same list as the root module's without the agents' classes (Shutter.Agent, Shutter.Tools,
-           Shutter.Publish, Shutter.Schema, Shutter.Knowledge but Text, Shutter.Bridge.Policy, Shutter.Bridge.Monitor,
+           Shutter.Publish but Answers, Shutter.Schema, Shutter.Knowledge but Text, Shutter.Bridge.Policy, Shutter.Bridge.Monitor,
            Shutter.Bridge.Runner.AIHub), which need the %AI package. -->
       <Resource Name="Shutter.API.PKG"/>
       <Resource Name="Shutter.Bridge.Msg.PKG"/>
@@ -46,6 +46,8 @@
       <Resource Name="Shutter.Production.CLS"/>
       <Resource Name="Shutter.Review.PKG"/>
       <Resource Name="Shutter.Portal.PKG"/>
+      <!-- What the publisher may answer, with nothing of the %AI package in it, so its tests run here too. -->
+      <Resource Name="Shutter.Publish.Answers.CLS"/>
       <Resource Name="Shutter.Scenarios.PKG"/>
       <Resource Name="Shutter.Service.PKG"/>
       <Resource Name="Shutter.Setup.CLS"/>
