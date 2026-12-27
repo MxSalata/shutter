@@ -44,9 +44,9 @@ function sample(path: string, name: string): string {
 
 /**
  * Routes the recorded mock answers on purpose with not_in_trial: receiver outages are read off a live engine, and the
- * incidents page reads that answer as no outages (CONTRACTS 17).
+ * incidents page reads that answer as no outages (CONTRACTS 17). The groups of messages are the same (CONTRACTS 21).
  */
-const NOT_IN_TRIAL_ON_PURPOSE = new Set(['GET /outages']);
+const NOT_IN_TRIAL_ON_PURPOSE = new Set(['GET /outages', 'GET /groups']);
 
 /** Every handler's method and path, with its parameters filled in. */
 const ROUTES = handlers.map((h) => {

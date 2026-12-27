@@ -40,6 +40,7 @@ describe('ApiPage', () => {
       'Questions',
       'Incidents',
       'Outages',
+      'Groups',
       'Intake',
       'Site profile',
       'Site entries',

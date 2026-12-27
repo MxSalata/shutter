@@ -51,7 +51,10 @@ describe('the failure census setting (CONTRACTS 19)', () => {
 });
 
 describe('the notices (CONTRACTS 21)', () => {
-  const base = { receivers: [{ name: 'Out', tier: 2 }] };
+  const base = {
+    receivers: [{ name: 'Out', tier: 2 }],
+    policy: { '1': { single: 'automatic' }, '2': { single: 'automatic' }, '3': { single: 'approval' } },
+  };
 
   it('are the server’s to check, and kept as read', () => {
     expect(validateProfile({ ...base, notices: { enabled: true } })).not.toContain('notices');
