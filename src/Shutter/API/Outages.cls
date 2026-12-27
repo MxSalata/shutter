@@ -536,7 +536,7 @@ ClassMethod S(obj As %DynamicObject, key As %String) As %String
 /// stands APPROVALMINUTES before the first send, and copies the set into the ledger as the run's rows (Shutter.Store.ResendRecord,
 /// state approved), one run per outage; Engine Resend sends them. A replayed Idempotency-Key answers the first reply. While
 /// Shutter recovery is stopped or the site is in shadow mode it is refused (409 recovery_stopped or recovery_shadow) and
-/// records nothing.
+/// records nothing. So is one by a person outside the approvers' Workflow role (403 forbidden, 1.5.3), asked last.
 ClassMethod Approve(row As Shutter.Store.Outage, body As %DynamicObject, by As %String, Output reply As %DynamicObject) As %String
 {
     Set reply = ""
@@ -557,6 +557,9 @@ ClassMethod Approve(row As Shutter.Store.Outage, body As %DynamicObject, by As %
     If ..ByHand(##class(Shutter.Store.SiteProfile).Receiver(row.Receiver)) && '((body.%GetTypeOf("receiverChecked") = "boolean") && body.receiverChecked) Set reply = {"error": "receiver_check_needed", "detail": (..#RECEIVERCHECK)} Quit "409 Conflict"
     Set offered = row.GetList("ListOffered")
     If offered.%Size() = 0 Set reply = {"error": "wrong_state", "detail": "The set lists nothing to send"} Quit "409 Conflict"
+    // Last, as at a case's or an incident's approval: the approver is a member of the Workflow role their tasks go to.
+    Set role = ##class(Shutter.Process.IncidentWorkflow).%New("Incident Workflow").ApprovalTarget
+    If '##class(Shutter.Util.Workflow).IsMember(role, by) Set reply = {"error": "forbidden", "detail": (by _ " is not a member of the Workflow role " _ role)} Quit "403 Forbidden"
     Set now = ##class(Shutter.Util.Time).NowUTC(), runId = "R" _ row.%Id() _ "-" _ (+row.Version)
     Set approval = {"id": (runId), "by": (by), "givenAt": (now), "goodUntil": (##class(Shutter.Util.Time).PlusMillis(now, ..#APPROVALMINUTES * 60000)), "digest": (digest), "note": (note)}
     // The run's rows first, in the set's order: if the move below is refused, they are taken away again.

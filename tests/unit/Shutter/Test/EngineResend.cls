@@ -21,7 +21,43 @@ Method OnBeforeOneTest(testname As %String) As %Status
     // Each test starts with recovery enabled and not stopped, as a site that resends has it; its own steps change that.
     Set ..RecoveryBefore = ##class(Shutter.Test.RecoveryState).Keep()
     Do ##class(Shutter.Test.RecoveryState).Unstopped()
+    // The approver of these tests, in the approvers' Workflow role as an install puts its own.
+    Quit ..InRole("appr1", 1)
+}
+
+Parameter ROLE = "Shutter Approvers";
+
+/// Puts a test user in the approvers' Workflow role, or takes it out with its Workflow user.
+Method InRole(user As %String, in As %Boolean) As %Status
+{
+    If in, '##class(EnsLib.Workflow.UserDefinition).%ExistsId(user) Set sc = ##class(EnsLib.Workflow.UserDefinition).CreateUser(user, "A test approver") Quit:$$$ISERR(sc) sc
+    If in Quit $SELECT(##class(EnsLib.Workflow.RoleMembership).%ExistsId(..#ROLE _ "||" _ user): $$$OK, 1: ##class(EnsLib.Workflow.RoleDefinition).AddUserToRole(..#ROLE, user, 1, "Test"))
+    If ##class(EnsLib.Workflow.RoleMembership).%ExistsId(..#ROLE _ "||" _ user) Do ##class(EnsLib.Workflow.RoleMembership).%DeleteId(..#ROLE _ "||" _ user)
+    If ##class(EnsLib.Workflow.UserDefinition).%ExistsId(user) Do ##class(EnsLib.Workflow.UserDefinition).%DeleteId(user)
     Quit $$$OK
+}
+
+/// Approving an outage's resend asks for the approvers' Workflow role, as a case's and an incident's approval do: outside it,
+/// or inactive in it, the approval is refused with the same words and leaves nothing behind.
+Method TestTheApproverIsInTheWorkflowRole()
+{
+    Do ..Receiver()
+    Set o = ..Offered(..Origin("ROLEA"), ..Origin("ROLEB")), version = o.Version
+    Do ..InRole("appr2", 0)
+    Set body = {"digest": "d1", "note": "checked"}
+    Do $$$AssertEquals(##class(Shutter.API.Outages).Approve(o, body, "appr2", .reply), "403 Forbidden", "outside the role")
+    Do $$$AssertEquals(reply.%Get("error") _ ": " _ reply.%Get("detail"), "forbidden: appr2 is not a member of the Workflow role " _ ..#ROLE, "in the words a case's approval has")
+    Set id = o.%Id()
+    &sql(SELECT COUNT(*) INTO :rows FROM Shutter_Store.ResendRecord WHERE OutageId = :id)
+    Do $$$AssertTrue((rows = 0) && (o.State = "offered") && (o.Version = version), "no row, and the set stays offered")
+    Do $$$AssertStatusOK(..InRole("appr2", 1), "in the role")
+    Set u = ##class(EnsLib.Workflow.UserDefinition).%OpenId("appr2"), u.IsActive = 0
+    Do u.%Save()
+    Do $$$AssertEquals(##class(Shutter.API.Outages).Approve(o, body, "appr2", .reply), "403 Forbidden", "inactive in it")
+    Set u.IsActive = 1
+    Do u.%Save()
+    Do $$$AssertEquals(##class(Shutter.API.Outages).Approve(o, body, "appr2", .reply), "200 OK", "an active member approves")
+    Do ..InRole("appr2", 0)
 }
 
 Method OnAfterOneTest(testname As %String) As %Status
@@ -35,6 +71,7 @@ Method OnAfterOneTest(testname As %String) As %Status
         Set id = "" For { Set id = $ORDER(..Made(class, id)) Quit:id=""  Do $CLASSMETHOD(class, "%DeleteId", id) }
     }
     Kill ..Made
+    Do ..InRole("appr1", 0), ..InRole("appr2", 0)
     // The outages are gone, so a poll waiting on one of their locks finds nothing once it is given back.
     Set id = ""
     For {
