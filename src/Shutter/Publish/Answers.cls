@@ -406,7 +406,7 @@ Parameter LABEL = "(?:encounter|visit|patient|person|mrn|nhs|hospital|episode|sp
 
 /// The visit and patient numbers an answer's texts name: an operation key's, and what stands beside one of the words of LABEL,
 /// as a sentence, a field, a key, JSON or XML writes it: in brackets or quotes, after "is", "no", "number", "id" and the like,
-/// and with those joined to it by "and" or a comma. A digit run of five or more right before the word counts too.
+/// and with those joined to it by "and" or a comma (after a name or another word, only with five digits). A digit run of five or more right before the word counts too.
 ClassMethod Said(node As %DynamicAbstractObject, ByRef more) [ Private ]
 {
     Set iter = node.%GetIterator(), isArray = node.%IsA("%DynamicArray")
@@ -442,7 +442,7 @@ ClassMethod SaidIn(text As %String, ByRef more) [ Private ]
             Quit:$LOCATE(rest, "^[A-Za-z0-9][A-Za-z0-9_./-]*", 1, end, number)=0
             Do ..Take($ZSTRIP(number, ">", "./-"), .more)
             Set rest = $EXTRACT(rest, end, *)
-            Quit:$LOCATE(rest, "^(?i)" _ mark _ "{0,4}(?:,|;|/|\band\b|\bor\b|\binto\b|\bto\b|&)" _ mark _ "{0,4}(?=[A-Za-z0-9_./-]*[0-9])", 1, end)=0
+            Quit:$LOCATE(rest, "^(?i)" _ mark _ "{0,4}(?:,|;|/|\band\b|\bor\b|\binto\b|\bto\b|&)" _ mark _ "{0,4}(?=" _ $SELECT(number?.E1N.E: "[A-Za-z0-9_./-]*[0-9]", 1: "[A-Za-z]{0,4}[0-9]{5}") _ ")", 1, end)=0
             Set rest = $EXTRACT(rest, end, *)
         }
     }

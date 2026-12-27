@@ -288,7 +288,7 @@ Method TestEveryFormOfANumberIsHidden()
     // Where the exact words matter less than that no number of theirs is left: hidden whole, or with what it is joined to.
     For text = "/p?id=%2000412345", "id\u002000412345", "00412345202610150820.pdf", "batch 100412345", "004-12345", "0041 2345", "other NHS number 9991001018", "NHS-9991001018", "id%209991001018",
         "external id EXT55501", "EXT-55501_1.pdf", "alternate ALT-7731", "alt7731.txt", "88120-A", "account 600123", "ACC_600123_x", "0600123", "mother 20551", "visit AV4410", "av-4410/2",
-        "visit: Q12-77 closed", "patient no. 70551 merged", "MRN 70551", "patients 70551 and 70552", "patientId=""70551""", "<encounterId>70551</encounterId>", "belongs to 70551, 70552", "MRN70551 closed", "70551 is the patient", "70551 (MRN)", "the patient with MRN of 70551", "patients (70551) and (70552)", "[NHS] 999,100,1018" {
+        "visit: Q12-77 closed", "patient no. 70551 merged", "MRN 70551", "patients 70551 and 70552", "patientId=""70551""", "<encounterId>70551</encounterId>", "belongs to 70551, 70552", "MRN70551 closed", "70551 is the patient", "70551 (MRN)", "the patient with MRN of 70551", "patients (70551) and (70552)", "[NHS] 999,100,1018", "patient Smith, 70551" {
         Set got = ..Sends(c, text), bare = $ZSTRIP($REPLACE($REPLACE(got, "-T1", ""), "-T2", ""), "*E", "", "0123456789")
         Set left = ""
         For core = "412345", "778899", "9991001026", "9991001018", "55501", "7731", "88120", "600123", "20551", "4410", "1277", "70551", "70552" { If bare [ core Set left = left _ core _ " " }
@@ -402,7 +402,7 @@ Method Forms(c As Shutter.Store.Case, ByRef forms, what As %String = "")
 Method TestWordsBesideALabelStay()
 {
     Set c = ..SiteNumbers()
-    For text = "patient not found, HTTP 404", "visit started 2026-10-15T08:20:00Z", "visit (2026-10-15) closed", "encounter C-000012", "version 12 for 3 patients", "patient check failed at 08:20:15 on port 52773" {
+    For text = "patient not found, HTTP 404", "visit started 2026-10-15T08:20:00Z", "visit (2026-10-15) closed", "encounter C-000012", "it names both visits (`FURTHER_MOVEMENT`, `E17`) where the profile says", "version 12 for 3 patients", "patient check failed at 08:20:15 on port 52773" {
         Do $$$AssertEquals(..Sends(c, text), text, "left as it is: " _ text)
     }
 }
