@@ -3839,6 +3839,12 @@ says whether to offer it: `handEntry: {offered, why}`. In this version `offered`
 `POST /page-questions` and a free question of `POST /cases/{id}/questions` ask `Shutter.Util.QuestionCheck.Warning(text, case)` before anything is sent or stored. A sentence stops the
 question with 409 `patient_number_seen`; the same body with `sendAsTyped: true` goes on. The sentence never repeats the number. In this version nothing is flagged.
 
+### 21.11 A suspended site entry resumed
+
+`POST /site-entries/{id}/propose` with `resume`, and an approval of such a proposal, compare each receiver's kind in the profile that was in force when the entry was suspended with its kind now. Any that
+changed are listed in 409 `resume_change_unread`, `resumeChanges: [{receiver, from, to, change}]`, `change` being `leaves`, `enters` or `none` for the entry's pattern, until `resumeChangesRead` names each receiver. The
+approver reads them anew: what the proposer ticked doesn't count. In this version the check is not made and neither field is read.
+
 ## Changes
 
 - v1.76, 28 Dec 2026: 21 (new): the groups, their tables, settings, item and routes, the base of 1.6.0; everything off. 5: `GET /cases/{id}` carries
