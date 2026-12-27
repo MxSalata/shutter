@@ -1,6 +1,6 @@
 # Contracts between Shutter's parts
 
-Version 1.75, 27 December 2026. These are the interfaces the parts of Shutter are built against. Change the version and the date when something here changes, and say what changed at the end.
+Version 1.75, 28 December 2026. These are the interfaces the parts of Shutter are built against. Change the version and the date when something here changes, and say what changed at the end.
 
 ## 1. The downstream system's API
 
@@ -3061,7 +3061,8 @@ The AI Hub build only: the core edition has no `%AI.MCP.Service`, and the Doctor
   MRG-1 to 6; PV1-5, 19 and 50) and those the answer's texts name: in an operation key, or beside a word of
   `Answers.LABEL` (`encounter`, `visit`, `patient`, `person`, `MRN`, `NHS`, `hospital`, `episode`, `spell`, `account`,
   `admission`, `attendance`, `appointment`, `PID`, `belongs to` and a few more), any marks and words such as `is`, `no`,
-  `number` and `id` between them, up to 16; right before such a word a run of five digits or more counts too. A date, a
+  `number` and `id` between them, up to 16. The words match whole, small or capital, joined to `Id`, `No` and the like, or begun with a capital inside a
+  joined name (`sourcePatientId`); only `MRN` and `NHS` match with other letters before them. Right before such a word a run of five digits or more counts too. A date, a
   value under three characters and a case's or an incident's own id don't. Then every string and number outside a
   fixed list of keys (states, codes, ids, times) is masked, the evidence tools' answers too: a value of the map becomes its
   token, any other `(number withheld)`, and so does a ten-digit number still there, written as an NHS number is.
@@ -3408,7 +3409,9 @@ first, and say so with the approval."); 400 `bad_request` with no digest or no n
 with words a person reads ("Shutter recovery is stopped, so this resend can't be approved, and nothing was recorded. The
 messages stay offered: approve them once an approver has cleared the stop in Settings."; "Shadow mode: recovery is off at
 this site, so Shutter will not resend these messages, and nothing was recorded. ..."): no approval, no ledger row, the
-row still `offered` at its version. Otherwise it records `approval` (`goodUntil` 15 minutes on), writes the run's ledger
+row still `offered` at its version; (v1.75) last, 403 `forbidden` when the signed-in user is not a member of the
+approvers' Workflow role (the incident workflow's `ApprovalTarget`, "Shutter Approvers"), as at 5, with nothing recorded.
+Otherwise it records `approval` (`goodUntil` 15 minutes on), writes the run's ledger
 rows `approved` in the set's order, and moves the row to `sending`.
 
 **The ledger** (`Shutter.Store.ResendRecord`): one row per message, `state` `approved`, `sending`, `completed`, `failed`,
@@ -3715,10 +3718,10 @@ That `If-Match` or an approval makes the write idempotent; that a verified versi
 
 ## Changes
 
-- v1.75, 27 Dec 2026: 15: the publisher learns a case's identifiers before any text leaves, and its answers live in
+- v1.75, 28 Dec 2026: 15: the publisher learns a case's identifiers before any text leaves, and its answers live in
   `Shutter.Publish.Answers` (and the evidence tools' bodies in `Shutter.Util.CaseEvidence`), which the core has too. 18: a recovery write a restart cut off is answered `uncertain`
   (`write_cut_off`), never refused. 11: an acknowledgement that could answer two messages, or that refuses a resend, raises
-  a `problem`. 5: an escalation email that could not be queued reads `failed`, and one cut off during its send is not sent
+  a `problem`. 17: approving an outage's resend asks for the approvers' Workflow role, as 5 and 7.3 do. 5: an escalation email that could not be queued reads `failed`, and one cut off during its send is not sent
   twice.
 - v1.74, 18 Nov 2026: 5, 6.4, 7.3: approval in the Workflow inbox needs nothing pasted. Each approval task, a case's,
   a FHIR case's and an incident's, is bound on the server when it is made (`Shutter.Process.TaskBinding`: the case and

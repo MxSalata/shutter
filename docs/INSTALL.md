@@ -622,6 +622,10 @@ someone receives those alerts (`Ens.Alert`, or the item your alert intake passes
 release handed over is covered too: a refusal of its resend is told by the times of the hand-over and of the delivery. In every
 installation, stop and start `Shutter.Production` after the install, as for any release.
 
+**Upgrading to 1.5.3 with `engine_resend` on a receiver.** Approving an outage's resend now needs membership of the Workflow
+role "Shutter Approvers" as well as `Shutter_Approve`, as a case's approval does. Before the upgrade, check that everybody
+who approves there is in the role (section 5, step 3); one who is not gets 403 and nothing is recorded or sent.
+
 **Upgrading to 1.5.3: cases an earlier release blocked wrongly.** Up to 1.5.2 a write cut off by a restart left its case
 blocked with "refused, so nothing changed", though the receiver may have applied it. The upgrade does not change those
 cases. Find them in the SHUTTER namespace (your own in shape B) with:

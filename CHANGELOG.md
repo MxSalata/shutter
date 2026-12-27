@@ -4,11 +4,15 @@ Versions follow `major.minor.patch`: a minor release for new features, a patch r
 updates. The version in both `module.xml` files (the one the package manager publishes) is always the version of the
 GitHub tag on the same commit; `scripts/check-versions.py` checks every place the version is written.
 
-## 1.5.3 (27 December 2026)
+## 1.5.3 (28 December 2026)
 
 Mends to what Shutter says after a restart, to what its MCP publisher lets out, and to refusals on a receiver's own
 acknowledgement feed; the online demo's new address, the trial's own sign-in page, and corrected documents. No change to
 the gate, its policy version or storage. CONTRACTS 1.75.
+
+**If a receiver has `engine_resend`:** from this version whoever approves an outage's resend must be a member of the
+Workflow role "Shutter Approvers", as for a case or an incident. An approver outside the role is refused there (403).
+Before you upgrade, check that your approvers are in it (install guide, section 5, step 3).
 
 **If you run the MCP publisher** (AI Hub build, sections 15 and 9 of CONTRACTS): up to 1.5.2 it sent real patient and
 visit numbers in the texts of any case no agent had looked at, and in any case where `_` or `-` joined a number to
@@ -43,6 +47,9 @@ install guide, section 8.
 - **Escalation emails.** One that could not be queued stayed "queued" for ever; it now reads failed and can be sent
   again. One whose send a restart cut off could be sent twice; it now reads "May have been sent" and waits for a person.
   A row already stuck as queued before the upgrade stays so.
+- **Approving an outage's resend asks for the Workflow role too.** It asked for `Shutter_Approve` only, though the
+  install guide says an approver needs both. It now makes the same check as a case's and an incident's approval, with the
+  same refusal, and a refused approval records nothing.
 - **The outage email** said "Shutter will not send them" even at a receiver where an approver can have the messages sent
   again. There it now says so, and to look at the page before anyone sends them by hand.
 - **An outage's resend stops when it can't record that a message was set aside.** It could have picked the same message
