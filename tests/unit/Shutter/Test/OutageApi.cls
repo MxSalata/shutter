@@ -252,6 +252,7 @@ Method TestApproveNeedsReceiverCheck()
     Set kept = ##class(Shutter.Test.RecoveryState).Keep()
     Do ##class(Shutter.Test.RecoveryState).Unstopped()
     Do ##class(Shutter.Test.RecoveryState).Mode("enabled")
+    Do $$$AssertStatusOK(##class(Shutter.Test.EngineResend).InRole("appr1", 1), "the approver is in the Workflow role")
     Do $$$AssertStatusOK(..NewOutage(.row), "an outage opened")
     Set offered = [{"headerId": "71", "controlId": "CT1"}]
     Do row.Advance("offered", "listed", "unit", {"SetStatus": "computed", "SetDigest": "d1", "Approvable": 1, "ListOffered": (offered)})
@@ -264,6 +265,7 @@ Method TestApproveNeedsReceiverCheck()
     &sql(SELECT ControlId INTO :ctl FROM Shutter_Store.ResendRecord WHERE OutageId = :id AND Position = 1)
     Do $$$AssertEquals(ctl, "CT1", "the run's row keeps the control id")
     &sql(DELETE FROM Shutter_Store.ResendRecord WHERE OutageId = :id)
+    Do ##class(Shutter.Test.EngineResend).InRole("appr1", 0)
     Do ##class(Shutter.Test.RecoveryState).Put(kept)
 }
 

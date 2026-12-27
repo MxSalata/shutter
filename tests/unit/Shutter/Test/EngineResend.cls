@@ -28,7 +28,7 @@ Method OnBeforeOneTest(testname As %String) As %Status
 Parameter ROLE = "Shutter Approvers";
 
 /// Puts a test user in the approvers' Workflow role, or takes it out with its Workflow user.
-Method InRole(user As %String, in As %Boolean) As %Status
+ClassMethod InRole(user As %String, in As %Boolean) As %Status
 {
     If in, '##class(EnsLib.Workflow.UserDefinition).%ExistsId(user) Set sc = ##class(EnsLib.Workflow.UserDefinition).CreateUser(user, "A test approver") Quit:$$$ISERR(sc) sc
     If in Quit $SELECT(##class(EnsLib.Workflow.RoleMembership).%ExistsId(..#ROLE _ "||" _ user): $$$OK, 1: ##class(EnsLib.Workflow.RoleDefinition).AddUserToRole(..#ROLE, user, 1, "Test"))
