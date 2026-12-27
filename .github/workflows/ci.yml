@@ -383,6 +383,12 @@ jobs:
           assert r["summer"]["near_clock_change"] is False, r["summer"]
           assert r["offset"]["iso"] == "2026-07-15T07:45:00Z" and r["offset"]["had_offset"] is True, r["offset"]
           assert r["utc"]["iso"] == "2026-07-15T09:45:00Z", r["utc"]'
+      # First of the shard's scenarios: it needs an IRIS session of its own, and later the web sessions of the checks before
+      # it can hold every licence. It stops the production by force under a write; the case must say the outcome isn't
+      # known, never that the write was refused
+      - name: A recovery write the production is stopped under
+        if: matrix.shard == 'policy'
+        run: python3 tests/e2e/restart_write_check.py --url "$IRIS_URL" --ctr "$CTR"
       # An outage opens an incident: each patient's chain is checked for its kind, who decided it, its catalogue
       # entries, its writes and the downstream system's final state.
       - name: The outage scenarios S11 and S12 in site-policy mode
@@ -498,11 +504,6 @@ jobs:
       # (<UNDEFINED>, a class or property that does not exist, ERROR #5002) must never appear
       - name: No runtime error in the productions' Event Log
         run: python3 tests/e2e/eventlog_check.py --url "$IRIS_URL" --ns SHUTTER,HOSPITAL
-      # After the Event Log's check: it stops the production by force under a write, which the log shows. The case must
-      # say the outcome isn't known, never that the write was refused
-      - name: A recovery write the production is stopped under
-        if: matrix.shard == 'policy'
-        run: python3 tests/e2e/restart_write_check.py --url "$IRIS_URL" --ctr "$CTR"
       - name: Readiness report and the IRIS log
         if: always()
         run: |
