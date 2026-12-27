@@ -74,6 +74,12 @@ ClassMethod PollSchedule() As %Status
     Quit $$$OK
 }
 
+/// The Doctor's lines for the scheduled census, {} for none.
+ClassMethod Doctor() As %DynamicObject
+{
+    Quit {}
+}
+
 /// The sentences of a no_case group's card, or an empty array for the ones Shutter.API.Groups has.
 ClassMethod GroupWords(group As Shutter.Store.Group) As %DynamicArray
 {

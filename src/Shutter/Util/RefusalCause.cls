@@ -17,4 +17,11 @@ ClassMethod GroupWords(group As Shutter.Store.Group) As %DynamicArray
     Quit []
 }
 
+/// The Doctor's lines for this part, {} for none: a site with no rule, a receiver with many refusals no rule matched. No read of a watched namespace, since the Doctor may run in the
+/// REST process.
+ClassMethod Doctor() As %DynamicObject
+{
+    Quit {}
+}
+
 }

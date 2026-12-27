@@ -3792,7 +3792,9 @@ The item **Group Watch** (`Shutter.Operation.GroupWatch`, category Recovery, poo
 A part takes no argument, does a bounded amount of work, returns a status and leaves no transaction or lock behind. Its last poll, last good
 poll and failure are in `^Shutter.Group("part", name)`; its own marks go under `^Shutter.Group("mark", part, ...)`. The demo's reset takes
 `^Shutter.Group` with the tables. A part whose class has `INBUILD` 0 (for the census `SCHEDULEINBUILD`) takes the setting and does nothing: the Doctor
-lists it in `groups.declared_not_in_build`. The Doctor's `groups`: `{open, by_kind, parts, declared_not_in_build}`.
+lists it in `groups.declared_not_in_build`. The Doctor's `groups`: `{open, by_kind, parts, declared_not_in_build}`, and what a part's
+`Doctor()` returns, under the part's name, when it returns anything (no read of a watched namespace there).
+A part that sends a message in Shutter's production does it through the business service `Shutter API`, as `API.Outages.CloseCasesByHand` does.
 
 ### 21.4 The routes
 

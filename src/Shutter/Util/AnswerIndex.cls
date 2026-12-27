@@ -29,4 +29,11 @@ ClassMethod GroupWords(group As Shutter.Store.Group) As %DynamicArray
     Quit []
 }
 
+/// The Doctor's lines for this part, {} for none: the feed's settings, a watch gone blind, a second answer thrown away. No read of a watched namespace, since the Doctor may run in the
+/// REST process.
+ClassMethod Doctor() As %DynamicObject
+{
+    Quit {}
+}
+
 }

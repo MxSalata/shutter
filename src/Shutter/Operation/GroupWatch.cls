@@ -79,7 +79,7 @@ ClassMethod Parts() As %DynamicArray
     Quit out
 }
 
-/// The Doctor's lines: {"open", "by_kind", "parts", "declared_not_in_build"}.
+/// The Doctor's lines: {"open", "by_kind", "parts", "declared_not_in_build"}, and a part's own lines under its name.
 ClassMethod Doctor() As %DynamicObject
 {
     Set out = {}, kinds = {}, open = 0
@@ -94,6 +94,13 @@ ClassMethod Doctor() As %DynamicObject
     Set iter = out.parts.%GetIterator()
     While iter.%GetNext(.i, .line) { If line.on && 'line.inBuild Do missing.%Push(line.name) }
     Set out."declared_not_in_build" = missing
+    // What a part itself has to say, under its name; one that throws says so and hides no other.
+    For i = 1:1:$LENGTH(..#PARTS, ";") {
+        Set part = $PIECE(..#PARTS, ";", i), name = $PIECE(part, ":", 1)
+        Continue:name="settle"
+        Try { Set lines = $CLASSMETHOD($PIECE(part, ":", 2), "Doctor") } Catch ex { Set lines = {"error": (ex.DisplayString())} }
+        If lines.%Size() > 0 Do out.%Set(name, lines)
+    }
     Quit out
 }
 

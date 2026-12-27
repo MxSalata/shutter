@@ -11,4 +11,11 @@ ClassMethod Poll() As %Status
     Quit $$$OK
 }
 
+/// The Doctor's lines for this part, {} for none: a notice nobody could be sent. No read of a watched namespace, since the Doctor may run in the
+/// REST process.
+ClassMethod Doctor() As %DynamicObject
+{
+    Quit {}
+}
+
 }
