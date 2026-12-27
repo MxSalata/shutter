@@ -30,6 +30,18 @@ Method OnWardOperation(request As Shutter.Msg.WardOperation, Output response As 
         $$$TRACE("Rehearsal " _ request.OperationKey _ " refused: the receiver's entry declares no dry run")
         Quit $$$OK
     }
+    // A recovery write whose call was cut off, by a restart or a lost job, comes round again from the queue. It may have been
+    // applied, so before any check that would say nothing was sent it is answered as what it is, uncertain, and nothing is
+    // sent again: the case reads the receiver back, as after a lost answer (CONTRACTS 18).
+    If (request.Purpose = "recovery") && 'request.DryRun {
+        Set cut = ##class(Shutter.Util.RecoveryControl).CutOff(request.CaseId, request.OperationKey)
+        If cut '= "" {
+            Set response.Outcome = "uncertain", response.ReasonCode = "write_cut_off", response.HttpStatus = 0
+            Set response.Error = "This write was already sent at " _ cut _ " and no answer is recorded, so it may have been applied. Nothing was sent again"
+            $$$TRACE("Resend " _ request.OperationKey _ ": " _ response.Error)
+            Quit $$$OK
+        }
+    }
     // The failsafe at the point of the resend (v1.29): a recovery write goes only when no newer message of the encounter is
     // pending in Shutter (received after the case's own, not yet delivered here). The gate blocks it earlier on the
     // evidence; this is the last line, read at the moment of the write.

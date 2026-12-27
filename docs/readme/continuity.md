@@ -40,8 +40,8 @@ decision on a case already decided is refused with who decided first.
 
 ## The production restarted
 
-A clean stop and start, a container restarted, or a crash. Read from the source and the contract; a restart has not been
-played for this page.
+A clean stop and start, a container restarted, or a crash. Read from the source and the contract; of these, only the
+recovery write cut off by a forced stop of the production has been played (`tests/e2e/restart_write_check.py`).
 
 - **Every open case is noted and none is closed.** At each start of `Shutter.Production`, every case not in a closed state
   gets one event by `system` (ref `start:<time>`): "The production started at <UTC> while this case was <state>". Work in
@@ -60,7 +60,8 @@ played for this page.
   `deferred: true`, and the way out is rejecting the plan.
 - **A recovery write cut off by the restart** leaves its dispatch permit `admitted` with no lock. It becomes `uncertain`,
   never "not sent", and that latches the recovery stop: Shutter starts no recovery write until an approver clears it in
-  Settings, and the message, if it comes round again, is refused rather than retried
+  Settings. The engine hands the message round again and Shutter does not send it again: the attempt reads uncertain, and
+  the case reads the receiver back to see whether it was applied
   ([CONTRACTS 18](https://github.com/MxSalata/shutter/blob/main/docs/CONTRACTS.md#18-shadow-mode-and-the-recovery-stop-v150)).
 - **An outage resend under way** stops: a row found `sending` stops the run with nothing more sent, and a message whose
   life crosses a production start is refused from the set, so a person sends it

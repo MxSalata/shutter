@@ -283,6 +283,24 @@ ClassMethod Admit(kind As %String, caseId As %String, receiver As %String, opera
     Quit admitted
 }
 
+/// When the case's current plan already has a write on record with no answer that settles it (admitted and cut off, or
+/// uncertain), the time it was sent; "" when it has none. The connector asks before anything else, because the engine hands a
+/// message round again after a restart: a plan has one write, so a second message for it is that one come back. The cut-off
+/// call is reconciled first, which stops recovery until a person has seen it. A record that can't be read throws, and the
+/// message then fails as an error: never a "refused", which would say nothing was sent.
+ClassMethod CutOff(caseId As %String, operationKey As %String) As %String
+{
+    If caseId = "" Quit ""
+    Set case = ##class(Shutter.Store.Case).ByCaseId(caseId)
+    If '$ISOBJECT(case) || '$ISOBJECT(case.CurrentPlan) Quit ""
+    Set planId = case.CurrentPlan.%Id(), sent = ""
+    &sql(SELECT TOP 1 AdmittedAt INTO :sent FROM Shutter_Store.DispatchPermit WHERE CaseId = :caseId AND PlanId = :planId AND OperationKey = :operationKey AND ActionKind = 'recovery' AND State IN ('admitted', 'uncertain') ORDER BY ID DESC)
+    If SQLCODE < 0 $$$ThrowStatus($$$ERROR($$$GeneralError, "The recovery permits could not be read: SQLCODE " _ SQLCODE))
+    If SQLCODE '= 0 Quit ""
+    Do ..Reconcile()
+    Quit $SELECT(sent '= "": sent, 1: "an unknown time")
+}
+
 /// The call has ended: its record takes the connector's outcome. An outcome of uncertain stays uncertain here too; it
 /// never reads as not sent. The case's own read-back goes on as before.
 ClassMethod Finish(permit As Shutter.Store.DispatchPermit, response As Shutter.Msg.WardResult)

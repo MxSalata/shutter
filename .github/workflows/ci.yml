@@ -498,6 +498,11 @@ jobs:
       # (<UNDEFINED>, a class or property that does not exist, ERROR #5002) must never appear
       - name: No runtime error in the productions' Event Log
         run: python3 tests/e2e/eventlog_check.py --url "$IRIS_URL" --ns SHUTTER,HOSPITAL
+      # After the Event Log's check: it stops the production by force under a write, which the log shows. The case must
+      # say the outcome isn't known, never that the write was refused
+      - name: A recovery write the production is stopped under
+        if: matrix.shard == 'policy'
+        run: python3 tests/e2e/restart_write_check.py --url "$IRIS_URL" --ctr "$CTR"
       - name: Readiness report and the IRIS log
         if: always()
         run: |

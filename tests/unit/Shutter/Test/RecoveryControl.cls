@@ -827,4 +827,35 @@ Method TestADemoResetClearsOnlyOnTheDemo()
     Do $$$AssertEquals(##class(Shutter.Util.RecoveryControl).Read().stopped, 0, "starts afresh")
 }
 
+/// Admit the case's write and end, with no answer: a restart in the middle of a recovery write.
+ClassMethod JobWriteAndEnd(caseId As %String, operationKey As %String, flag As %String)
+{
+    Do ##class(Shutter.Util.RecoveryControl).Admit("recovery", caseId, "Downstream Out", operationKey, "D", .permit, .code, .text)
+    Set ^Shutter.TestWire("job", flag) = $SELECT($ISOBJECT(permit): permit.%Id(), 1: "refused:" _ code)
+}
+
+/// A recovery write a restart cut off comes round again from the queue: it is answered uncertain, never refused, since the
+/// receiver may have applied it. Nothing is sent again, recovery stops for a person, and a new plan's write is not taken for it.
+Method TestAWriteCutOffIsUncertainNotRefused()
+{
+    Do ..SetMode("enabled")
+    Set c = ..PlannedCase(), write = ..Write(c.CaseId)
+    Do $$$AssertEquals(##class(Shutter.Util.RecoveryControl).CutOff(c.CaseId, write.OperationKey), "", "a plan with no write on record has none cut off")
+    Job ##class(Shutter.Test.RecoveryControl).JobWriteAndEnd(c.CaseId, write.OperationKey, "write")
+    Do $$$AssertTrue(..WaitFor("^Shutter.TestWire(""job"",""write"")"), "the job admitted the write")
+    Set id = ^Shutter.TestWire("job", "write")
+    Do $$$AssertTrue(id = +id, "with a permit: " _ id)
+    For i = 1:1:50 { Quit:'$DATA(^$JOB($ZCHILD))  Hang 0.1 }
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "/" _ result.ReasonCode, "uncertain/write_cut_off", "the message come round again: the outcome isn't known")
+    Do $$$AssertTrue((result.Error [ "may have been applied") && (result.Error '[ "Not sent"), "in words that never say it was not sent: " _ result.Error)
+    Do $$$AssertEquals(..Posts(), 0, "nothing on the wire again")
+    Set permit = ##class(Shutter.Store.DispatchPermit).%OpenId(id)
+    Do $$$AssertEquals(permit.State _ "/" _ permit.Orphaned, "uncertain/1", "the call is on record as cut off")
+    Do $$$AssertEquals(##class(Shutter.Util.RecoveryControl).Read().stopped, 1, "and recovery is stopped until a person has seen it")
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome, "uncertain", "and a second time round it is the same")
+    Do $$$AssertEquals(##class(Shutter.Util.RecoveryControl).CutOff(c.CaseId, "another operation"), "", "another operation's write is not this one")
+}
+
 }
