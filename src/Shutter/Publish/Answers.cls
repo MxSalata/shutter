@@ -401,8 +401,17 @@ Parameter ESCAPE = "%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|&#x?[0-9A-Fa-f]{1,6};|&(?:
 
 Parameter MARK = "[^A-Za-z0-9\uE000-\uF8FF]";
 
-/// The words a patient's or a visit's number follows or precedes, in any case, one or several.
-Parameter LABEL = "(?:encounter|visit|patient|person|mrn|nhs|hospital|episode|spell|account|admission|attendance|appointment|pid|chi|urn|unit (?:no|number)|case ?note|belongs to)";
+/// Where a word starts: not after a letter, unless that letter ends an escape or the word begins with a capital after a small
+/// letter ("sourcePatientId").
+Parameter WORDSTART = "(?:(?<![A-Za-z])|(?-i:(?<=[a-z])(?=[A-Z]))|(?<=%[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=\\[nrtbf]))";
+
+/// The words a patient's or a visit's number follows or precedes, in any case, one or several: whole words, so "return" holds
+/// no "urn" and "rapid" no "pid". MRN and NHS, which SaidIn adds, end no other word, and a system may join its own name to
+/// them ("HOSPMRN").
+Parameter LABEL = "(?:(?:in|out|day)-?patient|re-?admission|encounter|visit|patient|person|hospital|episode|spell|account|admission|attendance|appointment|pid|chi|urn|unit (?:no|number)|case ?note|belongs to)";
+
+/// The words that may be joined to such a word ("patientId") and those that stand between it and the number.
+Parameter IDWORD = "(?:nos?|numbers?|num|nr|identifiers?|ids?|ref|reference|code|value)";
 
 /// The visit and patient numbers an answer's texts name: an operation key's, and what stands beside one of the words of LABEL,
 /// as a sentence, a field, a key, JSON or XML writes it: in brackets or quotes, after "is", "no", "number", "id" and the like,
@@ -427,8 +436,9 @@ ClassMethod Said(node As %DynamicAbstractObject, ByRef more) [ Private ]
 ClassMethod SaidIn(text As %String, ByRef more) [ Private ]
 {
     Set mark = "(?:" _ ..#ESCAPE _ "|" _ ..#MARK _ ")"
-    Set filler = "(?:(?:nos?|numbers?|num|nr|identifiers?|ids?|ref|reference|code|value|s|is|was|are|were|of|for|with|has|the|called|known|as)(?![A-Za-z]))"
-    Set after = "(?i)" _ ..#LABEL _ "s?(?:" _ mark _ "|" _ filler _ "){0,16}(?=[A-Za-z0-9])", pos = 1
+    Set filler = "(?:(?:" _ ..#IDWORD _ "|(?<![A-Za-z])(?:s|is|was|are|were|of|for|with|has|the|called|known|as))(?![A-Za-z]))"
+    Set label = "(?:" _ ..#WORDSTART _ ..#LABEL _ "|mrn|nhs)"
+    Set after = "(?i)" _ label _ "s?(?:" _ mark _ "|" _ filler _ "){0,16}(?=[A-Za-z0-9])", pos = 1
     For {
         Set at = $LOCATE(text, after, pos, end)
         Quit:at=0
@@ -446,7 +456,7 @@ ClassMethod SaidIn(text As %String, ByRef more) [ Private ]
             Set rest = $EXTRACT(rest, end, *)
         }
     }
-    Set before = "(?i)[A-Za-z]{0,4}[0-9]{5,20}(?=" _ mark _ "{1,4}(?:is |was |the |a |an ){0,2}" _ ..#LABEL _ ")", pos = 1
+    Set before = "(?i)[A-Za-z]{0,4}[0-9]{5,20}(?=" _ mark _ "{1,4}(?:is |was |the |a |an ){0,2}" _ label _ "s?" _ ..#IDWORD _ "?(?![A-Za-z]))", pos = 1
     For {
         Set at = $LOCATE(text, before, pos, end, number)
         Quit:at=0
@@ -578,7 +588,7 @@ ClassMethod PatternsOf(value As %String, kind As %String) As %List [ Private ]
     Set mark = "(?:" _ ..#ESCAPE _ "|" _ ..#MARK _ ")", gap = mark _ "{0,4}", group = $SELECT(digits > 5: mark _ "{0,3}", digits = 5: "[^A-Za-z0-9:\uE000-\uF8FF]?", 1: ""), body = "", longest = ""
     For r = 1:1:$LISTLENGTH(runs) {
         Set run = $LIST(runs, r)
-        If run'?1.N { Set piece = ..Quoted(run) } Else { Set piece = ..RunPattern(run, $SELECT(r > 1: 3, 1: 5), group) Set:$LENGTH(run)>$LENGTH(longest) longest = run }
+        If run'?1.N { Set piece = ..Quoted(run) } Else { Set piece = ..RunPattern(run, $SELECT(r > 1: 3, 1: 5), group, (r = 1) && (digits > 5)) Set:$LENGTH(run)>$LENGTH(longest) longest = run }
         Set body = body _ $SELECT(r > 1: gap, 1: "") _ piece
     }
     Set first = $LIST(runs, 1)?1.N, last = $LIST(runs, *)?1.N
@@ -587,15 +597,17 @@ ClassMethod PatternsOf(value As %String, kind As %String) As %List [ Private ]
     Set out = $LISTBUILD("(?i)" _ left _ body _ right)
     If ($LISTLENGTH(runs) > 1) && ($LENGTH($ZSTRIP(longest, "<", "0")) > 4) {
         Set wide = $LENGTH($ZSTRIP(longest, "<", "0")) > 5
-        Set out = out _ $LISTBUILD($SELECT(wide: "[0-9]*", 1: ..#RUNSTART) _ ..RunPattern(longest, 5, group) _ $SELECT(wide: "[0-9]*", 1: "(?![0-9])"))
+        Set out = out _ $LISTBUILD($SELECT(wide: "[0-9]*", 1: ..#RUNSTART) _ ..RunPattern(longest, 5, group, wide) _ $SELECT(wide: "[0-9]*", 1: "(?![0-9])"))
     }
     Quit out
 }
 
 /// A run of digits, with more leading zeros or, when that leaves enough of them, fewer; group is what may stand between two.
-ClassMethod RunPattern(run As %String, enough As %Integer, group As %String) As %String [ Private ]
+/// open is set when the pattern already begins with any digits: those take the zeros too, and two repeats that both match a
+/// zero would try every way to share a long row of them.
+ClassMethod RunPattern(run As %String, enough As %Integer, group As %String, open As %Boolean = 0) As %String [ Private ]
 {
-    Set core = $ZSTRIP(run, "<", "0"), out = "0*"
+    Set core = $ZSTRIP(run, "<", "0"), out = $SELECT(open: "", 1: "0*")
     If $LENGTH(core) < enough Set core = run
     For i = 1:1:$LENGTH(core) { Set out = out _ $SELECT(i > 1: group, 1: "") _ $EXTRACT(core, i) }
     Quit out

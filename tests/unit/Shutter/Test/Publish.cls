@@ -402,8 +402,35 @@ Method Forms(c As Shutter.Store.Case, ByRef forms, what As %String = "")
 Method TestWordsBesideALabelStay()
 {
     Set c = ..SiteNumbers()
-    For text = "patient not found, HTTP 404", "visit started 2026-10-15T08:20:00Z", "visit (2026-10-15) closed", "encounter C-000012", "it names both visits (`FURTHER_MOVEMENT`, `E17`) where the profile says", "version 12 for 3 patients", "patient check failed at 08:20:15 on port 52773" {
+    For text = "patient not found, HTTP 404", "visit started 2026-10-15T08:20:00Z", "visit (2026-10-15) closed", "encounter C-000012", "it names both visits (`FURTHER_MOVEMENT`, `E17`) where the profile says", "version 12 for 3 patients", "patient check failed at 08:20:15 on port 52773", "return code 500", "returns 404", "RETURN CODE 500", "burn id 500", "rapid 404", "rapids: 404", "mochi 1234", "chicken 12345", "12345 chickens", "salesperson 1234", "revisitors 1234" {
         Do $$$AssertEquals(..Sends(c, text), text, "left as it is: " _ text)
+    }
+}
+
+/// The words match whole, and no form that names a number is lost by it: digits, underscores, capitals and escapes beside each.
+Method TestShortLabelsMatchAsWords()
+{
+    Set c = ..SiteNumbers(), n = 0, id = 70550
+    For label = "pid", "chi", "urn", "mrn", "nhs", "visit", "patient" { For case = "L", "U", "C" {
+        Set word = $SELECT(case = "C": $ZCONVERT($EXTRACT(label), "U") _ $EXTRACT(label, 2, *), 1: $ZCONVERT(label, case))
+        For form = "@#", "@_#", "_@_#", "x_@=#", "2@#", "@s #", "@-#", "@Id=#", "@_id=#", "@No.#", "%2F@%3D#", "%20@%20#", "\n@: #", "\u00a0@: #", """@"":""#""", "<@>#</@>", "/@/#", "?@=#&x=1", "source.@ #", "(@#)", "# (@)", "# is the @ id" {
+            Set id = id + 7, n = n + 1, forms(n) = $LISTBUILD("error " _ $REPLACE($REPLACE(form, "@", word), "#", id) _ " here", id)
+        }
+    } }
+    For form = "sourcePatientId=#", "hospMrn #", "HOSPMRN #", "LOCALNHS: #", "myPid=#", "theUrn #", "outpatient #", "in-patient no #", "readmission #", "PATIENTMRN #" { Set id = id + 7, n = n + 1, forms(n) = $LISTBUILD("error " _ $REPLACE(form, "#", id), id) }
+    Do ..Forms(c, .forms, "words beside digits, underscores, capitals and escapes")
+}
+
+/// A long row of zeros, as a broken sender may write, costs no more than any other text of its length.
+Method TestALongRowOfZerosIsQuick()
+{
+    Set c = ..SiteNumbers(), zeros = $TRANSLATE($JUSTIFY("", 3980), " ", "0")
+    For text = zeros, $EXTRACT(zeros, 1, 3900) _ "412345 not found", $EXTRACT(zeros, 1, 3900) _ " sent for 412345", $EXTRACT(zeros, 1, 3900) _ " sent for 778899" {
+        Do ##class(Shutter.Store.CaseEvent).Append(c, "note", "", "", text, "system", "")
+        Set start = $ZHOROLOG
+        Set got = $CLASSMETHOD("Shutter.Publish.Answers", "GetEvents", ..#CASEID, 1).events.%Get(0).text
+        Do $$$AssertTrue(($ZHOROLOG - start) < 1, "under a second: " _ $FNUMBER($ZHOROLOG - start, "", 3))
+        Do $$$AssertNotTrue((got [ "412345") || (got [ "778899"), "and no number of the case's in it")
     }
 }
 
