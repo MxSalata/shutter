@@ -53,11 +53,36 @@ def set_fault(args, body):
         return error.code
 
 
-def iris(args, code):
-    """Runs ObjectScript in the instance's namespace and returns what it wrote."""
-    done = subprocess.run(["docker", "exec", "-i", args.ctr, "iris", "session", "IRIS", "-U", args.namespace],
-                          input=code + "\nHalt\n", capture_output=True, text=True, errors="replace", timeout=300)
-    return done.stdout
+class Terminal:
+    """One IRIS session kept open for the whole check. It is opened before the approval, waiting for a licence if the web
+    sessions of earlier checks still hold them all: once the write is on its way there are only seconds to stop it."""
+
+    def __init__(self, args):
+        end = time.time() + args.timeout
+        while True:
+            self.process = subprocess.Popen(["docker", "exec", "-i", args.ctr, "iris", "session", "IRIS", "-U", args.namespace],
+                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+            said = self.run("")
+            if said is not None:
+                return
+            self.process.wait()
+            if time.time() > end:
+                raise SystemExit(f"no IRIS session in {args.ctr}: {self.said[-300:]}")
+            time.sleep(10)
+
+    def run(self, code):
+        """Runs one line of ObjectScript; what it wrote, or None when the session has ended."""
+        self.said = ""
+        try:
+            self.process.stdin.write(f'{code}\nWrite !,"DO","NE",!\n')
+            self.process.stdin.flush()
+        except BrokenPipeError:
+            pass
+        for line in self.process.stdout:
+            self.said += line
+            if line.strip() == "DONE":
+                return self.said
+        return None
 
 
 def main():
@@ -78,6 +103,7 @@ def main():
     operator = Session(args.url).sign_in("operator", password)
     approver = Session(args.url).sign_in("approver", password)
 
+    terminal = Terminal(args)
     wait_until_idle(operator, args.timeout)
     status, started = operator.call("POST", "/scenarios/S2/run", {"mode": args.mode}, idempotent=True)
     if status not in (200, 202):
@@ -111,17 +137,17 @@ def main():
         raise SystemExit(f"the approval was refused: HTTP {status} {body}")
 
     def on_its_way():
-        text = iris(args, 'Set rs=##class(%SQL.Statement).%ExecDirect(,"SELECT COUNT(*) AS N FROM Shutter_Store.DispatchPermit '
+        text = terminal.run('Set rs=##class(%SQL.Statement).%ExecDirect(,"SELECT COUNT(*) AS N FROM Shutter_Store.DispatchPermit '
                     "WHERE CaseId = ? AND ActionKind = 'recovery' AND State = 'admitted'" + f'","{case["caseId"]}") '
                     'Do rs.%Next() Write !,"ADMITTED=",rs.%Get("N"),!')
-        return "ADMITTED=1" in text
+        return "ADMITTED=1" in (text or "")
 
     wait("the write on its way", on_its_way, 60)
-    out = iris(args, 'Set sc=##class(Ens.Director).StopProduction(1,1) Write !,"STOPPED=",sc,!')
-    check("the production is stopped under the write", "STOPPED=1" in out, out[-300:])
+    out = terminal.run('Set sc=##class(Ens.Director).StopProduction(1,1) Write !,"STOPPED=",sc,!')
+    check("the production is stopped under the write", "STOPPED=1" in (out or ""), (out or "")[-300:])
     time.sleep(args.seconds)
-    out = iris(args, 'Set sc=##class(Ens.Director).StartProduction() Write !,"STARTED=",sc,!')
-    check("and started again", "STARTED=1" in out, out[-300:])
+    out = terminal.run('Set sc=##class(Ens.Director).StartProduction() Write !,"STARTED=",sc,!')
+    check("and started again", "STARTED=1" in (out or ""), (out or "")[-300:])
 
     def closed():
         _, c = operator.call("GET", path)
