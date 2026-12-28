@@ -1,5 +1,7 @@
 /** The groups as the routes give them (CONTRACTS 21.4): messages that share a problem. Null where nothing has filled a field. */
 
+import type { SeenRegistration } from '@/api/types';
+
 export type GroupKind = 'cause' | 'no_answer' | 'no_case';
 
 export interface MessageGroup {
@@ -50,7 +52,7 @@ export interface GroupMessage {
   state: string;
   by?: string | null;
   stateAt?: string | null;
-  seen?: Record<string, unknown> | null;
+  seen?: SeenRegistration | null;
   acts: string[];
 }
 
@@ -72,4 +74,61 @@ export interface GroupPart {
 export interface MessageGroupList {
   items: MessageGroup[];
   parts: GroupPart[];
+}
+
+/** What a `close_cases` did, beside the group it answers: the linked cases asked to close, and the unfinished ones not asked. */
+export interface Closing {
+  asked: number;
+  left: number;
+}
+
+/**
+ * The group after an act, with what the act did beside it: `closing` for `close_cases`; `notDone` for `handled_by_hand`, a
+ * sentence for each thing that did not follow the record, which stands all the same.
+ */
+export type GroupActAnswer = MessageGroup & { closing?: Closing | null; notDone?: string[] | null };
+
+/** One message type's answers over the last seven days; null where nothing was measured. */
+export interface AnswerType {
+  type: string;
+  /** Whether the site profile waits for an answer to it. */
+  listed: boolean;
+  sent: number | null;
+  /** Every answer, the refusals too. */
+  answered: number | null;
+  refused: number | null;
+  unanswered: number | null;
+  p50Seconds: number | null;
+  p95Seconds: number | null;
+  p99Seconds: number | null;
+  maxSeconds: number | null;
+  note?: string | null;
+}
+
+/** What one receiver's application answered (CONTRACTS 21.6), for a receiver whose `app_ack` is measure or on. */
+export interface ReceiverAnswers {
+  receiver: string;
+  namespace?: string | null;
+  item?: string | null;
+  /** The item the answers come in by. */
+  feed?: string | null;
+  mode: 'measure' | 'on' | string;
+  limitMinutes: number | null;
+  state: 'measuring' | 'judging' | 'cant_judge' | 'catching_up' | string;
+  why?: string | null;
+  since?: string | null;
+  types: AnswerType[];
+  /** Answers that named no message Shutter saw sent, fitted several, named one that is gone, or could not be read. */
+  unmatched: number | null;
+  ambiguous: number | null;
+  gone: number | null;
+  unreadable: number | null;
+  unmatchedHeaders: string[];
+  suggestedLimitMinutes: number | null;
+  /** The second answers on one connection, which the engine throws away. */
+  secondAnswers?: { count: number | null; lastAt?: string | null; canTell: boolean | null } | null;
+}
+
+export interface AnswersView {
+  receivers: ReceiverAnswers[];
 }

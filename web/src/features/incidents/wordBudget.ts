@@ -12,3 +12,10 @@
  */
 export const PLAIN_BUDGET = 410;
 export const TECHNICAL_BUDGET = PLAIN_BUDGET * 1.5;
+
+/**
+ * A group's card on the Incidents page (group/GroupCard.tsx): what a person on the integration desk reads in ten seconds.
+ * About four words a second is forty; the card may hold twice that, since its labels, the date and the buttons are looked for
+ * and not read. Counted on a group with every field filled, in Plain, its messages closed.
+ */
+export const GROUP_CARD_BUDGET = 80;

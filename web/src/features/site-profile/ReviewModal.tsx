@@ -1,12 +1,14 @@
 import { Accordion, Alert, Button, Checkbox, Group, List, Stack, Text } from '@mantine/core';
 import { useId, useState } from 'react';
+import { useUnusedApprovals } from '@/api/hooks';
 import type { SiteProfile, SiteProfileView } from '@/api/types';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { JsonBlock } from '@/components/JsonBlock';
 import { LockedNote, LockedSaveButton } from '@/components/LockedSave';
 import { byEnv } from '@/env/copy';
+import { TRIAL } from '@/env/mode';
 import { kindChangeWords, type KindChange } from './kindChanges';
-import type { Change } from './profile';
+import { cancelledWords, type Change } from './profile';
 import type { DraftedAnswer } from './setup/setupStore';
 
 export type SaveProblem =
@@ -169,9 +171,14 @@ export function ReviewModal({
           />
         ) : null}
         <Alert color="blue" variant="light">
-          Open cases that have not reached their approval use it too. Approvals and incident plans made under
-          version {view.version} are refused at release and come back to a person. Cases and incidents opened
-          from now on use version {next}.
+          <Stack gap="xs">
+            {TRIAL ? null : <ApprovalsCancelled />}
+            <Text size="sm">
+              Open cases that have not reached their approval use it too. Approvals and incident plans made
+              under version {view.version} are refused at release and come back to a person. Cases and
+              incidents opened from now on use version {next}.
+            </Text>
+          </Stack>
         </Alert>
         <Accordion variant="contained" chevronPosition="left">
           <Accordion.Item value="body">
@@ -239,5 +246,29 @@ export function ReviewModal({
         </Group>
       </Stack>
     </ConfirmModal>
+  );
+}
+
+/** How many approvals the save cancels now: read as the review opens, on the live system only, where a save cancels any. */
+function ApprovalsCancelled() {
+  const now = useUnusedApprovals(true);
+  const [first, ...rest] = now.data
+    ? cancelledWords(now.data)
+    : [
+        now.isError
+          ? 'How many approvals this save cancels could not be read.'
+          : 'Counting the approvals this save cancels…',
+      ];
+  return (
+    <div role="status" data-testid="approvals-cancelled">
+      <Text size="sm" fw={600}>
+        {first}
+      </Text>
+      {rest.map((t) => (
+        <Text size="sm" key={t}>
+          {t}
+        </Text>
+      ))}
+    </div>
   );
 }

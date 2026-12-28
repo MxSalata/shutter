@@ -222,11 +222,11 @@ export default function CoveragePage() {
         {data && !data.enabled ? (
           <Alert color="gray" variant="light" title="The census is off">
             <Text size="sm">
-              A site turns it on in the{' '}
-              <Anchor component={Link} to="/site-profile">
+              Question 19 of the{' '}
+              <Anchor component={Link} to="/site-profile" underline="always">
                 site profile
-              </Anchor>
-              , with <CodeChip>failure_census.enabled</CodeChip> true.
+              </Anchor>{' '}
+              turns it on, and can have it run by itself.
             </Text>
           </Alert>
         ) : null}

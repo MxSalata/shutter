@@ -2,6 +2,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
+import { MemoryRouter } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { resetMock } from '@/mocks/handlers';
 import { server } from '@/mocks/node';
@@ -53,7 +54,9 @@ async function show(answer: MessageGroupList | null, status = 200) {
   const view = render(
     <MantineProvider theme={theme}>
       <QueryClientProvider client={client}>
-        <GroupSection />
+        <MemoryRouter>
+          <GroupSection />
+        </MemoryRouter>
       </QueryClientProvider>
     </MantineProvider>,
   );

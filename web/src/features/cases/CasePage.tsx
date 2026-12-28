@@ -41,6 +41,7 @@ import { WarehouseHistoryPanel } from './case/WarehouseHistoryPanel';
 import { revealSection } from './case/revealSection';
 import { EscalationPanel } from './case/EscalationPanel';
 import { AbandonPanel } from './case/AbandonPanel';
+import { GroupLine } from './case/GroupLine';
 import { RestartNotice } from './case/RestartNotice';
 import { CaseTimeline } from './case/CaseTimeline';
 import { CaseStory, type StoryStep } from './case/CaseStory';
@@ -387,6 +388,8 @@ function CaseBody({ c }: { c: CaseDetail }) {
       />
       {/* A restart the case has not moved on from: when, and what to do now (CONTRACTS 12, the start sweep) */}
       <RestartNotice c={c} events={events.data} />
+      {/* The other messages with the same problem, one click away (CONTRACTS 21) */}
+      <GroupLine groups={c.groups} />
       <S8RulesNote c={c} />
       <CounterpartStrip
         c={c}

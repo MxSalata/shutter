@@ -52,6 +52,7 @@ import {
 } from '@/features/site-profile/setup/proposals';
 import { digest, draftEscalation, teamFor } from './escalation';
 import { receiverCheckFor, type RecordedCase } from './receiverCheck';
+import { groupHandlers, mockGroups } from './groups';
 import { freshHolds, heldView, type CaseFixture, type Hold } from './hold';
 import { onboardingHandlers, resetOnboarding } from './onboarding';
 import { siteEntryHandlers } from './siteEntries';
@@ -282,6 +283,7 @@ export function resetMock(signedInAs: keyof typeof USERS | null = 'approver') {
   resetPageQuestionIds();
   resetSetupTurns();
   resetOnboarding();
+  mockGroups(null);
 }
 
 /**
@@ -1201,9 +1203,16 @@ export const handlers = [
     const body = (await request.json().catch(() => null)) as {
       reason?: string;
       expectedVersion?: number;
+      typedIn?: boolean;
     } | null;
     if (!body || typeof body !== 'object' || !body.reason?.trim())
       return error(400, 'bad_request', 'reason: say what the team did');
+    // The tick that the data was typed in at the receiver (CONTRACTS 21.9): an approver's, recorded before the close. The
+    // recorded cases name no delivery of an engine's, so the trial offers it on none of them
+    if (body.typedIn)
+      return session!.approver
+        ? error(409, 'not_offered', 'The trial does not record that a message was typed in at the receiver')
+        : error(403, 'forbidden', 'This needs Shutter_Approve');
     if (closed[id] || !['blocked', 'escalated', 'failed'].includes(c.summary.state))
       return error(409, 'wrong_state', `The case is ${closed[id] ? 'resolved' : c.summary.state}`);
     const version = (c.detail as { version?: number }).version;
@@ -1469,13 +1478,13 @@ export const handlers = [
       { status: 501 },
     ),
   ),
-  // The groups (CONTRACTS 21) come from a live engine too.
-  http.get(`${BASE}/groups`, () =>
-    HttpResponse.json(
-      { error: 'not_in_trial', detail: 'Groups are made from a live engine, not the trial' },
-      { status: 501 },
-    ),
-  ),
+  // The groups and the answers (CONTRACTS 21) come from a live engine too: 501 here, unless a test fills them.
+  ...groupHandlers({
+    csrf: (request) => csrf(request),
+    guard: (need) => guard(need),
+    signedIn: () => (session ? null : signedOut()),
+    who: () => session?.username ?? '',
+  }),
   http.get(`${BASE}/incidents`, ({ request }) => {
     if (!session) return signedOut();
     const state = new URL(request.url).searchParams.get('state');

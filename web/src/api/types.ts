@@ -398,6 +398,21 @@ export interface CaseDetail extends CaseSummary {
   handEntry?: { offered: boolean; why?: string };
 }
 
+/**
+ * What Group Watch saw of the patient's registrations at a receiver (CONTRACTS 21.1, `Note`): a word, header ids and times,
+ * never an identifier. A word this page does not know says nothing.
+ */
+export interface SeenRegistration {
+  word?: 'failed' | 'accepted' | 'none' | 'not_read' | 'second_number' | string | null;
+  headerId?: string | null;
+  at?: string | null;
+  /** How far back it read. */
+  since?: string | null;
+  /** A message with the same NHS number and another hospital number. */
+  secondHeaderId?: string | null;
+  secondAt?: string | null;
+}
+
 /** One group a case's message is in (CONTRACTS 21.4). */
 export interface CaseGroup {
   id: string;
@@ -407,6 +422,9 @@ export interface CaseGroup {
   label?: string | null;
   openCount: number;
   listed: number;
+  /** The cause of the rule, and what was seen of the patient's registrations: shown from a server that sends them. */
+  cause?: string | null;
+  seen?: SeenRegistration | null;
 }
 
 /**
@@ -1133,7 +1151,42 @@ export interface SiteReceiver {
   manual_check?: { runbook?: string };
   /** A FHIR R4 receiver's block (DESIGN 2.1): an entry with one has no api and no features. */
   fhir?: FhirReceiverSettings;
+  /** The namespace and item its messages go through, which Shutter watches (CONTRACTS 17). */
+  watch?: { namespace?: string; item?: string };
+  /** What a delivery the engine calls completed proves: connection, commit or application. */
+  ack_level?: 'connection' | 'commit' | 'application' | string;
+  /** Whether Shutter reads the answers its application sends later (CONTRACTS 21.2): off when absent. */
+  app_ack?: AppAckSettings;
+  /** Its refusals grouped by cause (CONTRACTS 21.2): off when absent. */
+  refusal_causes?: RefusalCauses;
   [key: string]: unknown;
+}
+
+export interface AppAckSettings {
+  mode?: 'off' | 'measure' | 'on' | string;
+  /** The item its answers come in by; needed unless the mode is off. */
+  feed?: string;
+  /** The message types it answers, such as ORM^O01; needed when the mode is on, as is the limit. */
+  types?: string[];
+  limit_minutes?: number;
+}
+
+/** One cause of a receiver's refusals: told by the receiver's code, the words its refusal starts with, or both. */
+export interface CauseRule {
+  id: string;
+  cause: string;
+  label?: string;
+  code?: string;
+  phrase?: string;
+  call?: string;
+}
+
+export interface RefusalCauses {
+  enabled?: boolean;
+  /** The items that send ADT to the same system, where a patient's registration is looked for. */
+  adt_items?: string[];
+  /** The first that fits is used. */
+  rules?: CauseRule[];
 }
 
 /** The kind of a receiver as the sealed route names it; absent on every case that is not a FHIR one. */

@@ -469,7 +469,8 @@ export function useConveneBoard(caseId: string) {
 
 /**
  * Close a case the team corrected by hand (a withheld merge or cancel, an escalation acted on): it resolves as
- * handled_by_hand and a draft or queued email is cancelled (CONTRACTS 5.3, v1.14).
+ * handled_by_hand and a draft or queued email is cancelled (CONTRACTS 5.3, v1.14). With `typedIn` it is first recorded that
+ * the data was typed in at the receiving system, so no outage resend offers the message again (21.9).
  */
 export function useCloseCase(caseId: string) {
   const client = useQueryClient();
@@ -477,15 +478,21 @@ export function useCloseCase(caseId: string) {
     mutationFn: ({
       reason,
       expectedVersion,
+      typedIn,
       idempotencyKey,
     }: {
       reason: string;
       expectedVersion?: number;
+      typedIn?: boolean;
       idempotencyKey: string;
     }) =>
       api.post<{ caseId: string; state: string; requestedBy: string; reason: string }>(
         `/cases/${seg(caseId)}/close`,
-        { reason, ...(expectedVersion !== undefined ? { expectedVersion } : {}) },
+        {
+          reason,
+          ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+          ...(typedIn ? { typedIn } : {}),
+        },
         { idempotencyKey },
       ),
     onSettled: async () => {
@@ -608,6 +615,36 @@ export function useIncidents(filters: IncidentFilters, enabled = true) {
     queryFn: () => api.get<IncidentList>(`/incidents${query ? `?${query}` : ''}`),
     enabled,
     refetchInterval: (q) => (q.state.data?.items.some((i) => i.state !== 'closed') ? LIVE * 2 : CALM),
+  });
+}
+
+/** The approvals a save of the site profile meets (CONTRACTS 6.4), each count the total of its list. */
+export interface UnusedApprovals {
+  /** Cases approved and not yet sent: their approval names the version in force until now. */
+  approved: number;
+  /** Incidents whose plan waits for its approval or is being released: the plan names that version too. */
+  incidents: number;
+  /** Cases that wait for a person's approval. */
+  waiting: number;
+}
+
+/** Counted anew each time it is asked, for the review of a save: never a count kept from an earlier look. */
+export function useUnusedApprovals(enabled: boolean) {
+  return useQuery({
+    queryKey: ['approvals', 'unused'],
+    queryFn: async (): Promise<UnusedApprovals> => {
+      const total = async (path: string) => (await api.get<{ total: number }>(`${path}&limit=1`)).total;
+      const [approved, waiting, planned, releasing] = await Promise.all([
+        total('/cases?state=approved'),
+        total('/cases?state=awaiting_approval'),
+        total('/incidents?state=awaiting_approval'),
+        total('/incidents?state=releasing'),
+      ]);
+      return { approved, waiting, incidents: planned + releasing };
+    },
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 

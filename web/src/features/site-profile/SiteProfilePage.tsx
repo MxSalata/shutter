@@ -886,7 +886,9 @@ function Profile({
         el instanceof HTMLInputElement || el instanceof HTMLSelectElement
           ? el
           : (el?.querySelector<HTMLElement>('input:checked') ?? el?.querySelector<HTMLElement>('input'));
-      target?.focus();
+      target?.focus({ preventScroll: true });
+      // To the middle: a browser's own scroll leaves it under the header, with the refusal below it hardly in view
+      target?.scrollIntoView?.({ block: 'center' });
     }, 0);
 
   const review = () => {

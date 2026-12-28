@@ -5,8 +5,10 @@ import type { SiteProfile, SiteTeam } from '@/api/types';
 import { Section } from '@/components/Section';
 import { TechDetail } from '@/components/TechDetail';
 import { AnswerGroup, Checkbox, NativeSelect, NumberInput, Radio, Switch, TextInput } from './controls';
-import { IANA_ZONE, ZONE_LABELS, newTeam, parseList } from './profile';
+import { IANA_ZONE, ZONE_LABELS, newTeam } from './profile';
 import { recoveryFocus } from './askAbout';
+import { GroupQuestions } from './GroupQuestions';
+import { ListInput } from './ListInput';
 import { Question, QuestionDetails } from './Question';
 import {
   DAY_LABELS,
@@ -20,43 +22,6 @@ type Problem = { path: string; message: string } | null;
 type SetDraft = (fn: (d: SiteProfile) => void) => void;
 
 const OFFSET = /^[+-](0[0-9]|1[0-4]):[0-5][0-9]$/;
-
-/**
- * A list typed as text ("a@x.nhs.uk, b@x.nhs.uk"). What was typed is kept while it still reads as the stored list, so
- * a trailing comma or space survives the next render; a list changed elsewhere (discarded edits) shows as stored.
- */
-function ListInput({
-  id,
-  label,
-  description,
-  value,
-  onList,
-  error,
-}: {
-  id: string;
-  label: string;
-  description?: string;
-  value: string[];
-  onList: (list: string[]) => void;
-  error?: string;
-}) {
-  const [raw, setRaw] = useState(value.join(', '));
-  const shown = JSON.stringify(parseList(raw)) === JSON.stringify(value) ? raw : value.join(', ');
-  return (
-    <TextInput
-      id={id}
-      label={label}
-      description={description}
-      value={shown}
-      onChange={(e) => {
-        const v = e.currentTarget.value;
-        setRaw(v);
-        onList(parseList(v));
-      }}
-      error={error}
-    />
-  );
-}
 
 function TeamFields({
   t,
@@ -733,6 +698,7 @@ export function MoreQuestions({
       <Recovery draft={draft} setDraft={setDraft} problem={problem} />
       <CaseReminders draft={draft} setDraft={setDraft} problem={problem} />
       <A08Location draft={draft} setDraft={setDraft} problem={problem} />
+      <GroupQuestions draft={draft} setDraft={setDraft} problem={problem} />
     </>
   );
 }

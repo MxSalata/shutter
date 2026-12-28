@@ -1,6 +1,17 @@
+import type { UnusedApprovals } from '@/api/hooks';
 import type { ChainKind, ReceiverCategory, SiteProfile, SiteReceiver, SiteTeam } from '@/api/types';
 import { CATEGORY_TEXT, ORDERS_RESULTS_BRIEF, categoryOf, historyPolicyOf } from '@/lib/categories';
+import { plural } from '@/lib/format';
 import type { GlossaryKey } from '@/lib/glossary';
+import {
+  censusProblem,
+  describeGroupPath,
+  groupFieldId,
+  noticesProblem,
+  receiverGroupChanges,
+  receiverGroupsProblem,
+  siteGroupChanges,
+} from './groupSettings';
 import { DETAIL_LABELS, REMINDER_DEFAULTS } from './reminderPreview';
 
 /**
@@ -605,12 +616,9 @@ export function validateProfile(p: unknown): string {
       if (k !== 'close_needs_approver' && typeof v !== 'string') return `approvers.${k}: must be a string`;
     }
   }
-  // The census's limits are the server's to check (CONTRACTS 19): the page has no field for them, and keeps them as read.
-  if ('failure_census' in p && (!isObject(p.failure_census) || Array.isArray(p.failure_census)))
-    return 'failure_census: must be an object';
-  // So are the notices' (CONTRACTS 21.2).
-  if ('notices' in p && (!isObject(p.notices) || Array.isArray(p.notices)))
-    return 'notices: must be an object';
+  // The count of failures with no case and the notices (CONTRACTS 19 and 21.2).
+  const groups = censusProblem(p) || noticesProblem(p);
+  if (groups) return groups;
   // Whether Shutter attempts recovery at all, and whether email goes out while it doesn't (CONTRACTS 18).
   if ('recovery' in p) {
     if (!isObject(p.recovery)) return 'recovery: must be an object';
@@ -738,7 +746,9 @@ export function validateProfile(p: unknown): string {
   }
   // What a receiver's outage needs. After the mail rules, because a receiver's mail.to needs their domains.
   for (const [i, r] of members(rcv)) {
-    const problem = receiverWatchProblem(r as Record<string, unknown>, `receivers[${i}]`, domains);
+    const at = `receivers[${i}]`;
+    const entry = r as Record<string, unknown>;
+    const problem = receiverWatchProblem(entry, at, domains) || receiverGroupsProblem(entry, at);
     if (problem) return problem;
   }
   if ('reminders' in p) {
@@ -814,11 +824,13 @@ export function fieldId(path: string): string {
   if (path === 'recovery.mode') return 'site-recovery-mode';
   if (path === 'model_content.free_text') return 'site-model_content-free_text';
   if (path === 'model_content.setup_answers') return 'site-model_content-setup_answers';
-  return '';
+  return groupFieldId(path);
 }
 
 /** "Receiver 1, name: required" for the form's alert. */
 export function describePath(path: string): string {
+  const group = describeGroupPath(path);
+  if (group) return group;
   let m = /^receivers\[(\d+)\]\.?(.*)$/.exec(path);
   if (m) return `Receiver ${Number(m[1]) + 1}${m[2] ? `, ${m[2].replace(/_/g, ' ')}` : ''}`;
   m = /^policy\.(\w+)\.(\w+)$/.exec(path);
@@ -935,6 +947,7 @@ function receiverChanges(a: SiteReceiver, b: SiteReceiver, p: SiteProfile): Chan
   ];
   for (const [key, words] of blocks)
     if (!same(a[key], b[key])) out.push({ path: String(key), text: `${name}, ${words}` });
+  out.push(...receiverGroupChanges(a, b, name));
   return out;
 }
 
@@ -998,6 +1011,7 @@ export function diffProfiles(a: SiteProfile | undefined, b: SiteProfile): Change
       });
   out.push(...teamChanges(before, b));
   out.push(...reminderChanges(before, b));
+  out.push(...siteGroupChanges(before, b));
   const domains = (p: SiteProfile) => (p.mail?.allowed_domains ?? []).join(', ');
   if (domains(before) !== domains(b))
     out.push({ path: 'mail.allowed_domains', text: `Allowed mail domains: ${domains(b) || 'any'}` });
@@ -1158,6 +1172,30 @@ function teamChanges(a: SiteProfile, b: SiteProfile): Change[] {
  */
 export function closeNeedsApprover(p: SiteProfile | undefined): boolean {
   return p?.approvers?.close_needs_approver === true;
+}
+
+/**
+ * How many approvals a save cancels, from the counts read as its review opened (CONTRACTS 6.4): one given and not yet sent,
+ * or an incident's plan, names the version in force until now and is refused at its release. A case that only waits is not
+ * cancelled: its page approves it under the new version, while its task in the Workflow inbox is bound to the old one.
+ */
+export function cancelledWords(n: UnusedApprovals): string[] {
+  const total = n.approved + n.incidents;
+  const what = [
+    n.approved ? plural(n.approved, 'case') : '',
+    n.incidents ? plural(n.incidents, 'incident') : '',
+  ];
+  const [waits, theirs] = n.waiting === 1 ? ['waits', 'it on its'] : ['wait', 'them on their'];
+  return [
+    total
+      ? `This save cancels ${plural(total, 'approval')} not used yet: ${what.filter(Boolean).join(' and ')}.`
+      : 'This save cancels no approvals: none is waiting to be used.',
+    ...(n.waiting
+      ? [
+          `${plural(n.waiting, 'case')} ${waits} for an approval. After this save approve ${theirs} page: an approval in the Workflow inbox would block the case instead.`,
+        ]
+      : []),
+  ];
 }
 
 /** The receivers at a tier, for the summary. */

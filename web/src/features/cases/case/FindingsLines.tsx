@@ -5,9 +5,11 @@ import { characterLines } from './characterLines';
 const str = (v: unknown) => (v === undefined || v === null ? '' : String(v));
 
 /**
- * The findings on an order or result case (CONTRACTS 1.51, the evidence's findings item): what the engine did with the
- * message, the receiver's own words by field, which OBX they name, and where a character above ASCII stands. Shown to the
- * person reading the case; none of it goes to a model, and the escalation email carries only the parts with no free text.
+ * The findings on a case the board never reads: an order's or a result's (CONTRACTS 1.51, the evidence's findings item), and
+ * from 1.6.0 a refused ADT, appointment or document's at a receiver whose refusals are grouped by cause (21.2). What the
+ * engine did with the message, the receiver's own words by field, which OBX they name (an order or result only), and where a
+ * character above ASCII stands. Shown to the person reading the case; none of it goes to a model, and the escalation email
+ * carries only the parts with no free text.
  */
 export function FindingsLines({ d }: { d: Record<string, unknown> }) {
   const custody = asObject(d.custody) ?? {};
