@@ -1990,8 +1990,9 @@ ClassMethod PurgeStore() As %String [ SqlProc ]
     }
     // Worklist rows whose task is gone (a task deleted by hand) would show as broken entries in the inbox.
     Do ##class(%SQL.Statement).%ExecDirectNoPriv(, "DELETE FROM EnsLib_Workflow.Worklist WHERE Task NOT IN (SELECT ID FROM EnsLib_Workflow.TaskResponse)")
-    // Group Watch starts again at the newest case and header.
-    Kill ^Shutter.Counter, ^Shutter.Scenarios, ^Shutter.Group
+    // Group Watch starts again at the newest case and header. Outage Mailer's old mark would silence it until the new events'
+    // ids pass it.
+    Kill ^Shutter.Counter, ^Shutter.Scenarios, ^Shutter.Group, ^Shutter.OutageMail
     Do ##class(Shutter.Util.RecoveryControl).StoreEmptied()
     // The counters start again, so a new case may carry a purged case's id: the reset stamp keeps a lead begun before
     // the purge from being followed, and the evidence collector from reading older message-store events.

@@ -1211,11 +1211,12 @@ the Case Releaser could not read on its last sweep.
 **11.6 Who is told.** By default nothing tells anyone an outage has opened. Since 1.3.0 the Incidents page shows each
 watched receiver and its outages, and Outage Mailer, an item a site adds and switches on per receiver, sends one email per
 outage state the receiver's entry names, at most one every 10 minutes, naming the receiver, the counts and the page, never
-a patient. The engine's own alerts still reach your consumer whether or not outage mail is on (`Site Alerts` after
-onboarding), so put the address of Shutter's outages there, `https://<your Shutter host>/api/shutter/outages`, or the web
-application's `/shutter/index.html` for the cases, in the alert's text or your on-call's notification. The `runbook` and
-`call` lines are for whoever opens it. A watcher that stops shows as `unknown` with its last stamp; nothing outside Shutter
-checks that it runs.
+a patient. Inside those ten minutes "opened" and "closed" are dropped; "a person is needed" is kept, and goes once they are
+over if the outage still needs a person. The engine's own alerts still reach your consumer whether or not outage mail is on
+(`Site Alerts` after onboarding), so put the address of Shutter's outages there,
+`https://<your Shutter host>/api/shutter/outages`, or the web application's `/shutter/index.html` for the cases, in the
+alert's text or your on-call's notification. The `runbook` and `call` lines are for whoever opens it. A watcher that stops
+shows as `unknown` with its last stamp; nothing outside Shutter checks that it runs.
 
 **11.7 Limits.** What Shutter does not do or cannot see here, measured on two stock builds (109 and 2026.2) with fake
 listeners on the loopback address of a test instance:

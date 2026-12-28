@@ -996,7 +996,9 @@ keeps `further_messages.in_patient_movement: stop`, which a demo install writes 
   `resend_timestamp` `rewritten` or the questionnaire's `fresh`, since the stored message goes out unchanged. `hold` `{"minutes"}`,
   1 to 60, default 10: on `current_state` and `history_of_record` only, refused on `orders_results`. `mail` `{"to", "on"}`, both
   required: `to` an array of bare addresses inside `mail.allowed_domains` (section 10), `on` an array of `open`, `needs_person`
-  and `closed`. `resend_approval_minutes` (default 15), `settle_minutes` (default 10) and `window_minutes` (default 5): whole
+  and `closed` (v1.76: a `needs_person` held back only by the ten minutes since the last email about that receiver is kept, the
+  newest outage's, and sent once they are over if the outage still needs a person and `on` still names it).
+  `resend_approval_minutes` (default 15), `settle_minutes` (default 10) and `window_minutes` (default 5): whole
   numbers of 1 or more. `Shutter.Store.SiteProfile.ReceiverWatchProblem` and `validateProfile` in
   `web/src/features/site-profile/profile.ts` give the same words; `tests/unit/Shutter/Test/ProfileWatch.cls` holds the one
   table both run. The readers `WatchedReceivers`, `ReceiverAckLevel`, `ReceiverDuplicates`, `ReceiverMinutes` and
