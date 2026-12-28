@@ -3557,19 +3557,20 @@ A demo reset (`Runner.Reset`, demo only) clears a stop too, with the event `demo
 ## 19. The failure coverage census (v1.50)
 
 An observer for a pilot's review: of a watched receiver's delivery failures in a window, which have a traceable Shutter case? It runs
-on demand and is off unless the site turns it on. It never opens or closes a case, never resends, and changes nothing in the
-watched namespace. It compares what the engine shows with what Shutter holds, so it says nothing about a message the engine
-completed and the receiving application later lost, and a completed transport acknowledgement stays outside the failure count. It
-is not a replacement for the index (8) or the production review (13), and it does not backfill: a failure it finds with no case
-stays a line in its report.
+on demand and, since v1.76, by itself where the site sets a schedule (21.8), and is off unless the site turns it on. It never opens
+or closes a case, never resends, and changes nothing in the watched namespace. It compares what the engine shows with what Shutter
+holds, so it says nothing about a message the engine completed and the receiving application later lost, and a completed transport
+acknowledgement stays outside the failure count. It is not a replacement for the index (8) or the production review (13), and it does not backfill: a failure it finds with no case
+stays a line in its report, and on the schedule joins a group too.
 
 **The profile.** `failure_census` in the site profile (6.4), absent in the shipped one: `{"enabled": false, "max_window_hours": 24,
 "max_headers": 10000, "retention_days": 30, "settle_seconds": 120}`. An unknown setting or a value out of range is refused when the
 profile is saved. `retention_days`: each run takes away runs older than this. `settle_seconds`: a failure younger than this with no
 case may still be on its way through the forwarder, so it counts as unassessable.
 
-**The scope.** A receiver onboarded from a namespace on this instance (11.1), or a profile entry naming its `namespace` and `item`:
-the caller names the receiver and the window, never a namespace or SQL text. Shutter's own namespace is not a source. The read runs in
+**The scope.** A receiver onboarded from a namespace on this instance (11.1), or a profile entry naming its `namespace` and `item`,
+itself or in its `watch` block (v1.76). An item counts once, under the first name that has it.
+The caller names the receiver and the window, never a namespace or SQL text. Shutter's own namespace is not a source. The read runs in
 the **Failure Census** item (`Shutter.Operation.FailureCensus`), since a caller's role need not reach the watched namespace's database.
 
 **What counts.** A delivery is an `Ens.MessageHeader` of type request whose target is the receiver's item, created in the window. A
@@ -3603,7 +3604,7 @@ then null, never 0, with the reason in `sourceError`. `incomplete` for any of th
 
 **Routes**, all `Shutter_Operate`; POST with `X-Requested-With: Shutter` and an optional `Idempotency-Key`.
 
-- `GET /failure-census` -> `{enabled, statement, maxWindowHours, maxHeaders, scopes: [{receiver, namespace, item}], items: [the latest 50 reports, without rows]}`.
+- `GET /failure-census` -> `{enabled, statement, maxWindowHours, maxHeaders, scopes: [{receiver, namespace, item}], items: [the latest 50 reports, without rows]}`. Of the reports made on the schedule (21.8), whose `requestedBy` is `Group Watch`, only each receiver's last is among them.
 - `POST /failure-census` `{receiver, from?, to?}` (ISO UTC; `to` defaults to now, `from` to the longest window before it) -> 201 the report without rows, whatever it found; 409 `not_enabled`; 400 `bad_request` for a receiver not registered or a window refused (not whole times, backwards, over the limit, or ending more than a minute from now); 503 `no_service` and `not_queued`, 502 `no_answer`, 500 `census_failed`.
 - `GET /failure-census/{id}` -> `{runId, receiver, namespace, item, window: {from, to}, cutoff, sourceRead: ok | unavailable, sourceError, completeness, complete, reasons, scanned, truncated, maxHeaders, configVersion, productVersion, requestedBy, startedAt, finishedAt, statement, totals: {deliveries, completed, notFinished, failures, eligible, exact, none, ambiguous, excluded, unassessable, missingIds, evidenceGaps, distinctCases}, items: [{sourceNamespace, deliveryHeaderId, target, sessionId, originHeaderId, timeCreated, sourceStatus, bodyClass, family, resendOf, caseIds, linkQuality, eligibility, explanation}]}`; 404 `not_found`. `eligible` is `exact` + `none` + `ambiguous`. `resendOf` is the header the engine records this one as resent from. A status is as it stood at `cutoff`.
 - `GET /failure-census/{id}.csv` -> `text/csv`: `record_type,run_id,receiver,source_namespace,target,delivery_header_id,session_id,origin_header_id,time_created,source_status,body_class,message_family,resend_of,link_quality,case_ids,eligibility,explanation`. The first row is `run`, with the read's status under `source_status`, the completeness under `eligibility` and the reasons under `explanation`, so a file read alone says what it is worth; then one `item` row each. A cell a spreadsheet would run as a formula starts with an apostrophe.
@@ -3769,8 +3770,9 @@ In Shutter's namespace only. Names of receivers, namespaces, items, headers and 
 - **`Shutter.Store.SentMessage`** (21.6) and **`Shutter.Store.Notice`** (21.7) are written by one part each.
 
 **What settles a message.** `cause` and `no_answer`: its case is `resolved`, or `failed` and `abandoned`. An escalated or blocked case still
-waits for a person, so it keeps the group open. `no_case`: a case of that namespace whose origin is that header exists, still open or opened since the message's `at`; the message then
-names it. **The cap.** `no_answer` and `no_case` keep 5,000 rows and count the rest in `overflow`; such a group never closes by itself.
+waits for a person, so it keeps the group open. `no_case`: a case of that namespace whose origin is that header exists, still open or opened since the message's `at`, or one the census ties
+to it (21.8); the message then names it. Or the receiver has taken it since, or it was typed in, by the resend ledger (17.8) or the engine's own
+record (21.8). **The cap.** `no_answer` and `no_case` keep 5,000 rows and count the rest in `overflow`; such a group never closes by itself.
 **After a close** the next message of the problem opens a new group, whose `previous` is the closed one. `version` moves on every change of
 the row or its messages. Closed groups go after the retention days, whatever `PurgeClosedCases` says; a purged case leaves its message in
 the group, settled, without the case.
@@ -3901,7 +3903,39 @@ The text holds the receiver as the profile names it, case and group numbers, cou
 
 ### 21.8 The census by itself
 
-`Put` with kind `no_case`: the item is the receiver's, or the router's own name for a router's refusals.
+`Put` with kind `no_case`: the item is the receiver's, or the router's own name for a router's refusals, whose `ruleId` is `router:` and the namespace.
+
+**When.** With `enabled` and `schedule_hours`, the part `census` starts a run for each receiver in the scope (19), and one for each of their namespaces, once a window of `schedule_hours` has ended
+`settle_seconds` and 10 s ago. The run itself is in the item Failure Census (`Shutter.Msg.ScheduledCensus`). A window goes by when a message was sent, and starts where the one before it ended; the first starts at the
+switch-on, so nothing is said of the past. After a stop the windows are read one at a time, at most seven days back, and what was left out is in the event log and the Doctor. One with more deliveries than `max_headers` is
+read in parts. A receiver's run is kept as a report (19). A run a person starts opens no group.
+
+**What goes in**, each message once however often it is read:
+
+1. A failed delivery that is `in_scope` with a link of `none` (19). One that has not ended, or ended less than `settle_seconds` ago, is looked at again with the next window.
+2. A delivery whose forward Shutter refused or did not take (`Shutter.Intake.Forwarded` with an error), or whose forward ended in an error itself, in the window that happened in: by the delivery's own header where the
+   engine can tell it, else by the header the forward named. It can read completed all the same. One that completed more than 2 s after its last forward was made is left out: the engine
+   alerts at the first try that fails and goes on trying, so a later try got through.
+3. With `routers` on, in each of those namespaces: a message a router's validation refused, by the header it came to the router on. It is read from the router's own row in the event log, which is known by the engine's
+   English words; none of its text is kept. A rule that returns, or none that matches, leaves no row and is not counted. Nor is a router that failed (a missing transform or target): its header ends in an error, and it
+   is in no source.
+
+A message a service or a router refused and sent to Shutter's forwarder, when Shutter refused it too, is counted under the receiver `HeldReceiver` names, else as a refusal of that service or router.
+Not in: an `ambiguous` link; a message that some case names, for whatever receiver; one the resend ledger holds as Shutter's own copy, as delivered or as typed in; one of which the
+receiver has since taken a copy.
+
+**What settles it**, beside a case that names it (21.2):
+
+- looked for once a minute, a case that names another header of its session, by the link of 19 (`by` "a case opened"), and the ledger: an outage's resend delivered it (`by` "Shutter's resend"), or a person recorded it as
+  typed in (`handled_by_hand`, by that person);
+- at the namespace's next run, the engine's own record that the receiver has taken it since: a completed copy that names it ("Resent 72,71"; `by` "a resend"), or itself, completed after all (`by` "a later try"). One that
+  read completed as it failed, as in 2, needs the copy;
+- for a router's group, a case that names a header the router sent the message on by, at the namespace's next run. Nothing shows that a message sent to a router again passed it, so a person closes that group.
+
+**When it can't tell.** A namespace that can't be read opens no group and moves no mark. It is tried again every ten minutes, and until then the part's `error` in `GET /groups` says so and the Doctor gives no count.
+`groups.census` in the Doctor: `{receivers: [{receiver, namespace, read_to, last_run, last_at, completeness, no_case, reasons, left_out: {from, to} | null, error, since, still_on_their_way, not_followed}], namespaces:
+[{namespace, routers, read_to, last_at, completeness, no_case, reasons, left_out, error, since}]}`. `no_case` is null until a run has read, and while the last one could not. Reasons beside those of 19:
+`forward_cap_hit`, `refusal_cap_hit`, `log_shorter_than_messages` (the log no longer reaches back to the window's first message) and `forward_without_receiver` (its header is gone, so whose it was can't be told).
 
 ### 21.9 Typed in at the receiver
 
@@ -3938,13 +3972,18 @@ stored in that very second counts as later, so a change is read twice rather tha
 
 ## Changes
 
-- v1.76, 28 Dec 2026: 21 (new): the groups, their tables, settings, item and routes, the base of 1.6.0; everything off. 5: `GET /cases/{id}` carries
-  `groups` and `handEntry`; `POST /cases/{id}/close` takes `typedIn`; the two question routes take `sendAsTyped`. 6.4: `app_ack`,
-  `refusal_causes` and `notices`, and `failure_census` takes `schedule_hours` and `routers`. 12: Group Watch in INSTALLITEMS, the new
-  tables in the reset, two indexes built at the install, and closed groups purged by the retention task. 17.8: a record of a message
-  typed in by hand closes Shutter's own copies too. 18: a recovery write whose answer is on record is not sent again when its
-  message comes round after a restart (`write_answered_before`). 11: `Shutter.Intake.AckProcess`, the process for an acknowledgement
-  feed. 21.4: a case finished before a message's own time does not settle it.
+- v1.76, 28 Dec 2026: 21 (new): the groups, their tables, settings, item and routes; everything off until the site profile asks for
+  it: refusals by cause (21.5), an application's later answers (21.6), notices to the site's own alert process (21.7) and the census by
+  itself (21.8). In use at once: a message typed in at the receiver (21.9), a patient's number in a question (21.10), a suspended site
+  entry resumed (21.11). 5: `GET /cases/{id}` carries `groups` and `handEntry`; `POST /cases/{id}/close` takes `typedIn`; the two
+  question routes take `sendAsTyped`; an outage's `needs_person` email held back by the ten minutes' rule is kept and goes when they are
+  over. 6.4: `app_ack`, `refusal_causes` and `notices`, `failure_census` takes `schedule_hours` and `routers`, and what a save does to the
+  site's own entries is worked out as it is stored. 11: `Shutter.Intake.AckProcess`, the process for an acknowledgement feed, and what
+  onboarding adds on request: that process and the item `Shutter Notices`. 12: Group Watch in INSTALLITEMS, the new tables in the reset,
+  two indexes built at the install, and closed groups purged by the retention task. 17.8: a record of a message typed in by hand closes
+  Shutter's own copies too, and counts as a newer message that reached the receiver. 18: a recovery write whose answer is on record is
+  not sent again when its message comes round after a restart (`write_answered_before`). 19: the census also runs by itself, reads
+  refused forwards and routers' refusals, and counts a receiver that has only a watch block.
 - v1.75, 28 Dec 2026: 15: the publisher learns a case's identifiers before any text leaves, and its answers live in
   `Shutter.Publish.Answers` (and the evidence tools' bodies in `Shutter.Util.CaseEvidence`), which the core has too. 18: a recovery write a restart cut off is answered `uncertain`
   (`write_cut_off`), never refused. 11: an acknowledgement that could answer two messages, or that refuses a resend, raises
