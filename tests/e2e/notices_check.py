@@ -6,10 +6,11 @@
 Installs Shutter without the demo beside hospital namespaces that run their own productions, onboards them, and turns notices on.
 PATHOLOGY has an alert consumer of its own, so a notice reaches it as an alert; PAS has none, so its notices go by email, to a
 mail server that keeps what it is sent, until a person gives its alerts somewhere to go. Played: an approval that waits and is about
-to expire, a group that opens, what was open before, a receiver with no address, no mail server, a stop between the raising and its
-record, shadow mode, and an account for the productions that the site has cut down. No notice opens a case, and none carries an
-identifier, a name or a receiver's words. It needs Docker and no API key: no model is called. Run from the repository's root. --module loads that folder of the repository (core, on 2026.2); --reuse keeps a
-running container, --keep leaves it. Exit status 1 when a check fails.
+to expire, a group that opens, what was open before, a receiver with no address, no mail server, a stop of the productions and then
+a kill of IRIS between the raising and its record, shadow mode, an account for the productions that the site has cut down, and groups
+whose namespace is a caller's words. No notice opens a case, and none carries an identifier, a name or a receiver's words. It needs
+Docker and no API key: no model is called. Run from the repository's root. --module loads that folder of the repository (core, on
+2026.2); --reuse keeps a running container, --keep leaves it. Exit status 1 when a check fails.
 """
 import argparse
 import http.cookiejar
@@ -30,7 +31,9 @@ HOME = "/home/irisowner"
 SIGN_IN = "https://shutter.example/shutter/"
 # What the fixtures hold and no notice may: a control id, a header, a patient, and a label with a receiver's words in it.
 LABEL = "SYNTH^JANE MRN-LABEL-7 not on file"
-SECRETS = ["SYNTH", "MRN", "9997001001", "19751120", "ENC-", "NOTCTL", "987654", "not on file", "WARD-A"]
+SECRETS = ["SYNTH", "MRN", "9997001001", "19751120", "ENC-", "NOTCTL", "987654", "not on file", "WARD-A", "0800 496", "sign-in.example"]
+# What somebody who holds the forwarder's sign-in could give as a case's namespace, which a group can take from its cases.
+WORDS = ["Ring 0800 496 0123 about the lab results", "https://sign-in.example/shutter?next=1"]
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--reuse", action="store_true")
@@ -259,6 +262,24 @@ def cases():
     return api("GET", "/cases")[1].get("items", [])
 
 
+def signed_in():
+    """Whether the web server answers and takes the approver; not while IRIS starts."""
+    try:
+        return api("POST", "/session", {"username": "appr1", "password": PW})[0] in (200, 201)
+    except OSError:
+        return False
+
+
+def mail_server():
+    subprocess.run(["docker", "exec", CTR, "pkill", "-f", "smtp_sink.py"], capture_output=True)
+    subprocess.Popen(["docker", "exec", CTR, "python3", "/tmp/onb_site/smtp_sink.py", "2525", "/tmp/onb_site/mail.jsonl"])
+
+
+def running(ns, production):
+    out = said(ns, 'Set sc=##class(Ens.Director).GetProductionStatus(.p,.s) Write !,"<<<",$GET(p),"|",$GET(s),">>>",!')
+    return bool(out) and out[-1] == production + "|1"
+
+
 # ---- the instance ----
 def instance():
     step("A stock instance, with Shutter installed without the demo, and the hospital's namespaces running")
@@ -303,10 +324,8 @@ Set e=##class(EnsLib.Workflow.RoleDefinition).AddUserToRole("Shutter Approvers",
 
 if not args.reuse:
     instance()
-code, _ = api("POST", "/session", {"username": "appr1", "password": PW})
-check("the approver signs in", code in (200, 201), code)
-subprocess.run(["docker", "exec", CTR, "pkill", "-f", "smtp_sink.py"], capture_output=True)
-subprocess.Popen(["docker", "exec", CTR, "python3", "/tmp/onb_site/smtp_sink.py", "2525", "/tmp/onb_site/mail.jsonl"])
+check("the approver signs in", signed_in())
+mail_server()
 BEFORE = [c["caseId"] for c in cases()]
 
 # ---- before notices are on ----
@@ -451,6 +470,26 @@ n = told("approval_expiring", "case:" + CASE, "raised", "mailed", "not_sent")
 check("one alert or one email", (n["State"], len(alerts("PAS", n.get("Num"))), len(mail_of(n.get("Num")))) in (("raised", 1, 0), ("mailed", 0, 1)), (n, alerts("PAS"), mails()))
 check("with the time it ends", bool(re.match(rf"Shutter: 1 approval for Bed Mgmt Out expires at \d\d:\d\d\. After that nothing is sent until a person acts\. {CASE}\. ", n["Words"])), n)
 
+step("IRIS is killed with a notice raised and not recorded: it is recorded after the start, told twice at most")
+SITES = (("PATHOLOGY", "OnbPath.Production"), ("PAS", "OnbPas.Production"), ("DOCUMENTS", "OnbDocs.Production"))
+for ns, production in SITES:
+    session(ns, f'Do ##class(Ens.Director).SetAutoStart("{production}")')
+said("SHUTTER", "Do ##class(Ens.Director).StopProduction(60,1)")
+g = group("cause", "Results Out", "PATHOLOGY", 4, "r5", "character")
+session("SHUTTER", "Do ##class(Shutter.Util.Notices).Poll()")
+n = notice("cause", "group:" + g)
+heard = until(lambda: alerts("PATHOLOGY", n["Num"]))
+check("raised, and still due in Shutter's table", len(heard) == 1 and notice("cause", "group:" + g)["State"] == "due", (heard, n))
+subprocess.run(["docker", "kill", CTR], check=True, capture_output=True)
+subprocess.run(["docker", "start", CTR], check=True, capture_output=True)
+check("IRIS starts again", until(signed_in, 400, 3))
+mail_server()
+check("and the productions with it", until(lambda: all(running(ns, production) for ns, production in SITES + (("SHUTTER", "Shutter.Production"),)), 300, 5))
+n = told("cause", "group:" + g, "raised", "mailed", "not_sent")
+check("the notice is recorded as raised", n["State"] == "raised", n)
+polls(3)
+check("and the site has it once or twice", len(alerts("PATHOLOGY", n["Num"])) in (1, 2) and mail_of(n["Num"]) == [], (n, alerts("PATHOLOGY"), mails()))
+
 # ---- an account the site has cut down ----
 step("The productions' account is cut down: a mapped namespace would not start, so nothing is applied until it may read Shutter")
 r = json.loads(value("SHUTTER", '##class(Shutter.Setup).OnboardRemove("PATHOLOGY","{""unmap"":true}")'))
@@ -480,6 +519,8 @@ check("and the production starts with Shutter's items", restart("PATHOLOGY", "On
 who = said("PATHOLOGY", 'Set rs=##class(%ResultSet).%New("Ens.Job:Enumerate") Do rs.Execute() While rs.Next() { If rs.Get("ConfigName")="Shutter Notices" Write !,"<<<",##class(%SYS.ProcessQuery).%OpenId(rs.Get("Job")).UserName,"|",##class(%SYS.ProcessQuery).%OpenId(rs.Get("Job")).Roles,">>>",! }')
 print("  Shutter Notices runs as", who)
 check("the notice service runs without %All", who and who[-1].startswith("_Ensemble|") and "%All" not in who[-1], who)
+# Ten minutes gone since the last about this receiver.
+session("SHUTTER", 'Kill ^Shutter.Group("mark","notices","last","cause")')
 g = group("cause", "Results Out", "PATHOLOGY", 2, "r3", "duplicate")
 n = told("cause", "group:" + g, "raised", "mailed", "not_sent")
 check("a notice is raised there", n["State"] == "raised" and len(alerts("PATHOLOGY", n["Num"])) == 1, n)
@@ -495,7 +536,8 @@ check("the plan maps nothing, and says notices go by email until the right is th
 a = onboard("Apply", "DOCUMENTS")
 check("applied", a["ok"], a)
 profile_edit(lambda b: receiver(b, "DOCUMENTS Results Out").update(mail={"to": ["documents@example.nhs.uk"], "on": ["needs_person"]}))
-check("the production starts under the account as it is", restart("DOCUMENTS", "OnbDocs.Production") == "ok")
+started = restart("DOCUMENTS", "OnbDocs.Production")
+check("the production starts under the account as it is", started == "ok", started)
 lines = until(lambda: log_lines("DOCUMENTS", "Shutter Notices"))
 check("the event log names the role and the right", lines and "Give the role %EnsRole_ProdPrivs_DOCUMENTS READ" in lines[-1] and "<PROTECT>" in lines[-1], lines)
 g = group("no_case", "DOCUMENTS Results Out", "DOCUMENTS", 6)
@@ -512,6 +554,17 @@ grant("DOCUMENTS")
 g = group("no_answer", "DOCUMENTS Results Out", "DOCUMENTS", 1)
 n = told("no_answer", "group:" + g, "raised", "mailed", "not_sent")
 check("once it may read, the next one is an alert", n["State"] == "raised" and len(alerts("DOCUMENTS", n["Num"])) == 1, n)
+
+# ---- a caller's words ----
+step("Two groups whose namespace is a caller's words, a sentence and a web address: one email, with none of it")
+made = [group("cause", "Bed Mgmt Out", text, 2, f"w{i}", "duplicate") for i, text in enumerate(WORDS)]
+n = told("cause", "group:" + made[0], "mailed", "not_sent")
+polls(3)
+rows = [x for x in (notice("cause", "group:" + g) for g in made) if x]
+check("told by email, as of no namespace", n["State"] == "mailed" and n["Route"] == "mail" and not n["Namespace"], n)
+check("the second is in the same email, or waits its ten minutes", {x["Num"] for x in rows} == {n["Num"]}, rows)
+got = [m for m in mails() if "no watched namespace is known for it" in m["body"]]
+check("one email, which says that no watched namespace is known", len(got) == 1 and got == mail_of(n["Num"]), got)
 
 # ---- over all of it ----
 step("Over all of it")
