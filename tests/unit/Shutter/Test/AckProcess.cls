@@ -41,7 +41,7 @@ Method OnAfterAllTests() As %Status
 /// Nothing said or held on the test's receivers is left for the next test: by one name, or by the feed's two together.
 Method Forget()
 {
-    For item = ..#ONE, ..#TWO, ..Both() {
+    For item = ..#ONE, ..#TWO, ..Both(), "(no receiver)" {
         Kill ^Shutter.AlertIntake("ackburst", item), ^Shutter.AlertIntake("ackheld", item)
         Set day = ""
         For {
