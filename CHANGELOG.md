@@ -28,9 +28,10 @@ ever go back.
   closed it last time, and the messages. Refusals no rule names share a group that counts their codes. For a patient the
   receiver does not know, each message says whether Shutter saw an A28 or another registration go there, accepted or
   failed, and how far back it looked; for two records under one NHS number, whether that number was also sent with
-  another hospital number. Shutter never says that no registration exists, and merges nothing. A group holds no number or
-  name of a patient and none of the receiver's words. With it on, a refused admission, appointment or document
-  notification also shows on its case what the receiver answered, as orders and results do (install guide, 9.12).
+  another hospital number. Shutter never says that no registration exists, and merges nothing. A group holds no name of
+  a patient and none of the receiver's words. Of its codes it shows only those with fewer than six digits that are none
+  of the case's own numbers. With it on, a refused admission, appointment or document notification also shows on its case
+  what the receiver answered, as orders and results do (install guide, 9.12).
 - **The count of failures with no case, by itself.** Every 1 to 24 hours Shutter compares what failed in the engine with
   its cases. What has none stands in one group a receiver, by header id, until a case opens or the receiver takes the
   message after all. It also finds a failure whose report never reached Shutter and, if you ask for it, a message that a
