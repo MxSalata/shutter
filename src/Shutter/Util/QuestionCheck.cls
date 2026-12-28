@@ -1,17 +1,15 @@
 /// Looks at a question a person typed, before anything is sent to a model, for what may be a patient's number (CONTRACTS
 /// 21.10). The person decides: the warning is answered by sending the same question again with sendAsTyped true.
-/// It finds an NHS number with a right check digit; the case's own patient and visit numbers, in any letter case and with
-/// other punctuation; and a number with the letters in front and the count of digits that this site's own have, as its recent
-/// cases show. It can't see a name, a date of birth, or a number of any other shape.
-/// Nothing here repeats the number: the two sentences are fixed, and a failure is logged without the text it met.
+/// It reads the question as the model would get it, so the case's own patient and visit numbers, which the model's view takes
+/// out, don't stop it. It finds an NHS number with a right check digit; a number of the case's own that the view would leave,
+/// in any letter case and with other punctuation; and a number with the letters in front and the count of digits that this
+/// site's own have, as its recent cases show. It can't see a name, a date of birth, or a number of any other shape.
+/// Nothing here repeats the number: the sentence is fixed, and a failure is logged without the text it met.
 Class Shutter.Util.QuestionCheck [ Abstract ]
 {
 
 /// The number would reach the model.
 Parameter SENT = "Your question may hold a patient's number, and it would be sent to the model as you typed it.";
-
-/// The number is this case's own, in whatever way it is written, and the model's view (CONTRACTS 9, 14.3) takes it out.
-Parameter REPLACED = "Your question holds this case's own patient or visit number. Shutter takes it out before the question goes to the model.";
 
 /// How many of the last cases with a patient's number show the site's shapes, and how many rows are read at most to find
 /// them.
@@ -39,13 +37,8 @@ ClassMethod Warning(text As %String, case As Shutter.Store.Case = "") As %String
 {
     Set warning = ""
     Try {
-        Set typed = ##class(Shutter.Util.ProfileSetup).Spaces(text), sent = typed
-        If $ISOBJECT(case) Set sent = ##class(Shutter.Util.ProfileSetup).Spaces(..AsSent(text, case))
-        If ..Holds(sent, case) {
-            Set warning = ..#SENT
-        } ElseIf (sent '= typed) && ..Holds(typed, case) {
-            Set warning = ..#REPLACED
-        }
+        Set sent = $SELECT($ISOBJECT(case): ..AsSent(text, case), 1: text)
+        If ..Holds(##class(Shutter.Util.ProfileSetup).Spaces(sent), case) Set warning = ..#SENT
     } Catch ex {
         Set warning = ""
         Try { Do ##class(Ens.Util.Log).LogWarning($CLASSNAME(), "Warning", ..Failure(ex)) } Catch { }
@@ -78,7 +71,7 @@ ClassMethod AsSent(text As %String, case As Shutter.Store.Case) As %String [ Pri
     Quit ##class(Shutter.Util.ModelView).Tokenise(case, text)
 }
 
-/// Whether a text, its spaces and dashes made plain, holds what may be a patient's number.
+/// Whether a text, as the model would get it with its spaces and dashes made plain, holds what may be a patient's number.
 ClassMethod Holds(text As %String, case As Shutter.Store.Case) As %Boolean [ Private ]
 {
     If $ISOBJECT(case) {

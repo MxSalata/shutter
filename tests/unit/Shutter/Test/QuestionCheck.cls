@@ -1,6 +1,7 @@
 /// What is said of a patient's number typed in a question (Shutter.Util.QuestionCheck; CONTRACTS 21.10): the numbers it finds
-/// and what it lets through, a site whose cases show none, its two sentences, a check that breaks, and the two routes, where
-/// it comes before anything is stored or spent and sendAsTyped passes it. Every number is made up: NHS numbers of the test
+/// and what it lets through, the case's own among them, which the model's view takes out, a site whose cases show none, its
+/// sentence, a check that breaks, and the two routes, where it comes before anything is stored or spent and sendAsTyped
+/// passes it. Every number is made up: NHS numbers of the test
 /// range (999), and patient and visit numbers with letters no feed uses. A message names its row and never the number, as the
 /// check's own words do. The cases are made by hand and purged after each test, with what the check wrote to the event log.
 Class Shutter.Test.QuestionCheck Extends %UnitTest.TestCase
@@ -59,12 +60,11 @@ ClassMethod Site(control As %String = "") As Shutter.Store.Case
     Quit ..Make(..#SITE, "ZQX1000001", "VZQ-100001", , , control)
 }
 
-/// What the check says of a text, without the text: goes on, warned (it would be sent as typed), own number (Shutter
-/// takes it out), or other words.
+/// What the check says of a text, without the text: goes on, warned (a number would be sent as typed), or other words.
 ClassMethod Says(text As %String, case As Shutter.Store.Case = "") As %String
 {
     Set warning = ##class(Shutter.Util.QuestionCheck).Warning(text, case)
-    Quit $SELECT(warning = "": "goes on", warning [ "would be sent to the model as you typed it": "warned", warning [ "takes it out before the question goes to the model": "own number", 1: "other words")
+    Quit $SELECT(warning = "": "goes on", warning [ "would be sent to the model as you typed it": "warned", 1: "other words")
 }
 
 /// One row: what is in the text, the text, and what is said of it.
@@ -111,22 +111,45 @@ Method TestWhatIsNobodysNumber()
     Do ..Row("a token of the model's view", "What did MRN-T1 wait for?", "goes on")
 }
 
+/// Questions with the case's own number in them: each goes on without a word, before the case's first agent has read it and
+/// after, and the model gets it without the number's digits. case is a case with no token yet.
+Method OwnNumbers(ByRef questions, digits As %String, case As Shutter.Store.Case)
+{
+    For state = "before a token", "with its tokens" {
+        If state = "with its tokens" {
+            Do $$$AssertNotEquals(##class(Shutter.Store.CaseToken).Assign(case, "PID", case.PatientId), "", "the patient's number has its token")
+            Do $$$AssertNotEquals(##class(Shutter.Store.CaseToken).Assign(case, "ENC", case.EncounterId), "", "and the visit's")
+        }
+        Set what = ""
+        For {
+            Set what = $ORDER(questions(what), 1, text)
+            Quit:what=""
+            Do ..Row(what _ ", " _ state, text, "goes on", case)
+            Continue:state="before a token"
+            Set sent = $ZSTRIP(##class(Shutter.Util.ModelView).Tokenise(case, text), "*E'N")
+            Do $$$AssertNotTrue(sent [ digits, what _ ": the model gets the question without it")
+        }
+    }
+}
+
 /// The case's own patient and visit numbers, and a merge's prior ones, as whole tokens. In whatever way it is written, the
-/// case's own is taken out before the question goes to the model, and the sentence says so; a prior one once it has a token.
+/// case's own is taken out before the question goes to the model, so it stops nothing; a prior one once it has a token.
 Method TestTheCasesOwnNumbers()
 {
     Set case = ..Asked()
-    Do ..Row("the patient's number as the case has it", "Why was QK9107 not moved?", "own number", case)
-    Do ..Row("in small letters", "Why was qk9107 not moved?", "own number", case)
-    Do ..Row("with a hyphen", "Why was QK-9107 not moved?", "own number", case)
-    Do ..Row("with a colon and a space", "Why was qk: 9107 not moved?", "own number", case)
-    Do ..Row("the visit's number as the case has it", "Why was VQ-9107 not moved?", "own number", case)
-    Do ..Row("without its hyphen", "Why was VQ9107 not moved?", "own number", case)
+    Set own("the patient's number as the case has it") = "Why was QK9107 not moved?"
+    Set own("the patient's number in small letters") = "Why was qk9107 not moved?"
+    Set own("the patient's number with a hyphen") = "Why was QK-9107 not moved?"
+    Set own("the patient's number with a colon and a space") = "Why was qk: 9107 not moved?"
+    Set own("the visit's number as the case has it") = "Why was VQ-9107 not moved?"
+    Set own("the visit's number without its hyphen") = "Why was VQ9107 not moved?"
+    Do ..OwnNumbers(.own, "9107", case)
     Do ..Row("the prior patient's number, before the case has a token for it", "Was it merged from QK9108?", "warned", case)
     Do ..Row("the prior visit's number with a space", "Was it merged from VQ 9108?", "warned", case)
+    Do ..Row("the case's own number and a prior one", "Was QK9107 merged from QK9108?", "warned", case)
     Do ##class(Shutter.Store.CaseToken).Assign(case, "PID", "QK9108")
-    Do ..Row("the prior patient's number, once the case has a token for it", "Was it merged from QK9108?", "own number", case)
-    Do ..Row("with a hyphen too", "Was it merged from QK-9108?", "own number", case)
+    Do ..Row("the prior patient's number, once the case has a token for it", "Was it merged from QK9108?", "goes on", case)
+    Do ..Row("with a hyphen too", "Was it merged from QK-9108?", "goes on", case)
     Do ..Row("the number inside a longer one", "Why was QK91071 not moved, or XQK9107?", "goes on", case)
     Do ..Row("its digits alone", "Why were 9107 messages held?", "goes on", case)
     Do ..Row("no number", "Why was it not moved?", "goes on", case)
@@ -137,11 +160,15 @@ Method TestTheCasesOwnNumbers()
 Method TestOwnNumbersOfDigits()
 {
     Set case = ..Make(..#ASKED, "70010203", "9990000042")
-    Do ..Row("the number as the case has it", "Why was 70010203 not moved?", "own number", case)
-    Do ..Row("in groups", "Why was 7001 0203 not moved?", "own number", case)
-    Do ..Row("with dots", "Why was 70.01.02.03 not moved?", "own number", case)
-    Do ..Row("an NHS number as the case has it", "Why was 9990000042 not moved?", "own number", case)
-    Do ..Row("the same with spaces", "Why was 999 000 0042 not moved?", "own number", case)
+    Set patient("the number as the case has it") = "Why was 70010203 not moved?"
+    Set patient("the number in groups") = "Why was 7001 0203 not moved?"
+    Set patient("the number with dots") = "Why was 70.01.02.03 not moved?"
+    Do ..OwnNumbers(.patient, "70010203", case)
+    Do ..Clear()
+    Set case = ..Make(..#ASKED, "70010203", "9990000042")
+    Set visit("an NHS number as the case has it") = "Why was 9990000042 not moved?"
+    Set visit("the same with spaces") = "Why was 999 000 0042 not moved?"
+    Do ..OwnNumbers(.visit, "9990000042", case)
     Do ..Row("the case's own and another's", "Is 70010203 the same person as 9990000050?", "warned", case)
 }
 
@@ -215,15 +242,11 @@ Method TestAMessagesOwnIdIsLetThrough()
     Do ..Row("a control id that is the patient's number", "Why was ZQX1000001 refused?", "warned")
 }
 
-/// Neither sentence holds a digit, so neither repeats a number.
+/// The sentence holds no digit, so it repeats no number.
 Method TestTheWordsHoldNoNumber()
 {
-    Set case = ..Asked()
-    Set sent = ##class(Shutter.Util.QuestionCheck).Warning("Is QK-9107 the same person as 9990000018?", case)
-    Set replaced = ##class(Shutter.Util.QuestionCheck).Warning("Why was QK9107 not moved?", case)
-    Do $$$AssertTrue((sent '= "") && '$MATCH(sent, ".*\d.*"), "sent as typed: no digit in the words")
-    Do $$$AssertTrue((replaced '= "") && '$MATCH(replaced, ".*\d.*"), "replaced: no digit in the words")
-    Do $$$AssertNotEquals(sent, replaced, "and the two say different things")
+    Set sent = ##class(Shutter.Util.QuestionCheck).Warning("Is QK-9107 the same person as 9990000018?", ..Asked())
+    Do $$$AssertTrue((sent '= "") && '$MATCH(sent, ".*\d.*"), "no digit in the words")
 }
 
 /// How many lines the check wrote to the event log during the test.

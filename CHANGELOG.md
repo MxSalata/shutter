@@ -44,9 +44,10 @@ ever go back.
 **Changed at once**
 
 - **A patient's number typed in a question is asked about first.** Before a typed question goes to a model, Shutter looks
-  for an NHS number, the case's own numbers and numbers of the site's own shape. If it sees one, nothing is sent until
-  the person changes the question or sends it as it is. It is a warning, not a filter: names, dates of birth and numbers
-  of another shape pass.
+  for an NHS number and for numbers of the site's own shape. If it sees one, nothing is sent until the person changes the
+  question or sends it as it is. The case's own patient and visit numbers don't stop a question about that case: Shutter
+  takes them out before it goes, as before. It is a warning, not a filter: names, dates of birth and numbers of another
+  shape pass.
 - **A message typed in by hand is recorded where a person sees it:** when a case is closed or from a group, not only from
   an outage. Shutter then does not send it again. One record a message, with who and when. The patient check counts it as
   a newer message, so an outage does not offer that patient's older one over it.
