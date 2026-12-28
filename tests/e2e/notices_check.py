@@ -7,10 +7,10 @@ Installs Shutter without the demo beside hospital namespaces that run their own 
 PATHOLOGY has an alert consumer of its own, so a notice reaches it as an alert; PAS has none, so its notices go by email, to a
 mail server that keeps what it is sent, until a person gives its alerts somewhere to go. Played: an approval that waits and is about
 to expire, a group that opens, what was open before, a receiver with no address, no mail server, a stop of the productions and then
-a kill of IRIS between the raising and its record, shadow mode, an account for the productions that the site has cut down, and groups
-whose namespace is a caller's words. No notice opens a case, and none carries an identifier, a name or a receiver's words. It needs
-Docker and no API key: no model is called. Run from the repository's root. --module loads that folder of the repository (core, on
-2026.2); --reuse keeps a running container, --keep leaves it. Exit status 1 when a check fails.
+a kill of IRIS between the raising and its record, shadow mode, an account for the productions that the site has cut down, groups
+whose namespace is a caller's words, and a group that Shutter opens itself. No notice opens a case, and none carries an identifier,
+a name or a receiver's words. It needs Docker and no API key: no model is called. Run from the repository's root. --module loads
+that folder of the repository (core, on 2026.2); --reuse keeps a running container, --keep leaves it. Exit status 1 when a check fails.
 """
 import argparse
 import http.cookiejar
@@ -151,18 +151,18 @@ def doctor():
     return (json.loads(value("SHUTTER", "##class(Shutter.Setup).Doctor(1)")).get("groups") or {}).get("notices") or {}
 
 
-def part():
-    """Group Watch's part "notices", as GET /groups gives it."""
-    return next(p for p in api("GET", "/groups")[1]["parts"] if p["name"] == "notices")
+def part(name="notices"):
+    """One of Group Watch's parts, as GET /groups gives it."""
+    return next(p for p in api("GET", "/groups")[1]["parts"] if p["name"] == name)
 
 
-def polls(n=2):
+def polls(n=2, name="notices"):
     """Waits until the part has run n times more."""
-    last, seen = part().get("lastAt"), 0
+    last, seen = part(name).get("lastAt"), 0
 
     def more():
         nonlocal last, seen
-        at = part().get("lastAt")
+        at = part(name).get("lastAt")
         if at != last:
             last, seen = at, seen + 1
         return seen >= n
@@ -566,9 +566,24 @@ check("the second is in the same email, or waits its ten minutes", {x["Num"] for
 got = [m for m in mails() if "no watched namespace is known for it" in m["body"]]
 check("one email, which says that no watched namespace is known", len(got) == 1 and got == mail_of(n["Num"]), got)
 
+# ---- a group Shutter opens itself ----
+step("PAS: the receiver refuses an admission, and Shutter groups the refusal itself: told as an alert there")
+profile_edit(lambda b: receiver(b, "Bed Mgmt Out").update(refusal_causes={"enabled": True}))
+polls(2, "causes")
+# Ten minutes gone since the last about this receiver.
+session("SHUTTER", 'Kill ^Shutter.Group("mark","notices","last","cause")')
+subprocess.Popen(["docker", "exec", CTR, "python3", "/tmp/onb_site/ack_listener.py", "7221", "/tmp/onb_site/ack-7221.log", "300"])
+known = [c["caseId"] for c in cases()]
+a01("AE-" + time.strftime("%H%M%S"))
+refused = until(lambda: [c["caseId"] for c in cases() if c["caseId"] not in known]) or ["none"]
+own = until(lambda: query("SHUTTER", f"SELECT GroupId AS Num FROM Shutter_Store.GroupMember WHERE CaseId = '{refused[0]}'")) or [{"Num": "none"}]
+n = told("cause", f"group:{own[0]['Num']}", "raised", "mailed", "not_sent")
+check("its case is in a group, and the site hears of it once", len(refused) == 1 and n["State"] == "raised" and len(alerts("PAS", n["Num"])) == 1, (refused, own, n, part("causes")))
+check("in these words", "Bed Mgmt Out refused 1 message that no rule of the site profile explains" in n["Words"], n["Words"])
+
 # ---- over all of it ----
 step("Over all of it")
-mine = [c for c in cases() if c["caseId"] not in BEFORE + [CASE]]
+mine = [c for c in cases() if c["caseId"] not in BEFORE + [CASE] + refused]
 check("no notice opened a case", mine == [], [(c.get("caseId"), c.get("receiver"), c.get("failureText")) for c in mine])
 texts = {"notices": [{k: n[k] for k in ("Words", "Problem")} for n in SAID if n], "alerts": [alerts(ns) for ns in ("PATHOLOGY", "PAS", "DOCUMENTS")], "mails": mails(), "file": eml, "log": log_lines("DOCUMENTS", "Shutter Notices") + log_lines("PATHOLOGY", "Shutter Notices") + log_lines("SHUTTER", "Escalation Mail") + log_lines("SHUTTER", "Group Watch"), "doctor": doctor(), "part": part()}
 print("  searched:", {k: len(v) if isinstance(v, (list, str)) else 1 for k, v in texts.items()})
