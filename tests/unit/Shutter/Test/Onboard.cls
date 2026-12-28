@@ -393,6 +393,23 @@ Method TestTheAnswerFeedsAreChecked()
     Do $$$AssertTrue((problems.%Size() = 1) && (problems.%Get(0) [ "disabled"), "the item is off: " _ problems.%ToJSON())
 }
 
+/// Receivers that share a feed are followed together or the answers of the one left out fit nothing: that one is named.
+Method TestAReceiverLeftOutOnASharedFeedIsNamed()
+{
+    Set onb = "Shutter.Util.Onboard", feeds = [{"item": "Shutter Lab Answers", "service": "Lab Answers", "receivers": "Lab Out, Lab Two Out"}]
+    Set one = {"name": "Lab", "watch": {"namespace": "Path", "item": "Lab Out"}, "app_ack": {"mode": "measure", "feed": "Lab Answers"}}
+    Set two = {"name": "Lab Two", "watch": {"namespace": "PATH", "item": "Lab Two Out"}}
+    Set lines = $CLASSMETHOD(onb, "NotFollowed", "PATH", feeds, {"receivers": [(one), (two)]})
+    Do $$$AssertTrue((lines.%Size() = 1) && (lines.%Get(0) [ "for Lab Two Out, which answers on Lab Answers") && (lines.%Get(0) [ "app_ack"), "the one with none: " _ lines.%ToJSON())
+    Do $$$AssertEquals($CLASSMETHOD(onb, "NotFollowed", "ELSEWHERE", feeds, {"receivers": [(one), (two)]}).%Size(), 0, "followed in another namespace: nothing said here")
+    Do $$$AssertEquals($CLASSMETHOD(onb, "NotFollowed", "PATH", feeds, {"receivers": [(two)]}).%Size(), 0, "nobody followed: nothing to say")
+    // The profile may name the feed by the process that reads it.
+    Set two."app_ack" = {"mode": "on", "feed": "Shutter Lab Answers", "types": ["ORM^O01"], "limit_minutes": 240}
+    Do $$$AssertEquals($CLASSMETHOD(onb, "NotFollowed", "PATH", feeds, {"receivers": [(one), (two)]}).%Size(), 0, "each by a name of its own: both followed")
+    Set two."app_ack" = {"mode": "off"}
+    Do $$$AssertEquals($CLASSMETHOD(onb, "NotFollowed", "PATH", feeds, {"receivers": [(one), (two)]}).%Size(), 1, "off is not followed")
+}
+
 /// The process is Shutter's and goes with a removal; the service that names it is the site's and stays as it is, so it is said.
 Method TestARemovalSaysWhatStillNamesTheProcess()
 {
