@@ -301,13 +301,16 @@ test.describe('the trial on the build IRIS serves', () => {
     // the earlier person's page state), in the query client and the sign-in hook, so in the shell, adds 236 more:
     // 77,887 bytes, so the allowance was 8,550 bytes. The six items merged for 1.5.2 add 73 more together:
     // 77,960 bytes, so the allowance was 8,600 bytes. Starting the trial on its own sign-in page (whether the tab has
-    // still to choose a role, read once at load) adds 54 more: 78,014 bytes, so the allowance is 8,650 bytes
+    // still to choose a role, read once at load) adds 54 more: 78,014 bytes, so the allowance was 8,650 bytes. 1.6.0 adds
+    // 866 more: 570 with the groups, the answers and the notices, whose pages are lazy but named in the entry's lists of
+    // chunks, 230 with the sign-out that the server did not confirm, which leads every page of the tab to the sign-in
+    // page, and 66 with its later items: 78,880 bytes, so the allowance is 9,550 bytes
     const src = await page.evaluate(
       () => new URL(document.querySelector<HTMLScriptElement>('script[type="module"][src]')!.src).pathname,
     );
     const entry = bodies.find((b) => b.path === src);
     expect(entry, 'the entry chunk').toBeTruthy();
-    expect(entry!.size).toBeLessThanOrEqual(69_373 + 8_650);
+    expect(entry!.size).toBeLessThanOrEqual(69_373 + 9_550);
   });
 });
 
