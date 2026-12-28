@@ -9,7 +9,7 @@ Parameter INVOCATION = "Queue";
 Method OnAlert(request As Ens.AlertRequest, Output response As Ens.Response) As %Status
 {
     Set ^OnbSite.Alerts = $GET(^OnbSite.Alerts) + 1
-    Set ^OnbSite.Alerts(^OnbSite.Alerts) = request.SourceConfigName _ " | " _ $EXTRACT(request.AlertText, 1, 160)
+    Set ^OnbSite.Alerts(^OnbSite.Alerts) = request.SourceConfigName _ " | " _ $EXTRACT(request.AlertText, 1, 1000)
     Quit $SELECT($GET(^OnbSite.AlertFail): $$$ERROR($$$GeneralError, "SMTP is down"), 1: $$$OK)
 }
 
