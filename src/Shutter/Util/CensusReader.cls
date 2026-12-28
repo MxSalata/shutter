@@ -215,8 +215,44 @@ ClassMethod Sessions(ns As %String, target As %String, originIds As %DynamicArra
     Quit out
 }
 
-/// When each of these headers was made, and its message's control id (MSH-10, all that is read of the message): {"readable", "error",
-/// "headers": {id: {"time", "controlId"}}}. Both are empty for a header that is gone.
+/// Which of these deliveries the item has taken since, by the engine's own record of what somebody sent again: {"readable", "error",
+/// "taken": {id: the header that got through}}. That header is a copy, edited or not, which names every header it comes from
+/// ("Resent 72,71"), or with none the delivery itself, which ran again ("Resubmitted").
+ClassMethod TakenSince(ns As %String, target As %String, ids As %DynamicArray) As %DynamicObject
+{
+    #define Check(%rs) If %rs.%SQLCODE < 0 { Throw ##class(%Exception.SQL).CreateFromSQLCODE(%rs.%SQLCODE, %rs.%Message) }
+    Set out = {"error": "", "taken": {}}
+    Do out.%Set("readable", 0, "boolean")
+    Try {
+        If '##class(%SYS.Namespace).Exists(ns) Set out.error = "The namespace " _ ns _ " does not exist" Quit
+        New $NAMESPACE
+        Set $NAMESPACE = ns
+        Set iter = ids.%GetIterator()
+        While iter.%GetNext(.i, .id) {
+            Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT SessionId, TargetConfigName, Status, IsError, Description FROM Ens.MessageHeader WHERE ID = ?", id)
+            $$$Check(rs)
+            Continue:'rs.%Next()
+            Set session = rs.%Get("SessionId"), itself = (rs.%Get("Status") = 9) && 'rs.%Get("IsError") && (rs.%Get("TargetConfigName") = target) && ($EXTRACT(rs.%Get("Description"), 1, 11) = "Resubmitted")
+            If itself Do out.taken.%Set(id, id)
+            Continue:session=""
+            Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT ID, TargetConfigName, IsError, Description FROM Ens.MessageHeader WHERE SessionId = ? AND Type = 1 AND Status = 9 ORDER BY ID", session)
+            $$$Check(rs)
+            While rs.%Next() {
+                Set said = rs.%Get("Description")
+                Continue:(rs.%Get("TargetConfigName")'=target)||rs.%Get("IsError")||(said'["Resent ")
+                If ("," _ $PIECE($PIECE(said, "Resent ", 2), ":") _ ",") [ ("," _ id _ ",") Do out.taken.%Set(id, rs.%Get("ID")) Quit
+            }
+            $$$Check(rs)
+        }
+        Do out.%Set("readable", 1, "boolean")
+    } Catch ex {
+        Set out.error = $EXTRACT(ex.DisplayString(), 1, 300), out.taken = {}
+    }
+    Quit out
+}
+
+/// When each of these headers was made, whether it completed, and its message's control id (MSH-10, all that is read of the message):
+/// {"readable", "error", "headers": {id: {"time", "completed", "controlId"}}}. All are empty for a header that is gone.
 ClassMethod Headers(ns As %String, ids As %DynamicArray) As %DynamicObject
 {
     #define Check(%rs) If %rs.%SQLCODE < 0 { Throw ##class(%Exception.SQL).CreateFromSQLCODE(%rs.%SQLCODE, %rs.%Message) }
@@ -228,12 +264,12 @@ ClassMethod Headers(ns As %String, ids As %DynamicArray) As %DynamicObject
         Set $NAMESPACE = ns
         Set iter = ids.%GetIterator()
         While iter.%GetNext(.i, .id) {
-            Set one = {"time": "", "controlId": ""}
+            Set one = {"time": "", "completed": "", "controlId": ""}
             Do out.headers.%Set(id, one)
-            Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TimeCreated, MessageBodyClassName, MessageBodyId FROM Ens.MessageHeader WHERE ID = ?", id)
+            Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TimeCreated, Status, IsError, MessageBodyClassName, MessageBodyId FROM Ens.MessageHeader WHERE ID = ?", id)
             $$$Check(rs)
             Continue:'rs.%Next()
-            Set one.time = rs.%Get("TimeCreated"), cls = rs.%Get("MessageBodyClassName")
+            Set one.time = rs.%Get("TimeCreated"), one.completed = (rs.%Get("Status") = 9) && 'rs.%Get("IsError"), cls = rs.%Get("MessageBodyClassName")
             Try {
                 If (cls '= "") && $CLASSMETHOD(cls, "%Extends", "EnsLib.HL7.Message") {
                     Set message = $CLASSMETHOD(cls, "%OpenId", rs.%Get("MessageBodyId"), 0)

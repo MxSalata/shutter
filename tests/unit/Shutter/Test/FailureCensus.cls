@@ -26,8 +26,10 @@ Method OnAfterAllTests() As %Status
     Set name = ""
     For { Set name = $ORDER(^Shutter.Group("mark", "census", name)) Quit:name=""  Kill:$EXTRACT(name,1,$LENGTH(..#ITEM))=..#ITEM ^Shutter.Group("mark", "census", name) }
     Kill ^Shutter.Group("mark", "census-ns", $NAMESPACE), ^Shutter.Group("mark", "census-ns", "NOSUCHNAMESPACE")
-    Set key = ""
-    For { Set key = $ORDER(^Shutter.Group("mark", "census-counted", key)) Quit:key=""  Kill:key[..#ITEM ^Shutter.Group("mark", "census-counted", key) }
+    For part = "census-counted", "census-completed" {
+        Set key = ""
+        For { Set key = $ORDER(^Shutter.Group("mark", part, key)) Quit:key=""  Kill:key[..#ITEM ^Shutter.Group("mark", part, key) }
+    }
     Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Shutter_Store.Notice WHERE Receiver %STARTSWITH ?", ..#ITEM)
     Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Shutter_Store.ResendRecord WHERE Item %STARTSWITH ?", ..#ITEM)
     Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Ens_Util.Log WHERE ConfigName %STARTSWITH ? OR (SourceClass = 'Shutter.Util.CensusSchedule' AND Text LIKE ?)", ..#ITEM, "% for " _ ..#ITEM _ "%")
@@ -587,6 +589,33 @@ Method TestWhatTheResendLedgerSettledIsNotShownAsLeft()
     Do $$$AssertEquals(..InGroup(item), "none", "a message that got through by the copy of its copy goes out too, and the group closes")
     Do ..RunNow(item)
     Do $$$AssertEquals(..InGroup(item), "none", "and read again it opens no new one")
+}
+
+/// A message somebody sent again from the engine's own pages, and that the receiver took, waits for nobody. The engine records it: a
+/// copy names the delivery (Resend, edited or not), or the delivery itself ran again (Resubmit). One whose copy failed or went to
+/// another item stays, and so does one that read completed all along, whose failure only its forward told of.
+Method TestOneSentAgainAndTakenIsNotLeft()
+{
+    Set item = ..Fresh(), s = ..Session(), early = ..Failed(item, s, "A1")
+    Do ..Header(item, s, 9, ..Body("A1"), , , "Resent " _ early, , 590)
+    For name = "copied", "twice", "itself", "elsewhere" { Set s(name) = ..Session(), h(name) = ..Failed(item, s(name), "A" _ name) }
+    Set s("told") = ..Session(), h("told") = ..Header(item, s("told"), 9, ..Body("Atold"), , , "Resubmitted", , 609)
+    Do ..Forwarded(item, s("told"), h("told"), "refused"), ..RunNow(item)
+    Do $$$AssertEquals(..InGroup(item), h("copied") _ "," _ h("twice") _ "," _ h("itself") _ "," _ h("elsewhere") _ "," _ h("told"), "one sent again and taken before the run does not go in")
+    Set g = ##class(Shutter.Store.Group).Active("no_case", item)
+    Do ..Header(item, s("copied"), 9, ..Body("Aedited"), , , "Resent " _ h("copied"), , 300)
+    Set second = ..Header(item, s("twice"), 8, ..Body("Atwice"), , 1, "Resent " _ h("twice"), , 300)
+    Do ..Header("UT Other", s("elsewhere"), 9, ..Body("Aelsewhere"), , , "Resent " _ h("elsewhere"), , 300), ..RunNow(item)
+    Do $$$AssertEquals(..InGroup(item), h("twice") _ "," _ h("itself") _ "," _ h("elsewhere") _ "," _ h("told") _ "," _ second, "the edited copy was taken; a copy that failed is one more, and one sent elsewhere is not taken here")
+    Do ..Header(item, s("twice"), 9, ..Body("Atwice"), , , "Resent " _ second _ "," _ h("twice"), , 200)
+    Set again = ##class(Ens.MessageHeader).%OpenId(h("itself")), again.Status = 9, again.IsError = 0, again.Description = "Resubmitted", again.TimeProcessed = ..Ago(200)
+    Do again.%Save(), ..RunNow(item)
+    Do $$$AssertEquals(..InGroup(item), h("elsewhere") _ "," _ h("told"), "the copy of the copy settles both, and a delivery that ran again and was taken settles itself; one that read completed all along stays")
+    Do ..Header(item, s("told"), 9, ..Body("Atold"), , , "Resent " _ h("told"), , 100), ..RunNow(item)
+    Do $$$AssertEquals(..InGroup(item), h("elsewhere"), "until a copy of it is taken")
+    If '$ISOBJECT(g) Quit
+    Set m = ##class(Shutter.Store.GroupMember).%OpenId(##class(Shutter.Store.GroupMember).IdOf(g.%Id(), $NAMESPACE, h("copied")))
+    Do $$$AssertEquals(m.State _ " by " _ m.By, "closed by a resend", "and it says how")
 }
 
 /// A row of the ledger of an outage's resends.
