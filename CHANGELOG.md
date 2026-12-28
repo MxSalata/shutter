@@ -73,6 +73,12 @@ ever go back.
   computer the session could still be open.
 - **A text made to be slow to search no longer holds up a published answer** (AI Hub build). A search has a limit, and
   what was not searched is withheld.
+- **A message with thousands of patient names or numbers no longer holds up the other cases.** Learning 5,000 names for the
+  model's view took over a minute, in the one job that serves every case. A message that holds more than 500 now goes to a
+  person, and nothing of its case to a model.
+- **`Setup.EnsureSecurity` makes the demo's users on a demo only.** Called by hand on a hospital's own install, it made them
+  there too, with the password everybody knows. It now reads what the install stored.
+- **Before a demo goes on the internet:** `.env.example` says which passwords everybody knows, and how to change them.
 - When Shutter's own resend of a message did not get through either, that copy can be sent again. Before, it had to go by
   hand.
 - A write refused by the recovery stop or by shadow mode no longer makes the receiver read as not answering.

@@ -670,8 +670,9 @@ ClassMethod Unresolved(text As %String) As %String
 
 /// Replace a value by another wherever it stands as a whole identifier (not inside a longer run of letters, digits,
 /// hyphens or underscores), whatever its case when caseless is set (a name written "SMITH" in the message and "Smith" in an
-/// error echo): for the publisher's copy (Reduce, alone) and the last check of a redacted file (Shutter.API.CaseBundle). The
-/// value is quoted for the regular expression piece by piece, so a \E inside it is safe.
+/// error echo): for the publisher's copy (Reduce, alone), the last check of a redacted file (Shutter.API.CaseBundle) and a
+/// message's own ids in a typed question (Shutter.Util.QuestionCheck). The value is quoted for the regular expression piece by
+/// piece, so a \E inside it is safe.
 ClassMethod ReplaceBounded(text As %String, value As %String, by As %String, caseless As %Boolean = 0) As %String
 {
     If value = "" Quit text

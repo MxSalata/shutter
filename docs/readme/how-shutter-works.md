@@ -129,7 +129,7 @@ The stored snapshot is complete and stays in IRIS. A model receives a reduced co
 
 | In the snapshot | In the model's view |
 | --- | --- |
-| The identifiers Shutter knows for the case: MRN, NHS number, other PID-3 identifiers, encounter, visit number, name parts, date of birth | Per-case tokens such as `MRN-T1` and `ENC-T1`, replaced inside every string, operation keys and error echoes included. The map stays in IRIS |
+| The identifiers Shutter knows for the case: MRN, NHS number, other PID-3 identifiers, encounter, visit number, name parts, date of birth | Per-case tokens such as `MRN-T1` and `ENC-T1`, replaced inside every string, operation keys, file names and error echoes included. One written another way, such as inside a longer number, reads `(number withheld)`. The map stays in IRIS |
 | Demographics: name, sex, address, phone, next of kin and the like | Dropped wherever they occur |
 | The text of OBX and NTE notes | A flag per note. The text goes only if the site profile sets `model_content.free_text`, tokenised and cut at 500 characters |
 | Strings from outside, such as an error's text | Cut at 1,000 characters and flagged when they read like an instruction |

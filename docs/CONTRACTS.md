@@ -453,7 +453,7 @@ sees them and the scenarios are the same without them (36 at v1.62, 37 since S35
 
 ## 5. The REST API for the app
 
-The API as built is `src/Shutter/API/Dispatch.cls` (its UrlMap lists the routes; sign-in through `POST /session` and the CSP session cookie, and `DELETE /session` signs out and ends the IRIS session, so the licence connection the sign-in took is freed with that request rather than at the application's timeout (1.2.0); every change carries `X-Requested-With: Shutter`, the idempotent ones an `Idempotency-Key`; errors are JSON with `error` and `detail`). The web application's notes on using it are in `web/README.md`. Workflow tasks come back in camelCase with ISO 8601 UTC times (v1.5).
+The API as built is `src/Shutter/API/Dispatch.cls` (its UrlMap lists the routes; sign-in through `POST /session` and the CSP session cookie, and `DELETE /session` signs out and ends the IRIS session, so the licence connection the sign-in took is freed with that request rather than at the application's timeout (1.2.0). Whatever it answers, the app forgets everything it showed; after anything but success or 401, or no answer in 15 seconds, the sign-in page says that the server did not confirm the sign-out and offers another try, and every page of the app leads there in that browser tab until somebody signs in (v1.76). Every change carries `X-Requested-With: Shutter`, the idempotent ones an `Idempotency-Key`; errors are JSON with `error` and `detail`). The web application's notes on using it are in `web/README.md`. Workflow tasks come back in camelCase with ISO 8601 UTC times (v1.5).
 
 **Who may call what** (v1.17). Every route checks the caller's resources on the server: 401 `unauthenticated` when no
 one is signed in, 403 `forbidden` (detail "This needs <resource>") without the resource, and 403 `csrf` for a change
@@ -1837,10 +1837,24 @@ IRIS (the gate, the matcher, the verifier and the app read it); what a model rec
   own patient and encounter first (always T1), then the message's values, then every identifier found in the
   evidence (id keys, the first piece of `patient_identifier`, the patient and encounter pieces of every operation
   key), sorted by kind and value, so the same fixture gives the same tokens in every run. The replacement happens
-  inside every string value of the reduced object at identifier boundaries (a number equal to an identifier becomes
-  the token), so operation keys (`PAS^HOSP^MRN-T1^ENC-T1^transfer^...`), history entries, timeline rows and error
-  echoes carry the tokens too. A value already mapped keeps its token whatever kind asks (an encounter id that is
-  also the visit number is one token); a value that itself looks like a token is left as it is, and a value shorter than three characters is never tokenised, except a name part, which is from two (v1.16: a surname such as Li or Ng; a single initial is left, since as a token it would replace every standalone letter). Values of three characters or more are matched whatever their letter case (v1.16: `SMITH` in the message, `Smith` in an error echo); a two-letter name part only as written, so a short word of the summary's own text (`no`, `to`) is never taken for a name. The view fails closed (v1.16): `ModelView.Learn` returns an error when the case names a message that cannot be read or a value's token cannot be stored, and the case workflow then builds no agent request, sends nothing and escalates the case; `ModelView.Reduce` answers `{"error": ...}` instead of a view for a case whose own patient or encounter has no token, and `BuildAgentRequest` then builds no request either: the case is escalated with that text and nothing is sent (v1.21).
+  inside every string value of the reduced object, in its numbers and in a key with a digit in it, wherever the value
+  stands there (v1.76; `Shutter.Util.ValueMatch`, the publisher's matcher, 15): in an operation key
+  (`PAS^HOSP^MRN-T1^ENC-T1^transfer^...`), a history entry, a timeline row or an error echo, and joined to a letter, `_`
+  or `-`, as in a file name. **A token stands only where the way back from it gives exactly what stood there:** the value
+  as the case has it, or in small, capital or title letters, which the token then says (`MRN-T1(lowercase)`;
+  `NAME-T1(exact)2` where a digit follows a value). Anything else that holds the value is taken out whole: a longer
+  number around it, other leading zeros, marks between its digits, any other mix of small and capital letters. It reads
+  `(number withheld)`, `(name withheld)` or `(date withheld)`, never half a number, and the gate blocks a plan that names
+  its operation by one, since that is not the case's. What looks like a token in a text from outside is none and reads
+  `(withheld)`; one that a person types in a question stays. A text that is cut is never cut inside a token. A text made
+  to be read in very many ways can't hold the workflow: each search has a limit (about 0.03 seconds), all those of a view
+  together five seconds of the processor's time, and what a search did not come to the end of is withheld. Nor can a
+  message with thousands of patient numbers or names: one that holds more than 500 in PID-3, PID-5, MRG-1 and MRG-7 is
+  not learnt, so nothing of its case goes to a model, and a person looks. What still goes: an identifier Shutter has not
+  learnt, one of one or two characters, one encoded (Base64, for example), and a name or a birth date in a form the
+  message does not have.
+  A value already mapped keeps its token whatever kind asks (an encounter id that is
+  also the visit number is one token); a value that itself looks like a token gets none, and a value shorter than three characters is never tokenised, except a name part, which is from two (v1.16: a surname such as Li or Ng; a single initial is left, since as a token it would replace every standalone letter). Values of three characters or more are matched whatever their letter case (v1.16: `SMITH` in the message, `Smith` in an error echo); a two-letter name part only as written, so a short word of the summary's own text (`no`, `to`) is never taken for a name. The view fails closed (v1.16): `ModelView.Learn` returns an error when the case names a message that cannot be read or a value's token cannot be stored, and the case workflow then builds no agent request, sends nothing and escalates the case; `ModelView.Reduce` answers `{"error": ...}` instead of a view for a case whose own patient or encounter has no token, and `BuildAgentRequest` then builds no request either: the case is escalated with that text and nothing is sent (v1.21).
 - **Demographics never go**: `patient_name`, `name`, `given_name`, `family_name`, `date_of_birth`, `dob`, `sex`,
   `gender`, `address`, `phone`, `email`, `next_of_kin` and the like are dropped wherever they occur.
 - **Free text never goes.** Each OBX or NTE note becomes `{segment, position, observation_id, value_type,
@@ -1866,12 +1880,18 @@ IRIS (the gate, the matcher, the verifier and the app read it); what a model rec
   `position`, `observation_id` and `value_type`; the stored snapshot keeps the text. With the switch on, the text goes
   tokenised and capped at 500 characters, never an ED or RP value, and the case records that it went.
 
-**Coming back:** the model speaks in tokens. `ModelView.Restore` puts the identifiers back before a run, a finding or a
-plan is stored (`AgentRun.FromResponse` for the result, the text and the error; `CaseWorkflow.OnMember` and
-`OnCoordinator` before they parse the result), so people and the gate read real ids; a token the case has no value for
-stays as written and is noted on the case. The recordings and the tool-call rows keep the tokens, since that is what
-left IRIS. A recording made before this rule replays with real ids in its result; `Restore` finds no token and leaves
-it. `GetFailure` answers a fresh failure object and the error item, never the case headline. `SELECT Shutter_Util.ModelView_Preview('C-000012')`
+**Coming back:** the model speaks in tokens, and the identifiers go back in before a run, a finding, a plan or an answer
+is stored: `ModelView.RestoreJSON` for what an agent submitted (`AgentRun.FromResponse`, `CaseWorkflow.OnMember` and
+`OnCoordinator`, and `Question`, each before it parses the result) and `ModelView.RestoreText` for its words and its
+error (`AgentRun.FromResponse`). So people and the gate read real ids, and a control id or a file name the model quotes
+is the real one again. A token is found wherever it stands, beside a letter, a digit, `_` or `-` too, and with all its
+digits (`MRN-T1` is not found in `MRN-T12`). **RestoreJSON puts the values into the parsed object, never into its text
+(v1.76):** only texts change, and the keys, the shape and the numbers are those the submit tool checked, whatever a value
+holds, a quote or the end of the string and a field after it included. What is no JSON object or array keeps its tokens.
+A token the case has no value for stays as written and is noted on the case. The recordings and the tool-call rows keep
+the tokens, since that is what
+left IRIS. A recording made before this rule replays with real ids in its result: there is no token in it, and it is
+left. `GetFailure` answers a fresh failure object and the error item, never the case headline. `SELECT Shutter_Util.ModelView_Preview('C-000012')`
 shows what the model would see of a case.
 
 **Denied tool calls** (v1.35). A call the scope policy refuses before it runs (another case's evidence, a tool outside the
@@ -1934,7 +1954,7 @@ estimate is `^Shutter.Config("budgetReserveUsd")` when the site sets it, else th
 cost anything, else 0.50 USD, never below 0.01; a reservation older than twenty minutes was left by a job that died and is
 dropped when next counted.
 
-**Invisible characters are stripped (v1.35).** `ModelView.Restore` removes from everything a model wrote, before the store
+**Invisible characters are stripped (v1.35).** The way back removes from everything a model wrote, before the store
 keeps it, the zero-width characters (U+200B to U+200F, U+2060 to U+2064, U+FEFF), the bidirectional controls (U+202A to U+202E,
 U+2066 to U+2069) and the control characters other than tab, line feed and carriage return, as characters and as JSON escapes
 (`ModelView.Clean`); tabs, line breaks and ordinary Unicode stay. So a summary an approver reads on the case page or in an
@@ -3085,14 +3105,15 @@ The AI Hub build only: the core edition has no `%AI.MCP.Service`, and the Doctor
   value under three characters and a case's or an incident's own id don't. Then every string and number outside a
   fixed list of keys (states, codes, ids, times) is masked, the evidence tools' answers too: a value of the map becomes its
   token, any other `(number withheld)`, and so does a ten-digit number still there, written as an NHS number is.
-  **Where a number starts and ends** is wider than the board's rule (9), which leaves a number that `_` or `-` joins to
-  something: punctuation around it never matters, so a file name, a control id, a path, a URL, JSON and XML hide it. A
+  **Where a number starts and ends** is one rule for the publisher and the board (9; `Shutter.Util.ValueMatch`, v1.76):
+  punctuation around it never matters, so a file name, a control id, a path, a URL, JSON and XML hide it. A
   value of six digits or more is hidden anywhere, with up to three marks or escapes of any kind between two digits, or
   inside a longer run of digits; a shorter one of five characters or more next to letters but not to another digit, five
   digits also with one mark, not a colon, between two of them; one of three or four only by itself. Leading zeros may be more or fewer. SHA-256
-  digests are left. Shutter hides a wrong number rather than let a right one go. When the
-  message can't be read, the tool answers `{error: "identifiers_not_known"}`, and `ListCases` gives the row with an empty
-  `headline` and `withheld`. An incident chain's `outcome`, which quotes a case's headline, is masked with the map of each
+  digests are left. Shutter hides a wrong number rather than let a right one go, and all the rest of a text whose search
+  stopped at its limit (9). When the message can't be read or holds more than 500 patient numbers and names (9), or when
+  not all the numbers its texts name can be looked for in good time, the tool answers `{error: "identifiers_not_known"}`,
+  and `ListCases` gives the row with an empty `headline` and `withheld`. An incident chain's `outcome`, which quotes a case's headline, is masked with the map of each
   of its cases. A precedent's `retiredReason`, a person's typed words, stays in IRIS. A number held
   nowhere in the case and named by none of those words would still go, and so would one of one or two characters, one
   encoded (Base64, for example), and a name or a birth date in a form the message does not have.
@@ -3998,8 +4019,8 @@ It finds an NHS number with a right check digit, alone or in groups; the case's 
 the count of digits, six at least, that the patients' and visits' numbers of the last 200 cases with a patient's show (2,000 rows are read at most). Shutter's own ids, an IP address, a date, a time, a telephone number with its
 country code and a recent message's own id are let through. It can't see a name, a date of birth or a number of another shape, and the page says so by the box.
 
-There are two sentences. A case's own number, written as the case has it, doesn't reach the model: its view (14.3) puts a token in its place, and the sentence says that. Anything else would be sent as typed, and the sentence
-says that. A check that breaks lets the question go on, with one warning in the event log: the error's name and place, and nothing of the question.
+There are two sentences. A case's own patient or visit number doesn't reach the model, in whatever way it is written: its view (9, 14.3) puts a token or `(number withheld)` in its place, and the sentence says that Shutter takes it out. Anything else would be sent as typed,
+and the sentence says that. A check that breaks lets the question go on, with one warning in the event log: the error's name and place, and nothing of the question.
 
 ### 21.11 A suspended site entry resumed
 
@@ -4025,7 +4046,12 @@ stored in that very second counts as later, so a change is read twice rather tha
   two indexes built at the install, and closed groups purged by the retention task. 17.8: a record of a message typed in by hand closes
   Shutter's own copies too, and counts as a newer message that reached the receiver. 18: a recovery write whose answer is on record is
   not sent again when its message comes round after a restart (`write_answered_before`). 19: the census also runs by itself, reads
-  refused forwards and routers' refusals, and counts a receiver that has only a watch block.
+  refused forwards and routers' refusals, and counts a receiver that has only a watch block. 9, 15: one matcher for the model's view
+  and the publisher, so a value joined to other text no longer reaches a model; its searches have a limit, and what they did not come
+  to the end of is withheld; a message with more than 500 patient numbers and names is shown to no model; the way back goes through
+  the parsed object. 5: after a sign-out that the server did not confirm the
+  sign-in page says so, and no page of the app opens in that tab before a sign-in. 12: `EnsureSecurity` makes the demo's users on a
+  demo only.
 - v1.75, 28 Dec 2026: 15: the publisher learns a case's identifiers before any text leaves, and its answers live in
   `Shutter.Publish.Answers` (and the evidence tools' bodies in `Shutter.Util.CaseEvidence`), which the core has too. 18: a recovery write a restart cut off is answered `uncertain`
   (`write_cut_off`), never refused. 11: an acknowledgement that could answer two messages, or that refuses a resend, raises
@@ -4670,7 +4696,8 @@ stored in that very second counts as later, so a change is read twice rather tha
   Roles (E2): the installer creates each role or brings it to its definition; `Shutter_Approver` carries `%EnsRole_Monitor`
   with the message trace, header, content and event log viewing resources, never `%EnsRole_Operator`, so an approver
   reads traces, their events and the Workflow inbox and approves, and cannot start, stop or purge the production; `Setup.EnsureSecurity` applies
-  the definitions to an existing instance.
+  the definitions to an existing instance, and makes or resets the demo's users only where the install was a demo, or when
+  its second argument is 1 (v1.76).
   The image's namespace has two databases: the code in `${MGRDIR}SHUTTER` (the image) and the data in
   `${MGRDIR}shutter/db/SHUTTERDATA` (the `shutter-mgr` volume), so a recreated container keeps its cases and a rebuilt
   image brings new code to the same data; the roles read the code database and read and write the data database.

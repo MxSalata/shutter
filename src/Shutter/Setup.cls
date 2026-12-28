@@ -1137,13 +1137,15 @@ ClassMethod EnsureRole(name As %String, description As %String, resources As %St
     Quit ##class(Security.Roles).Modify(name, .props)
 }
 
-/// Bring the resources, roles and demo users to the current definition on an existing instance (the installer does
-/// it on every install). Returns "ok" or the error.
-ClassMethod EnsureSecurity(ns As %String = "", demo As %Boolean = 1) As %String [ SqlProc ]
+/// Bring the resources and roles to the current definition on an existing instance (the installer does it on every
+/// install), and on a demo the demo's users too. An empty demo is the flag the install stored, so a site's install stays
+/// without them, as does a namespace that holds no flag; 1 or 0 wins. Returns "ok" or the error.
+ClassMethod EnsureSecurity(ns As %String = "", demo As %Boolean = "") As %String [ SqlProc ]
 {
     If '$SYSTEM.Security.Check("%Admin_Secure", "USE") Quit "%Admin_Secure is required"
-    If ns = "" Set ns = $NAMESPACE
-    Set sc = ..CreateSecurity(ns, demo)
+    // SQL hands an empty argument over as $CHAR(0).
+    If (ns = "") || (ns = $CHAR(0)) Set ns = $NAMESPACE
+    Set sc = ..CreateSecurity(ns, ..DemoSetting(demo, +$GET(^|ns|Shutter.Config("demo"))))
     Quit $SELECT($$$ISOK(sc): "ok", 1: "ERROR: " _ $SYSTEM.Status.GetErrorText(sc))
 }
 

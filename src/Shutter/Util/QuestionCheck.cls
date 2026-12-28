@@ -10,8 +10,8 @@ Class Shutter.Util.QuestionCheck [ Abstract ]
 /// The number would reach the model.
 Parameter SENT = "Your question may hold a patient's number, and it would be sent to the model as you typed it.";
 
-/// The number is this case's own, written as the case has it, and the model's view (CONTRACTS 14.3) replaces it.
-Parameter REPLACED = "Your question holds this case's own patient or visit number, and Shutter puts a token in its place before the question goes to the model.";
+/// The number is this case's own, in whatever way it is written, and the model's view (CONTRACTS 9, 14.3) takes it out.
+Parameter REPLACED = "Your question holds this case's own patient or visit number. Shutter takes it out before the question goes to the model.";
 
 /// How many of the last cases with a patient's number show the site's shapes, and how many rows are read at most to find
 /// them.
@@ -61,14 +61,19 @@ ClassMethod Failure(ex As %Exception.AbstractException) As %String
     Quit "The check for a patient's number in a question broke, so the question went on unchecked: " _ what _ " at " _ ex.Location
 }
 
-/// A question about a case as the model would get it: tokens for the case's identifiers, where the text has them as the case
-/// does. The patient's and the visit's always get one (ModelView.Learn), so they count before the first agent has read the
-/// case; any other counts once it has one.
+/// A question about a case as the model would get it: the case's identifiers taken out, in whatever way the text writes them
+/// (Shutter.Util.ValueMatch). The patient's and the visit's always have a token by then (ModelView.Learn), so they count
+/// before the first agent has read the case; any other counts once it has one.
 ClassMethod AsSent(text As %String, case As Shutter.Store.Case) As %String [ Private ]
 {
     For value = case.PatientId, case.EncounterId {
         Set value = $ZSTRIP(value, "<>W")
-        If ##class(Shutter.Store.CaseToken).Accepts("PID", value) Set text = ##class(Shutter.Util.ModelView).ReplaceBounded(text, value, ";", 1)
+        Continue:'##class(Shutter.Store.CaseToken).Accepts("PID", value)
+        Set patterns = ##class(Shutter.Util.ValueMatch).PatternsOf(value, "PID")
+        For i = 1:1:$LISTLENGTH(patterns) {
+            Do ##class(Shutter.Util.ValueMatch).Places(text, $LIST(patterns, i), .place)
+            For n = place:-1:1 { Set $EXTRACT(text, $LIST(place(n), 1), $LIST(place(n), 2) - 1) = ";" }
+        }
     }
     Quit ##class(Shutter.Util.ModelView).Tokenise(case, text)
 }

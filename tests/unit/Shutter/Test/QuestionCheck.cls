@@ -60,11 +60,11 @@ ClassMethod Site(control As %String = "") As Shutter.Store.Case
 }
 
 /// What the check says of a text, without the text: goes on, warned (it would be sent as typed), own number (Shutter
-/// replaces it), or other words.
+/// takes it out), or other words.
 ClassMethod Says(text As %String, case As Shutter.Store.Case = "") As %String
 {
     Set warning = ##class(Shutter.Util.QuestionCheck).Warning(text, case)
-    Quit $SELECT(warning = "": "goes on", warning [ "would be sent to the model as you typed it": "warned", warning [ "puts a token in its place": "own number", 1: "other words")
+    Quit $SELECT(warning = "": "goes on", warning [ "would be sent to the model as you typed it": "warned", warning [ "takes it out before the question goes to the model": "own number", 1: "other words")
 }
 
 /// One row: what is in the text, the text, and what is said of it.
@@ -111,21 +111,22 @@ Method TestWhatIsNobodysNumber()
     Do ..Row("a token of the model's view", "What did MRN-T1 wait for?", "goes on")
 }
 
-/// The case's own patient and visit numbers, and a merge's prior ones, as whole tokens. Written as the case has it, a number
-/// is replaced before the question goes to the model, and the sentence says so; in another form it isn't.
+/// The case's own patient and visit numbers, and a merge's prior ones, as whole tokens. In whatever way it is written, the
+/// case's own is taken out before the question goes to the model, and the sentence says so; a prior one once it has a token.
 Method TestTheCasesOwnNumbers()
 {
     Set case = ..Asked()
     Do ..Row("the patient's number as the case has it", "Why was QK9107 not moved?", "own number", case)
     Do ..Row("in small letters", "Why was qk9107 not moved?", "own number", case)
-    Do ..Row("with a hyphen", "Why was QK-9107 not moved?", "warned", case)
-    Do ..Row("with a colon and a space", "Why was qk: 9107 not moved?", "warned", case)
+    Do ..Row("with a hyphen", "Why was QK-9107 not moved?", "own number", case)
+    Do ..Row("with a colon and a space", "Why was qk: 9107 not moved?", "own number", case)
     Do ..Row("the visit's number as the case has it", "Why was VQ-9107 not moved?", "own number", case)
-    Do ..Row("without its hyphen", "Why was VQ9107 not moved?", "warned", case)
+    Do ..Row("without its hyphen", "Why was VQ9107 not moved?", "own number", case)
     Do ..Row("the prior patient's number, before the case has a token for it", "Was it merged from QK9108?", "warned", case)
     Do ..Row("the prior visit's number with a space", "Was it merged from VQ 9108?", "warned", case)
     Do ##class(Shutter.Store.CaseToken).Assign(case, "PID", "QK9108")
     Do ..Row("the prior patient's number, once the case has a token for it", "Was it merged from QK9108?", "own number", case)
+    Do ..Row("with a hyphen too", "Was it merged from QK-9108?", "own number", case)
     Do ..Row("the number inside a longer one", "Why was QK91071 not moved, or XQK9107?", "goes on", case)
     Do ..Row("its digits alone", "Why were 9107 messages held?", "goes on", case)
     Do ..Row("no number", "Why was it not moved?", "goes on", case)
@@ -137,11 +138,21 @@ Method TestOwnNumbersOfDigits()
 {
     Set case = ..Make(..#ASKED, "70010203", "9990000042")
     Do ..Row("the number as the case has it", "Why was 70010203 not moved?", "own number", case)
-    Do ..Row("in groups", "Why was 7001 0203 not moved?", "warned", case)
-    Do ..Row("with dots", "Why was 70.01.02.03 not moved?", "warned", case)
+    Do ..Row("in groups", "Why was 7001 0203 not moved?", "own number", case)
+    Do ..Row("with dots", "Why was 70.01.02.03 not moved?", "own number", case)
     Do ..Row("an NHS number as the case has it", "Why was 9990000042 not moved?", "own number", case)
-    Do ..Row("the same with spaces", "Why was 999 000 0042 not moved?", "warned", case)
+    Do ..Row("the same with spaces", "Why was 999 000 0042 not moved?", "own number", case)
     Do ..Row("the case's own and another's", "Is 70010203 the same person as 9990000050?", "warned", case)
+}
+
+/// A question can be the worst text for the case's number: at every two of its digits an escape that may as well be those two. The
+/// answer comes in good time all the same.
+Method TestTheWorstQuestionIsAnsweredInGoodTime()
+{
+    Set number = "", text = "Why was "
+    For i = 1:1:20 { Set number = number _ "39", text = text _ "%39%39" }
+    Set case = ..Make(..#ASKED, number _ "1", "VQ-9107"), start = $ZHOROLOG, said = ..Says(text _ " not moved?", case), took = $ZHOROLOG - start
+    Do $$$AssertTrue(took < 1, "in " _ $FNUMBER(took, "", 3) _ " s: " _ said)
 }
 
 /// Another patient's number, or a visit's, by the letters in front and the count of digits the site's recent cases show.
