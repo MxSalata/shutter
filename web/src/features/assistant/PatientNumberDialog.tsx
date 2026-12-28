@@ -44,7 +44,7 @@ export function PatientNumberDialog<A extends object>({
     <ConfirmModal title="Check your question" opened onClose={change} returnFocus={false}>
       <Stack gap="md">
         <Text size="sm">{warning}</Text>
-        <Text size="sm">Nothing has been sent yet: you decide.</Text>
+        <Text size="sm">Nothing has gone to the model yet: you decide.</Text>
         <Group justify="flex-end" gap="sm">
           <Button onClick={change} data-autofocus>
             Change the question

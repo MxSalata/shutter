@@ -15,4 +15,4 @@ export const asTyped = <T extends object>(ask: T): T & { sendAsTyped: true } => 
 
 /** The line by the box for a question of one's own: what the check does, and what it can't see. */
 export const PATIENT_NUMBER_NOTE =
-  "Leave patients out of it: Shutter asks you first when it sees what may be a patient's number, but it can't see a name, a date of birth or a number of a shape it doesn't know.";
+  "Don't type a patient's details: Shutter asks you first when it sees what may be a patient's number, but it can't see a name, a date of birth or a number of a shape it doesn't know.";
