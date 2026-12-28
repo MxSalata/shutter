@@ -139,9 +139,10 @@ ClassMethod Feeds(list As %DynamicArray) As %DynamicArray
     Quit out
 }
 
-/// The marks of what is no longer followed go. Its rows follow after a week, a bounded number a poll.
-ClassMethod LetGo(list As %DynamicArray, now As %String)
+/// The marks of what is no longer followed go. Its rows follow after a week, at most so many of each receiver. How many rows went.
+ClassMethod LetGo(list As %DynamicArray, now As %String, most As %Integer = {..#PURGE}) As %Integer
 {
+    Set dropped = 0
     Set iter = list.%GetIterator()
     While iter.%GetNext(.i, .r) { Set (on(r.name), feed(r.ns, r.feed)) = "" }
     Set name = ""
@@ -159,20 +160,23 @@ ClassMethod LetGo(list As %DynamicArray, now As %String)
     }
     For {
         Set name = $ORDER(^Shutter.Group("mark", "answers", "off", name)) Quit:name=""
-        Set before = ..Ago(now, ..#KEEPDAYS * 86400), left = ..#PURGE
+        Set before = ..Ago(now, ..#KEEPDAYS * 86400), left = most
         For state = "confirmed", "refused", "gone", "waiting", "overdue", "queued" { Set left = left - ..Expire(name, state, before, left) }
+        Set dropped = dropped + (most - left)
         &sql(SELECT TOP 1 ID INTO :row FROM Shutter_Store.SentMessage WHERE Receiver = :name)
         If SQLCODE = 100 Kill ^Shutter.Group("mark", "answers", "off", name)
     }
+    Quit dropped
 }
 
-/// The rows left by receivers that are no longer followed, for a day when no receiver is: Poll does this itself while one is.
-ClassMethod PurgeOff(now As %String = "")
+/// The rows left by receivers that are no longer followed, for a day when no receiver is: Poll does this itself while one is. All
+/// that are past their time go, in pieces, so that no one delete is large. The arguments are for the tests.
+ClassMethod PurgeOff(now As %String = "", piece As %Integer = {..#PURGE})
 {
     Set:now="" now = ##class(Shutter.Util.Time).NowUTCms()
     // Group Watch lets go of the marks only at its next poll, and it makes none when the last receiver was turned off.
     Set list = ..Receivers(##class(Shutter.Store.SiteProfile).Current())
-    If list.%Size() = 0 Do ..LetGo(list, now)
+    If list.%Size() = 0 { For { Quit:'..LetGo(list, now, piece) } }
 }
 
 /// Compares the machine's clock with IRIS's own running seconds since the last poll. When it moved by more than a minute, judging

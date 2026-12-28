@@ -589,6 +589,24 @@ Method TestOff()
     Do $$$AssertEquals(..Row(new) _ "|" _ $DATA(^Shutter.Group("mark", "answers", "off", ..Receiver)), "none|0", "and then they go, with the last mark")
 }
 
+/// Once no receiver is on, Group Watch asks nothing of this part, so a day's housekeeping drops what is left: all that is past its
+/// week in one go, in pieces.
+Method TestWhatIsLeftWhenAllAreOff()
+{
+    Set off = ..Profile("off")
+    Do ..Poll(0)
+    For i = 1:1:5 { Set old(i) = ..Sent("OLD" _ i, 10, 11) }
+    Do ..Poll(20)
+    Set late = ..Sent("LATE", 86400, 86401)
+    Do ..Poll(86410)
+    Do $CLASSMETHOD(..#INDEX, "PurgeOff", ..At((7 * 86400) + 100), 2)
+    Set left = ""
+    For i = 1:1:5 { Set left = left _ ..Row(old(i)) _ " " }
+    Do $$$AssertEquals(left _ ..Row(late), "none none none none none waiting|", "all five, two at a time, and not the one of the day after")
+    Do $CLASSMETHOD(..#INDEX, "PurgeOff", ..At((8 * 86400) + 100), 2)
+    Do $$$AssertEquals(..Row(late) _ "|" _ $DATA(^Shutter.Group("mark", "answers", "off", ..Receiver)) _ "|" _ $DATA(^Shutter.Group("mark", "answers", "receiver", ..Receiver)), "none|0|0", "a day later that too, and no mark of it")
+}
+
 /// How long the rows stay: answered ones seven days, unanswered ones eight, since no limit is longer than seven; an overdue one as
 /// long as its group is open.
 Method TestHowLongTheRowsStay()
