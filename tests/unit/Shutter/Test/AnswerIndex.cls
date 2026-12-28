@@ -392,6 +392,10 @@ Method TestAClockThatJumps()
     Do ..Answer("AA", "BACK", 5005)
     Do $CLASSMETHOD(..#INDEX, "Poll", ..Profile(), ..At(5040), 47)
     Do $$$AssertEquals(..Row(h), "confirmed|0", "a negative wait is none")
+    // Started again an hour later, when it had run for less than it has by now: the last look was another job's.
+    Set $LIST(^Shutter.Group("mark", "answers", "clock"), 3) = 0
+    Do $CLASSMETHOD(..#INDEX, "Poll", ..Profile(), ..At(9000), 60)
+    Do $$$AssertEquals(..Report().state, "judging", "nor is a restart after a short run")
 }
 
 /// It takes twenty matched answers before anything is judged.

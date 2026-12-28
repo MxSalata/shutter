@@ -181,12 +181,12 @@ ClassMethod PurgeOff(now As %String = "", piece As %Integer = {..#PURGE})
 
 /// Compares the machine's clock with IRIS's own running seconds since the last poll. When it moved by more than a minute, judging
 /// waits for as long as it moved and five minutes more. True for the poll that finds it. IRIS starts its seconds again with
-/// itself, so there is nothing to compare after a restart.
+/// itself, so only the job that took the last look can compare with it: after a restart there is nothing to compare.
 ClassMethod ClockMoved(now As %String, running As %Numeric) As %Boolean
 {
     Set was = $GET(^Shutter.Group("mark", "answers", "clock")), moved = 0
-    Set ^Shutter.Group("mark", "answers", "clock") = $LISTBUILD(now, running)
-    If (was '= "") && (running >= $LIST(was, 2)) {
+    Set ^Shutter.Group("mark", "answers", "clock") = $LISTBUILD(now, running, $JOB)
+    If ($LISTGET(was, 3) = $JOB) && (running >= $LISTGET(was, 2)) {
         Set jump = (##class(Shutter.Util.Time).MillisBetween($LIST(was, 1), now) / 1000) - (running - $LIST(was, 2))
         Set moved = $ZABS(jump) > ..#JUMPSECONDS
         If moved Set ^Shutter.Group("mark", "answers", "hold") = $LISTBUILD(..Ago(now, -($ZABS(jump) + 300)), $NUMBER(jump, 0), now)
