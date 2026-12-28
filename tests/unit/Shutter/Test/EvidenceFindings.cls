@@ -65,6 +65,44 @@ Method TestRestrictedDocument()
     }
 }
 
+/// The findings of a document the receiver refused with these words. gone: its message has been deleted since.
+Method OfDocument(status As %String, control As %String, reply As %String, gone As %Boolean = 0, over As %DynamicObject = {{}}) As %DynamicObject
+{
+    Set body = ..Body("MDM^T02^MDM_T02", control, "UT100^^^HOSP^MR", "TXA|1|CN|TX|20261105||||||||D1|||||AU|" _ status), header = ..Delivery(body, 8, 0)
+    Do ..LogRow(header, reply)
+    Set c = ..NewCase(header, control, 0, over)
+    Do:gone ##class(EnsLib.HL7.Message).%DeleteId(body)
+    Quit ##class(Shutter.Util.CaseFindings).Build(c)
+}
+
+/// Field by field, what of a restricted document's refusal is copied: the message's own control id, codes with no long number in them,
+/// places with none, and HL7's tables. Anything else there may be a patient's number or name.
+Method TestRestrictedDocumentFieldByField()
+{
+    Set f = ..OfDocument("V", "RD1", "MSA|AE|RD1|x ERR||PID^1^3^1^4&2|E207^x^HL70357|E ERR||PID^9990000177|47110^x^UTNAME|E ERR||LEE|UTNAME_ALPHA^x^L|E ERR||PID^1^4711|9990000177^x^HL70357777|E"), e = f.reply.errors
+    If '$$$AssertEquals(e.%Size(), 4, "four errors: " _ f.reply.%ToJSON()) Quit
+    Do $$$AssertEquals(f.reply.msa1 _ "|" _ f.reply.msa2 _ "|" _ f.reply.msa3, "AE|RD1|", "its own control id")
+    Do $$$AssertEquals(e.%Get(0).location _ "|" _ e.%Get(0).code _ "|" _ e.%Get(0).table, "PID^1^3^1^4&2|E207|HL70357", "a place, a code and a table")
+    For i = 1:1:3 { Do $$$AssertEquals(e.%Get(i).location _ "|" _ e.%Get(i).code _ "|" _ e.%Get(i).table, "||", "a number or a name where they should be, error " _ (i + 1)) }
+    For said = "9990000177", "RD1 UTNAME" { Do $$$AssertEquals(..OfDocument("V", "RD2", "MSA|AE|" _ said _ "|x").reply.msa2, "", "an MSA-2 that is not its control id: " _ said) }
+}
+
+/// A document whose message is no longer in the engine: whether it was restricted can't be told, so it counts as one, and the findings
+/// say why. An order's words are shown as they were.
+Method TestDocumentThatIsGone()
+{
+    Set reply = "MSA|AE|GD|No such patient UTNAME ERR||PID^1^3|204^x^HL70357|E|||UTNAME unknown"
+    For over = {"Event": "T02"}, {"DocumentJSON": "{}"} {
+        Set f = ..OfDocument("U", "GD", reply, 1, over)
+        Do $$$AssertNotTrue(f.%ToJSON() [ "UTNAME", "no words: " _ over.%ToJSON())
+        Do $$$AssertEquals(f.reply.errors.%Get(0).code _ "|" _ f.reply.msa2, "204|GD", "its codes, and its control id as the case has it")
+        Do $$$AssertTrue(f.custody.words [ "can't be read", "and why: " _ f.custody.words)
+    }
+    Set body = ..Body("ORM^O01^ORM_O01", "GO"), header = ..Delivery(body, 8, 0)
+    Do ..LogRow(header, "MSA|AE|GO|No such patient UTNAME"), ##class(EnsLib.HL7.Message).%DeleteId(body)
+    Do $$$AssertEquals(##class(Shutter.Util.CaseFindings).Build(..NewCase(header, "GO", 0, {"Event": "O01"})).reply.msa3, "No such patient UTNAME", "an order")
+}
+
 /// What a model sees of a case is byte for byte the same with the findings in the evidence and without, and so are the tokens it is given.
 Method TestNoModelSeesThem()
 {

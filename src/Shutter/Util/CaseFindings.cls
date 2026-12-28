@@ -57,10 +57,11 @@ ClassMethod Build(case As Shutter.Store.Case) As %DynamicObject
         }
         If ##class(Shutter.Util.RefusalCause).RefusedOnFeed(case) Set reply = ##class(Shutter.Util.RefusalCause).Answer(ns, hid)
         Set:'$ISOBJECT(reply) reply = ##class(Shutter.Util.ReplyWords).Read(text)
-        Set body = ..Body(ns, hid)
-        If ..IsRestricted(body) {
+        Set body = ..Body(ns, hid), control = ..FieldOf(body, "MSH", 10)
+        If ..IsRestricted(body, case, .unread) {
             // Everyone who works on cases may read this evidence, and the words can hold a name.
-            Set reply = ..CodesOnly(reply), out.custody.words = out.custody.words _ " This document is restricted, so the receiver's words are not copied here: they are in the engine's Message Viewer."
+            Set reply = ..CodesOnly(reply, $SELECT(control = "": case.SourceMessageId, 1: control))
+            Set out.custody.words = out.custody.words _ $SELECT(unread: " Whether this document is restricted can't be read any more", 1: " This document is restricted") _ ", so the receiver's words are not copied here: they are in the engine's Message Viewer."
         }
         Set out.reply = reply
         Set out.character = ##class(Shutter.Util.CharacterFinding).Find(ns, item, hid)
@@ -129,10 +130,13 @@ ClassMethod ObxLine(obx As %DynamicObject) As %String [ Private ]
     Quit obx.sentence
 }
 
-/// Whether a message is a document with a restricted TXA-18, as Shutter.Util.DocumentCase judges it.
-ClassMethod IsRestricted(msg As EnsLib.HL7.Message) As %Boolean [ Private ]
+/// Whether a message is a document with a restricted TXA-18, as Shutter.Util.DocumentCase judges it. unread: the message of a document's
+/// case can't be read any more, so nobody can tell, and it counts as one.
+ClassMethod IsRestricted(msg As EnsLib.HL7.Message, case As Shutter.Store.Case, Output unread As %Boolean) As %Boolean [ Private ]
 {
-    Quit:$ZCONVERT($EXTRACT(..FieldOf(msg,"MSH",9),1,3),"U")'="MDM" 0
+    Set type = $ZCONVERT($EXTRACT(..FieldOf(msg, "MSH", 9), 1, 3), "U"), unread = (type = "") && ##class(Shutter.Util.RefusalCause).IsDocument(case)
+    Quit:unread 1
+    Quit:type'="MDM" 0
     Quit ##class(Shutter.Util.DocumentCase).IsRestricted($ZSTRIP(..FieldOf(msg, "TXA", 18), "<>W"))
 }
 
@@ -148,16 +152,20 @@ ClassMethod FieldOf(msg As EnsLib.HL7.Message, name As %String, field As %Intege
     Quit ""
 }
 
-/// A reply with its codes and places alone. One that doesn't look like a code or a place is the receiver's free text.
-ClassMethod CodesOnly(reply As %DynamicObject) As %DynamicObject [ Private ]
+/// A reply with its codes and places alone, for a restricted document: every field of it is the receiver's text and could hold a number or
+/// a name. Kept are MSA-2 when it is the message's own control id, a code and a place with no number in them of more than three digits,
+/// and a table of HL7's.
+ClassMethod CodesOnly(reply As %DynamicObject, control As %String) As %DynamicObject [ Private ]
 {
-    Set out = {"source": (reply.source), "msa1": "", "msa2": (reply.msa2), "msa3": "", "errors": [], "kind": "no_words", "quote": ""}
+    Set out = {"source": (reply.source), "msa1": "", "msa2": "", "msa3": "", "errors": [], "kind": "no_words", "quote": ""}
     If $LISTFIND($LISTBUILD("AE", "AR", "CE", "CR", "AA", "CA"), $ZSTRIP(reply.msa1, "<>W")) Set out.msa1 = $ZSTRIP(reply.msa1, "<>W")
+    If control '= "", $ZSTRIP(reply.msa2, "<>W") = $ZSTRIP(control, "<>W") Set out.msa2 = reply.msa2
     Set iter = reply.errors.%GetIterator()
     While iter.%GetNext(, .e) {
-        Set code = $SELECT(##class(Shutter.Util.RefusalCause).IsCode($ZSTRIP(e.code, "<>W")): $ZSTRIP(e.code, "<>W"), 1: "")
-        Set place = $SELECT($MATCH(e.location, "[A-Z][A-Z0-9]{2}([\^&~0-9]{0,20})"): e.location, 1: "")
-        Do out.errors.%Push({"location": (place), "code": (code), "code_text": "", "table": ($SELECT($MATCH(e.table, "[A-Za-z0-9]{1,20}"): e.table, 1: "")), "diagnostic": "", "user_message": ""})
+        Set code = $ZSTRIP(e.code, "<>W"), digits = $LENGTH($ZSTRIP(code, "*E'N"))
+        Set:'##class(Shutter.Util.RefusalCause).IsCode(code)||(digits=0)||(digits>3) code = ""
+        Set place = $SELECT($MATCH(e.location, "[A-Z][A-Z0-9]{2}\^[0-9]{1,3}([\^&~][0-9]{0,3}){0,4}"): e.location, 1: "")
+        Do out.errors.%Push({"location": (place), "code": (code), "code_text": "", "table": ($SELECT($MATCH(e.table, "HL7[0-9]{4}"): e.table, 1: "")), "diagnostic": "", "user_message": ""})
         Set one = $SELECT(code = "": "", 1: "code " _ code) _ $SELECT(place = "": "", 1: $SELECT(code = "": "", 1: "; ") _ "at " _ place)
         If one '= "" Set out.kind = "code_only", out.quote = $EXTRACT(out.quote _ $SELECT(out.quote = "": "", 1: "; ") _ one, 1, 300)
     }
