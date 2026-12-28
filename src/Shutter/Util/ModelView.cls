@@ -273,12 +273,24 @@ ClassMethod Assign(case As Shutter.Store.Case, kind As %String, value As %String
     Quit $$$ERROR($$$GeneralError, "No token could be stored for a " _ kind _ " value of case " _ case.CaseId)
 }
 
+/// The most patient numbers and names a message is learnt with. No patient has so many, and the time to learn them grows with their
+/// square, in the one job that serves every case: a message that holds more is refused, so nothing of its case goes to a model.
+Parameter MOST = 500;
+
+/// How many repeats there are to read, counted with those before (held); past MOST an exception, for LearnMessage to catch.
+ClassMethod Within(ByRef held As %Integer, repeats As %Integer) As %Integer [ Private ]
+{
+    Set held = $GET(held) + repeats
+    If held > ..#MOST Throw ##class(%Exception.General).%New("it holds more than " _ ..#MOST _ " patient numbers and names")
+    Quit +repeats
+}
+
 /// The message's identifiers (every PID-3 repetition, typed by PID-3.5), the name parts (PID-5) and the date of birth
 /// (PID-7, as written and as ISO), and for a merge the prior patient's identifiers (MRG-1, every repetition, typed by
 /// CX.5), visit number (MRG-5) and name parts (MRG-7) from every MRG segment, as candidates; returns the kind of the
 /// case's own patient identifier. A name part counts from two letters (a single initial is left: as a token it would
-/// replace every standalone letter of a text). sc is an error when the case names a message that cannot be read, or
-/// reading it failed: its names would then reach a model unreplaced.
+/// replace every standalone letter of a text). sc is an error when the case names a message that cannot be read, reading
+/// it failed or it holds more than MOST: its names would then reach a model unreplaced.
 ClassMethod LearnMessage(case As Shutter.Store.Case, ByRef cand, Output sc As %Status) As %String [ Private ]
 {
     Set kind = "MRN", sc = $$$OK
@@ -289,14 +301,14 @@ ClassMethod LearnMessage(case As Shutter.Store.Case, ByRef cand, Output sc As %S
             Set msg = ##class(EnsLib.HL7.Message).%OpenId(header.MessageBodyId)
             If '$ISOBJECT(msg) Set sc = $$$ERROR($$$GeneralError, "The HL7 message of case " _ case.CaseId _ " cannot be read")
             If $ISOBJECT(msg) {
-                Set reps = +##class(Shutter.Util.OperationKey).Value(msg, "PID", "3(*)")
+                Set reps = ..Within(.held, ##class(Shutter.Util.OperationKey).Value(msg, "PID", "3(*)"))
                 For r = 1:1:reps {
                     Set id = ##class(Shutter.Util.OperationKey).Value(msg, "PID", "3(" _ r _ ").1"), type = $ZCONVERT(##class(Shutter.Util.OperationKey).Value(msg, "PID", "3(" _ r _ ").5"), "U")
                     Continue:id=""
                     Set k = $CASE(type, "MR": "MRN", "NH": "NHS", "NHS": "NHS", "NI": "NHS", : "PID")
                     If id = case.PatientId { Set kind = k } Else { Set cand(k, id) = "" }
                 }
-                Set names = +##class(Shutter.Util.OperationKey).Value(msg, "PID", "5(*)")
+                Set names = ..Within(.held, ##class(Shutter.Util.OperationKey).Value(msg, "PID", "5(*)"))
                 For r = 1:1:names {
                     For c = 1, 2, 3 {
                         Set part = $ZSTRIP(##class(Shutter.Util.OperationKey).Value(msg, "PID", "5(" _ r _ ")." _ c), "<>W")
@@ -315,14 +327,15 @@ ClassMethod LearnMessage(case As Shutter.Store.Case, ByRef cand, Output sc As %S
                 For {
                     Set mrg = msg.FindSegment("MRG", .index)
                     Quit:'$ISOBJECT(mrg)
-                    Set reps = +mrg.GetValueAt("1(*)")
+                    // The segment counts too: one without a number costs the time to find it.
+                    Set reps = ..Within(.held, mrg.GetValueAt("1(*)") + 1) - 1
                     For r = 1:1:reps {
                         Set id = mrg.GetValueAt("1(" _ r _ ").1"), type = $ZCONVERT(mrg.GetValueAt("1(" _ r _ ").5"), "U")
                         If (id '= "") && (id '= case.PatientId) Set cand($CASE(type, "MR": "MRN", "NH": "NHS", "NHS": "NHS", "NI": "NHS", : "PID"), id) = ""
                     }
                     Set visit = $ZSTRIP(mrg.GetValueAt("5.1"), "<>W")
                     If (visit '= "") && (visit '= case.EncounterId) Set cand("VISIT", visit) = ""
-                    Set names = +mrg.GetValueAt("7(*)")
+                    Set names = ..Within(.held, mrg.GetValueAt("7(*)"))
                     For r = 1:1:names {
                         For c = 1, 2, 3 {
                             Set part = $ZSTRIP(mrg.GetValueAt("7(" _ r _ ")." _ c), "<>W")
@@ -333,7 +346,7 @@ ClassMethod LearnMessage(case As Shutter.Store.Case, ByRef cand, Output sc As %S
             }
         }
     } Catch ex {
-        Set sc = $$$ERROR($$$GeneralError, "The message of case " _ case.CaseId _ " could not be read for its identifiers: " _ ex.DisplayString())
+        Set sc = $$$ERROR($$$GeneralError, "The message of case " _ case.CaseId _ " could not be read for its identifiers: " _ $ZSTRIP(ex.DisplayString(), ">W"))
     }
     Quit kind
 }
