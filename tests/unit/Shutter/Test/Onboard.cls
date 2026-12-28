@@ -393,4 +393,13 @@ Method TestTheAnswerFeedsAreChecked()
     Do $$$AssertTrue((problems.%Size() = 1) && (problems.%Get(0) [ "disabled"), "the item is off: " _ problems.%ToJSON())
 }
 
+/// The process is Shutter's and goes with a removal; the service that names it is the site's and stays as it is, so it is said.
+Method TestARemovalSaysWhatStillNamesTheProcess()
+{
+    Set onb = "Shutter.Util.Onboard", taken = ["Ens.Alert", "Shutter Forwarder", "Shutter Lab Answers"]
+    Set read = ..Lab({"targets": "Lab Rule, Shutter Lab Answers"}), lines = $CLASSMETHOD(onb, "StillNamed", read.items, taken)
+    Do $$$AssertTrue((lines.%Size() = 1) && (lines.%Get(0) [ "Lab Answers") && (lines.%Get(0) [ "TargetConfigNames"), "the service and its setting: " _ lines.%ToJSON())
+    Do $$$AssertEquals($CLASSMETHOD(onb, "StillNamed", ..Lab({"targets": "Lab Rule"}).items, taken).%Size(), 0, "nothing names it: nothing said")
+}
+
 }
