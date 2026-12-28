@@ -11,7 +11,10 @@ export const patientNumberWarning = (error: unknown): string =>
     : '';
 
 /** The same question as the person's answer to that: send it as it is. */
-export const asTyped = <T extends object>(ask: T): T & { sendAsTyped: true } => ({ ...ask, sendAsTyped: true });
+export const asTyped = <T extends object>(ask: T): T & { sendAsTyped: true } => ({
+  ...ask,
+  sendAsTyped: true,
+});
 
 /** The line by the box for a question of one's own: what the check does, and what it can't see. */
 export const PATIENT_NUMBER_NOTE =
