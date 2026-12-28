@@ -49,9 +49,16 @@ Method OnAfterOneTest() As %Status
     Quit $SELECT($$$ISERR(sc): sc, 1: reset)
 }
 
-/// The profile in force saved again with these receivers' kinds ({name: kind}): a name it doesn't have is added, and an
-/// empty kind takes the receiver out. Returns the new version.
+/// The profile in force saved again with these receivers' kinds. Returns the new version.
 Method Save(kinds As %DynamicObject) As %Integer
+{
+    Do $$$AssertStatusOK(##class(Shutter.Store.SiteProfile).Store(..With(kinds).%ToJSON(), "unit test", "ut", "", .version), "the site profile is saved with " _ kinds.%ToJSON())
+    Quit version
+}
+
+/// The profile in force with these receivers' kinds ({name: kind}): a name it doesn't have is added, and an empty kind takes the
+/// receiver out.
+ClassMethod With(kinds As %DynamicObject) As %DynamicObject
 {
     Set profile = ##class(Shutter.Store.SiteProfile).Current(), receivers = []
     Do profile.%Remove("version")
@@ -71,8 +78,7 @@ Method Save(kinds As %DynamicObject) As %Integer
         Do receivers.%Push({"name": (name), "tier": 2, "category": (kind)})
     }
     Set profile.receivers = receivers
-    Do $$$AssertStatusOK(##class(Shutter.Store.SiteProfile).Store(profile.%ToJSON(), "unit test", "ut", "", .version), "the site profile is saved with " _ kinds.%ToJSON())
-    Quit version
+    Quit profile
 }
 
 /// A version of the profile this test stored, dated some minutes ago.
@@ -430,6 +436,29 @@ Method TestADecisionWaitsForASaveUnderWay()
     Do $$$AssertEquals($TLEVEL, 0, "no transaction is left open")
     Do ..LetTheProfileGo()
     Do $$$AssertEquals(..Propose(id, "resume", , .changes, .detail), "", "once it is written the proposal goes: " _ detail)
+}
+
+/// And the other way round: a person's save (R19) works out under that lock what it does to the entries that apply. One that was
+/// suspended when the person looked, and was resumed before they saved, is among them, so nothing is stored until it was read.
+Method TestASaveReadsAnEntryResumedSince()
+{
+    Set store = "Shutter.Store.SiteProfile", id = ..SuspendedEntry(), sent = ..With({"UT Kind Ward": "orders_results"})
+    Do $$$AssertEquals(##class(Shutter.Catalogue.SiteEntry).KindChanges($CLASSMETHOD(store, "Current"), sent).%Size(), 0, "a suspended entry gives the save nothing to read")
+    Do ..Proved(id, "resume")
+    Do $$$AssertEquals(..Propose(id, "resume", , .changes, .detail), "", "its resumption is proposed: " _ detail)
+    Do $$$AssertEquals(..Decide(id, , .changes, .detail), "", "and approved: " _ detail)
+    Set version = $CLASSMETHOD(store, "Current").version
+    Set sc = $CLASSMETHOD(store, "Store", sent.%ToJSON(), "api", "ut", version, .current, [], .kinds)
+    Do $$$AssertTrue($$$ISERR(sc) && ($SYSTEM.Status.GetErrorText(sc) [ "kind_change_unread"), "the save that names nothing read is refused: " _ $SYSTEM.Status.GetErrorText(sc))
+    Set expected = [{"entry": (id), "receiver": (..#FIRST), "change": "leaves"}].%ToJSON(), listed = []
+    If $ISOBJECT($GET(kinds)) { Set iter = kinds.%GetIterator() While iter.%GetNext(, .item) { Do listed.%Push({"entry": (item.entry), "receiver": (item.receiver), "change": (item.change)}) } }
+    Do $$$AssertEquals(listed.%ToJSON(), expected, "with what it would do")
+    Do $$$AssertEquals($CLASSMETHOD(store, "Current").version, version, "nothing is stored")
+    Do $$$AssertEquals($DATA(^$LOCK("^Shutter.SiteProfile")), 0, "and no lock is left")
+    Set sc = $CLASSMETHOD(store, "Store", sent.%ToJSON(), "api", "ut", version - 1, .current, [], .kinds)
+    Do $$$AssertTrue($$$ISERR(sc) && ($SYSTEM.Status.GetErrorText(sc) [ "stale_version") && '$ISOBJECT($GET(kinds)), "one of an older profile is stale before anything is listed")
+    Do $$$AssertStatusOK($CLASSMETHOD(store, "Store", sent.%ToJSON(), "api", "ut", version, .current, [(id)], .kinds), "naming the entry read, it goes")
+    Do $$$AssertEquals(current, version + 1, "as the next version")
 }
 
 /// The profile's lock held in a process of its own until ^Shutter.Test.SiteProfileLock says release (two minutes at most).

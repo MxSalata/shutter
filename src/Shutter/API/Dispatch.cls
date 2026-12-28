@@ -1693,32 +1693,22 @@ ClassMethod SiteProfilePut() As %Status
     }
     Set problem = ##class(Shutter.Store.SiteProfile).Validate(body)
     If problem '= "" Quit ..Fail("400 Bad Request", "bad_request", "The profile is not valid (CONTRACTS 6.4): " _ problem)
-    // A save of a profile that has moved since the caller read it is stale before anything else is said of it: R19's list
-    // below is of what this save does to the profile in force, which the caller has not read. The store checks the
-    // version again under its lock.
-    Set inForce = ##class(Shutter.Store.SiteProfile).Current(), row = ##class(Shutter.Store.SiteProfile).Row()
-    Set stored = $SELECT($ISOBJECT(row): +row.Version, 1: 0)
-    Kill row
-    If (expected '= "") && (+expected '= stored) {
-        Set extra = {} Set extra.currentVersion = stored
-        Quit ..Fail("409 Conflict", "stale_version", "expectedVersion is not the stored profile's version", extra)
-    }
-    // A changed kind can take a receiver out of, or into, the pattern of one of the site's own entries that reads it, or
-    // widen one: the save waits for a person to have read each such change (R19).
-    Set kinds = ##class(Shutter.Catalogue.SiteEntry).KindChanges(inForce, body)
-    Set refused = ##class(Shutter.Catalogue.SiteEntry).KindChangeRefusal(kinds, read)
-    If refused '= "" {
-        Set extra = {}
-        Set extra.kindChanges = kinds
-        Quit ..Fail("409 Conflict", "kind_change_unread", refused, extra)
-    }
-    // The store checks the version under its own lock, so the check and the write are one step.
-    Set sc = ##class(Shutter.Store.SiteProfile).Store(body.%ToJSON(), "api", $USERNAME, expected, .current)
-    If $$$ISERR(sc) && ($SYSTEM.Status.GetErrorText(sc) [ "stale_version") {
+    // The store checks the rest under its own lock, so the checks and the write are one step. A save of a profile that has moved
+    // since the caller read it is stale before anything else is said of it: R19's list is of what this save does to the profile
+    // in force, which the caller has not read. Then a changed kind, which can take a receiver out of, or into, the pattern of
+    // one of the site's own entries that reads it, or widen one, waits for a person to have read each such change.
+    Set sc = ##class(Shutter.Store.SiteProfile).Store(body.%ToJSON(), "api", $USERNAME, expected, .current, read, .kinds)
+    Set problem = $SELECT($$$ISERR(sc): $SYSTEM.Status.GetErrorText(sc), 1: "")
+    If problem [ "stale_version" {
         Set extra = {} Set extra.currentVersion = +current
         Quit ..Fail("409 Conflict", "stale_version", "expectedVersion is not the stored profile's version", extra)
     }
-    If $$$ISERR(sc) Quit ..Fail("500 Internal Server Error", "store_failed", $SYSTEM.Status.GetErrorText(sc))
+    If problem [ "kind_change_unread" {
+        Set extra = {}
+        Set extra.kindChanges = kinds
+        Quit ..Fail("409 Conflict", "kind_change_unread", ##class(Shutter.Catalogue.SiteEntry).KindChangeRefusal(kinds, read), extra)
+    }
+    If problem '= "" Quit ..Fail("500 Internal Server Error", "store_failed", problem)
     Quit ..SiteProfileGet()
 }
 

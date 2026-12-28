@@ -131,10 +131,13 @@ ClassMethod Row() As Shutter.Store.SiteProfile
     Quit ..%OpenId(id)
 }
 
-/// Store a profile (JSON text) as the current one, with the next version.
-ClassMethod Store(json As %String, source As %String = "", user As %String = "", expectedVersion As %String = "", Output currentVersion As %Integer) As %Status
+/// Store a profile (JSON text) as the current one, with the next version. With <var>read</var>, a list of site entry ids, the
+/// save waits for a person to have read what it does to the site's own entries (R19): when an entry not on the list is among
+/// <var>kinds</var> (SiteEntry.KindChanges), nothing is stored and the status says kind_change_unread. An expectedVersion that is
+/// not the stored one comes before that, as stale_version.
+ClassMethod Store(json As %String, source As %String = "", user As %String = "", expectedVersion As %String = "", Output currentVersion As %Integer, read As %DynamicArray = "", Output kinds As %DynamicArray) As %Status
 {
-    Set currentVersion = 0
+    Set currentVersion = 0, kinds = ""
     Set p = ##class(Shutter.Util.Json).Parse(json, .sc)
     If '$ISOBJECT(p) || $$$ISERR(sc) Quit $$$ERROR($$$GeneralError, "The profile is not a JSON object")
     Set problem = ..Validate(p)
@@ -150,6 +153,11 @@ ClassMethod Store(json As %String, source As %String = "", user As %String = "",
             Set currentVersion = +row.Version
             Set sc = $$$ERROR($$$GeneralError, "stale_version")
             Quit
+        }
+        // Under the lock no entry applies again (SiteEntry.ResumeRead), so the list has every entry this save meets.
+        If $ISOBJECT(read) {
+            Set kinds = ##class(Shutter.Catalogue.SiteEntry).KindChanges(..Current(), p)
+            If ##class(Shutter.Catalogue.SiteEntry).KindChangeRefusal(kinds, read) '= "" Set currentVersion = +row.Version, sc = $$$ERROR($$$GeneralError, "kind_change_unread") Quit
         }
         Set oldMode = ##class(Shutter.Util.RecoveryControl).ModeOfJson(row.Json), newMode = ##class(Shutter.Util.RecoveryControl).ModeOfProfile(p)
         Set sc = ..WriteRow(row, p.%ToJSON(), source, user, row.Version + 1)

@@ -1451,7 +1451,8 @@ it got there, can authorise a write or a closure.
   (`Shutter.Catalogue.SiteEntry.KindChanges`, read from the rows and the fixtures' stored cases as the recheck reads them,
   with no recheck run). While anything is listed, `PUT /site-profile` needs `kindChangesRead`, the ids of every listed
   entry, which the review sends with its tick; otherwise it answers 409 `kind_change_unread` with `kindChanges`
-  (`[{entry, title, receiver, from, to, change, case}]`) and stores nothing (`KindChangeRefusal`). An unread entry with no
+  (`[{entry, title, receiver, from, to, change, case}]`) and stores nothing (`KindChangeRefusal`). The list is made as the
+  profile is stored, under the lock that a resumption shares (21.11, v1.76), so an entry resumed since the review is on it. An unread entry with no
   id is never taken as read. A save whose `expectedVersion` is not the stored version is 409 `stale_version` before R19 is
   read, since the list is of what the save does to the profile in force. The web's port (`kindChanges.ts`) knows a
   fixture's case is gone only from the entry's review notes, so it may say `widens` where the core says `leaves`; the
