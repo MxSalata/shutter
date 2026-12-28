@@ -23,6 +23,12 @@ Parameter SETTINGS = "Target:Basic,PageLink:Basic";
 
 Method OnProcessInput(pInput As %RegisteredObject, Output pOutput As %RegisteredObject) As %Status
 {
+    Quit ..Poll(##class(Shutter.Util.Time).NowUTC())
+}
+
+/// One poll. The poll is the only clock here: now is given, so a test needs no waiting.
+Method Poll(now As %String) As %Status
+{
     Set sc = $$$OK
     Try {
         Set mark = $GET(^Shutter.OutageMail("mark"))
@@ -34,7 +40,7 @@ Method OnProcessInput(pInput As %RegisteredObject, Output pOutput As %Registered
         }
         Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT ID, OutageId, Kind FROM Shutter_Store.OutageEvent WHERE ID > ? ORDER BY ID", mark)
         While rs.%Next() {
-            Do ..One(rs.%Get("OutageId"), rs.%Get("Kind"))
+            Do ..One(rs.%Get("OutageId"), rs.%Get("Kind"), now)
             Set ^Shutter.OutageMail("mark") = rs.%Get("ID")
         }
     } Catch err {
@@ -44,7 +50,7 @@ Method OnProcessInput(pInput As %RegisteredObject, Output pOutput As %Registered
 }
 
 /// One event: an email when its state is one the receiver's mail.on names and none went in the last MINUTES minutes.
-Method One(outageId As %String, kind As %String)
+Method One(outageId As %String, kind As %String, now As %String)
 {
     Set state = ..StateOf(kind)
     Quit:state=""
@@ -53,7 +59,6 @@ Method One(outageId As %String, kind As %String)
     Set entry = ##class(Shutter.Store.SiteProfile).Receiver(row.Receiver)
     Set mail = $SELECT($ISOBJECT(entry) && (entry.%GetTypeOf("mail") = "object"): entry.mail, 1: "")
     Quit:'$ISOBJECT(mail)
-    Set now = ##class(Shutter.Util.Time).NowUTC()
     Quit:'..Due(state, mail.%Get("on"), $GET(^Shutter.OutageMail("sent", row.Receiver)), now)
     Set email = ..Compose(##class(Shutter.API.Outages).One(row), state, ..PageLink)
     Set to = ""
