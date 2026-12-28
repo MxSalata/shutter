@@ -514,7 +514,7 @@ ClassMethod UsableAnswer(case As Shutter.Store.Case, response As Shutter.Bridge.
 {
     Set why = ""
     If (response.Status '= "ok") || (response.ResultJSON = "") Set why = "The agent answered " _ response.Status _ $SELECT(response.Error '= "": ": " _ $EXTRACT(response.Error, 1, 1200), 1: "") Quit ""
-    Set restored = ##class(Shutter.Util.ModelView).Restore(case, response.ResultJSON)
+    Set restored = ##class(Shutter.Util.ModelView).RestoreJSON(case, response.ResultJSON)
     Set answer = ##class(Shutter.Util.Json).Parse(restored, .psc)
     If '$ISOBJECT(answer) || $$$ISERR(psc) || 'answer.%IsA("%Library.DynamicObject") Set why = "The agent's result is not a JSON object" Quit ""
     Quit answer

@@ -6,6 +6,7 @@ import { http, HttpResponse } from 'msw';
 import { isValidElement, useEffect, useRef, type ReactElement } from 'react';
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useUnconfirmedSignOuts } from '@/api/signOut';
 import { resetAssistantForTests } from '@/features/assistant/store';
 import { resetMock } from '@/mocks/handlers';
 import { server } from '@/mocks/node';
@@ -50,6 +51,37 @@ describe('the shell', () => {
     resetMock('approver');
     resetAssistantForTests();
     localStorage.setItem(LIVE_WELCOME_KEY, 'seen');
+  });
+
+  it('says on the sign-in page when the server did not confirm the sign-out from the user menu', async () => {
+    server.use(http.delete('/api/shutter/session', () => HttpResponse.json({ error: 'x' }, { status: 503 })));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createMemoryRouter(routes, { initialEntries: ['/health'] });
+    render(
+      <MantineProvider theme={theme}>
+        <QueryClientProvider client={client}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Signed in as approver' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The server did not confirm that you are signed out.',
+    );
+    expect(router.state.location.pathname).toBe('/login');
+    // Nothing the shell had read is kept for the next person
+    await waitFor(() =>
+      expect(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.queryKey[0])
+          .sort(),
+      ).toEqual(['health', 'me']),
+    );
+    useUnconfirmedSignOuts.setState({ count: 0 });
   });
 
   it('links to the page inside IRIS on a demo instance, in a new tab, apart from the sections', async () => {

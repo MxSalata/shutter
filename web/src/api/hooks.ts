@@ -2,6 +2,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { api, newIdempotencyKey, seg } from './client';
 import { resolveCan } from './can';
 import { takeEndedSession } from './endedSession';
+import { useUnconfirmedSignOuts } from './signOut';
 import { isApiError } from '@/lib/errors';
 import {
   CLOSED_STATES,
@@ -143,13 +144,17 @@ export const SIGNED_OUT = 'shutter:signed-out';
 export function useSignOut() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => api.del<unknown>('/session'),
+    // A server that hangs is one that did not confirm: the page is not left open behind it
+    mutationFn: () => api.del<unknown>('/session', { signal: AbortSignal.timeout(15_000) }),
     // Whatever the server answered, this browser forgets everything it showed. The guide (trial pages only) hears
     // SIGNED_OUT, closes and drops its copy in memory; the place stored on the device stays, like the appearance.
-    onSettled: () => {
+    onSettled: (_answer, error) => {
       window.dispatchEvent(new Event(SIGNED_OUT));
       client.clear();
       client.setQueryData(keys.me, null);
+      // A 401 confirms it as well: there is no session. After any other error there may still be one (LoginPage says so)
+      const confirmed = !error || (isApiError(error) && error.isUnauthorized);
+      useUnconfirmedSignOuts.setState((s) => ({ count: confirmed ? 0 : s.count + 1 }));
     },
   });
 }

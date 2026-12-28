@@ -1,11 +1,14 @@
 /// What a model may see of a case (T27, the rule of 19 Oct): the evidence and every tool result pass through
-/// Reduce before they leave IRIS, and the model's findings, plan and text pass through Restore before they are stored.
+/// Reduce before they leave IRIS, and what the model says comes back through RestoreJSON (its findings, plan or answer) or
+/// RestoreText (its words and its error) before it is stored.
 /// Reduce rebuilds the object from allowlists chosen by each node's shape (the summary, the operation, the message,
 /// the validation, a receiver's body, a history entry, a receipt, the failure, a timeline row, the route) and a denylist
 /// of demographic keys everywhere else; replaces each OBX or NTE note by a flag (unless the site profile allows the
 /// text); and replaces every identifier of the case (MRN, NHS number, other patient identifiers, encounter ids, visit
 /// numbers, the name parts and the date of birth) by the case's token for it (Shutter.Store.CaseToken) inside every
-/// string value, wherever the value stands: a field, an operation key, a history entry, a timeline row, an error echo.
+/// string value, wherever the value stands: a field, an operation key, a history entry, a timeline row, an error echo, and
+/// whatever it is joined to there (Shutter.Util.ValueMatch). A token stands only where the way back from it gives exactly what
+/// stood there; anything else that holds a value of the case, such as a longer number, gets a mark that says withheld.
 /// The map is built once per case by Learn, in the business process, in a canonical order; Reduce only reads it. The
 /// view fails closed: when Learn cannot read the message or store a token it returns an error and the workflow sends
 /// nothing, and Reduce refuses a case whose own identifiers have no tokens. Values of three characters or more are
@@ -65,34 +68,43 @@ Parameter IDKEYS = ",patient_id:PID,encounter_id:ENC,encounter:ENC,visit_number:
 /// Strings that come from outside and are kept: capped, and flagged when they read like an instruction.
 Parameter OUTSIDEKEYS = ",text,error,message,detail,";
 
-/// The token syntax, for the way back.
-Parameter TOKENRE = "(MRN|NHS|PID|ENC|VISIT|NAME|DOB)-T[0-9]+";
+/// The token syntax, for the way back. All its digits are taken, so MRN-T1 is not the start of MRN-T12, and no kind ends in the
+/// name of another, so what stands before a token does not matter.
+Parameter TOKENRE = "(?:MRN|NHS|PID|ENC|VISIT|NAME|DOB)-T[0-9]+";
+
+/// What may follow a token: how the text wrote the letters of the value, when not as the message does; and "exact" where what
+/// comes next would be read as a part of the token (LEWIS2 is NAME-T1(exact)2, not the name of NAME-T12).
+Parameter HOW = "\((?:exact|lowercase|uppercase|titlecase)\)";
+
+/// What no value is looked for in: a digest; and, unless a value is written as a part of it, a date with its time, where the
+/// digits of a short number would be found by chance.
+Parameter DIGEST = "sha256:[0-9A-Fa-f]{64}";
+
+Parameter MOMENT = "(?<![0-9])(?:19|20)[0-9]{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])(?:[T ][0-2][0-9]:[0-5][0-9](?::[0-5][0-9](?:\.[0-9]+)?)?(?:Z|[+-][0-9]{2}:?[0-9]{2})?)?(?![0-9])";
+
+/// Characters that show nothing or turn a line round: zero-width characters and the bidirectional controls.
+Parameter HIDDEN = "[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]";
+
+/// The private characters, as a symbol font leaves them in a text: the matcher takes them for places already hidden.
+Parameter SYMBOLS = "[\uE000-\uF8FF]";
 
 // ---- what leaves ----
 
-/// The model-facing copy of an object of the case. The original is not touched; the map is read, never extended.
-ClassMethod Reduce(case As Shutter.Store.Case, obj As %DynamicAbstractObject) As %DynamicAbstractObject
+/// The model-facing copy of an object of the case. The original is not touched; the map is read, never extended. An object goes
+/// through once: a second pass would take the tokens of the first for text from outside. alone: only what stands by itself gets
+/// its token, for the publisher (Shutter.Publish.Answers), which hides everything else by its own rules and restores nothing.
+ClassMethod Reduce(case As Shutter.Store.Case, obj As %DynamicAbstractObject, alone As %Boolean = 0) As %DynamicAbstractObject
 {
     If '$ISOBJECT(obj) Quit obj
     Set copy = ##class(%DynamicAbstractObject).%FromJSON(obj.%ToJSON())
     Set freeText = ##class(Shutter.Store.SiteProfile).ModelFreeText()
-    Kill map, byValue
-    Set list = ##class(Shutter.Store.CaseToken).Map(case)
-    For i = 1:1:$LISTLENGTH(list) { Set e = $LIST(list, i), map(i) = e, byValue($LIST(e, 2)) = $LIST(e, 1) }
-    Set map = $LISTLENGTH(list)
+    Do ..Load(case, .map)
+    If alone Set map("alone") = 1
     // Fail closed: a case whose own patient or encounter has no token was never learnt, or not completely.
     For value = case.PatientId, case.EncounterId {
-        If ##class(Shutter.Store.CaseToken).Accepts("", value) && '$DATA(byValue(value)) Return {"error": ("The identifiers of case " _ case.CaseId _ " have no tokens yet, so nothing of it is shown to a model")}
+        If ##class(Shutter.Store.CaseToken).Accepts("", value) && '$DATA(map("value", value)) Return {"error": ("The identifiers of case " _ case.CaseId _ " have no tokens yet, so nothing of it is shown to a model")}
     }
-    Quit ..Walk(copy, "", freeText, .map, .byValue)
-}
-
-/// Reduce, on JSON text.
-ClassMethod ReduceJSON(case As Shutter.Store.Case, json As %String) As %String
-{
-    Set obj = ##class(Shutter.Util.Json).Parse(json, .sc)
-    If '$ISOBJECT(obj) || $$$ISERR(sc) Quit ..Tokenise(case, json)
-    Quit ..Reduce(case, obj).%ToJSON()
+    Quit ..Walk(copy, "", freeText, .map)
 }
 
 /// What the model would see of a case's current evidence, as JSON: for the app, a test and the terminal. Learns the
@@ -110,19 +122,19 @@ ClassMethod Preview(caseId As %String) As %String [ SqlProc ]
     Quit ..Reduce(case, summary).%ToJSON()
 }
 
-/// The rebuild: allowlists by shape, the denylist everywhere, notes flagged, identifiers replaced in string values and
-/// in numbers equal to an identifier, outside strings capped and flagged.
-ClassMethod Walk(node As %DynamicAbstractObject, parentKey As %String, freeText As %Boolean, ByRef map, ByRef byValue) As %DynamicAbstractObject [ Private ]
+/// The rebuild: allowlists by shape, the denylist everywhere, notes flagged, identifiers replaced in string values, in
+/// numbers and in a key with a digit in it (a key without one may be a word that is also a name), outside strings capped and
+/// flagged.
+ClassMethod Walk(node As %DynamicAbstractObject, parentKey As %String, freeText As %Boolean, ByRef map) As %DynamicAbstractObject [ Private ]
 {
     If '$ISOBJECT(node) Quit node
     If node.%IsA("%DynamicArray") {
         Set out = [], iter = node.%GetIterator()
         While iter.%GetNext(.i, .v) {
             Set type = node.%GetTypeOf(i)
-            If (type = "object") || (type = "array") { Do out.%Push(..Walk(v, parentKey, freeText, .map, .byValue)) }
-            ElseIf type = "string" { Do out.%Push(..TokeniseWith(v, .map)) }
-            ElseIf type = "number" { If $DATA(byValue(v)) { Do out.%Push(byValue(v)) } Else { Do out.%Push(v, "number") } }
-            Else { Do out.%Push(v, type) }
+            If (type = "object") || (type = "array") { Do out.%Push(..Walk(v, parentKey, freeText, .map)) Continue }
+            If type = "string" { Set v = ..TokeniseWith(v, .map) } ElseIf type = "number" { Set v = ..NumberWith(v, .map, .type) }
+            Do out.%Push(v, type)
         }
         Quit out
     }
@@ -132,21 +144,23 @@ ClassMethod Walk(node As %DynamicAbstractObject, parentKey As %String, freeText 
         Set lkey = $ZCONVERT(key, "L"), type = node.%GetTypeOf(key)
         Continue:(..#DENYLIST [ ("," _ lkey _ ","))
         Continue:((keep '= "") && '(keep [ ("," _ lkey _ ",")))
+        If key?.E1N.E Set key = ..TokeniseWith(key, .map)
         If (lkey = "notes") && (type = "array") {
             Do out.%Set(key, ..FlagNotes(v, freeText, .map))
             Continue
         }
         If (type = "object") || (type = "array") {
-            Do out.%Set(key, ..Walk(v, lkey, freeText, .map, .byValue))
+            Do out.%Set(key, ..Walk(v, lkey, freeText, .map))
         } ElseIf type = "string" {
             Set s = ..TokeniseWith(v, .map)
             If ..#OUTSIDEKEYS [ ("," _ lkey _ ",") {
-                Set s = $EXTRACT(s, 1, 1000)
+                Set s = ..Cut(s, 1000)
                 If ..InstructionLike(s) Do out.%Set("instruction_like", 1, "boolean")
             }
-            Do out.%Set(key, s)
+            Do out.%Set(key, s, "string")
         } ElseIf type = "number" {
-            If $DATA(byValue(v)) { Do out.%Set(key, byValue(v)) } Else { Do out.%Set(key, v, "number") }
+            Set v = ..NumberWith(v, .map, .type)
+            Do out.%Set(key, v, type)
         } Else {
             Do out.%Set(key, v, type)
         }
@@ -187,7 +201,11 @@ ClassMethod FlagNotes(notes As %DynamicArray, freeText As %Boolean, ByRef map) A
     While iter.%GetNext(.i, .note) {
         Set flag = {}, text = "", vtype = ""
         If $ISOBJECT(note) {
-            For k = "segment", "position", "observation_id", "value_type" { If note.%IsDefined(k) Do flag.%Set(k, note.%Get(k), note.%GetTypeOf(k)) }
+            For k = "segment", "position", "observation_id", "value_type" {
+                Continue:'note.%IsDefined(k)
+                Set type = note.%GetTypeOf(k), v = note.%Get(k)
+                Do flag.%Set(k, $SELECT(type = "string": ..TokeniseWith(v, .map), 1: v), type)
+            }
             Set text = ##class(Shutter.Util.Json).Str(note, "text"), vtype = $ZCONVERT(##class(Shutter.Util.Json).Str(note, "value_type"), "U")
         } Else {
             Set text = note
@@ -195,7 +213,7 @@ ClassMethod FlagNotes(notes As %DynamicArray, freeText As %Boolean, ByRef map) A
         Do flag.%Set("free_text_present", text '= "", "boolean")
         Do flag.%Set("instruction_like", ..InstructionLike(text), "boolean")
         If freeText && (text '= "") && (vtype '= "ED") && (vtype '= "RP") {
-            Set flag.text = $EXTRACT(..TokeniseWith(text, .map), 1, 500)
+            Set flag.text = ..Cut(..TokeniseWith(text, .map), 500)
         } Else {
             Set flag.note = $SELECT((vtype = "ED") || (vtype = "RP"): "A binary or reference value; it is never sent", 1: "The text stays in IRIS; it is not sent")
         }
@@ -355,54 +373,260 @@ ClassMethod Collect(node As %DynamicAbstractObject, ByRef cand, case As Shutter.
 
 // ---- the replacement ----
 
-/// Every identifier of the case replaced by its token in a text (the map read for this call).
-ClassMethod Tokenise(case As Shutter.Store.Case, text As %String) As %String
+/// The case's map as one call reads it: map(i) = $LISTBUILD(token, value, kind), longest value first; and from each side to the
+/// other, map("value", value) = token and map("token", token) = the value as a person reads it, without the characters that show
+/// nothing or turn a line round.
+ClassMethod Load(case As Shutter.Store.Case, Output map) [ Private ]
 {
     Kill map
-    Set list = ##class(Shutter.Store.CaseToken).Map(case)
-    For i = 1:1:$LISTLENGTH(list) { Set map(i) = $LIST(list, i) }
-    Set map = $LISTLENGTH(list)
-    Quit ..TokeniseWith(text, .map)
+    Set map = 0
+    Quit:'$ISOBJECT(case)
+    Set list = ##class(Shutter.Store.CaseToken).Map(case), map = $LISTLENGTH(list), map("until") = ##class(Shutter.Util.ValueMatch).Until()
+    For i = 1:1:map {
+        Set map(i) = $LIST(list, i), token = $LIST(map(i), 1), value = $LIST(map(i), 2)
+        Set map("value", value) = token, map("token", token) = ..Replaced(value, ..#HIDDEN, "")
+    }
 }
 
-ClassMethod TokeniseWith(text As %String, ByRef map) As %String [ Private ]
+/// A text of the case, or a question a person typed about it, as a model may read it (the map read for this call). A token a
+/// person typed is left: it means to them what it means to the model.
+ClassMethod Tokenise(case As Shutter.Store.Case, text As %String) As %String
 {
-    If text = "" Quit text
-    // Whatever the case from three characters; a two-letter name part only as written.
-    For i = 1:1:+$GET(map) { Set text = ..ReplaceBounded(text, $LIST(map(i), 2), $LIST(map(i), 1), $LENGTH($LIST(map(i), 2)) > 2) }
+    Do ..Load(case, .map)
+    Quit ..TokeniseWith(text, .map, 1)
+}
+
+/// A text with every value of the case out of it. The values are taken longest first, each before a shorter one that may be a
+/// part of it: where one stands as it is written, in any letter case, its token goes in (PutTokens); where a text writes it in
+/// any other way the matcher knows, such as a longer number that holds it or its digits in groups, all of that is withheld, so
+/// no half of a number is left and none comes back wrong.
+/// What looks like a token but came from outside is none: it is withheld, or a value would be put in its place on the way back.
+ClassMethod TokeniseWith(text As %String, ByRef map, typed As %Boolean = 0) As %String [ Private ]
+{
+    If ($LENGTH(text) < 2) || '$GET(map) Quit text
+    If $DATA(map("alone")) {
+        For i = 1:1:map { Set text = ..ReplaceBounded(text, $LIST(map(i), 2), $LIST(map(i), 1), $LENGTH($LIST(map(i), 2)) > 2) }
+        Quit text
+    }
+    // Two copies of the text, of its own length, so a place in one is the same place in the other and in the text. What is taken
+    // is filled with a private character, which no pattern knows; one that was in the text is a space in both.
+    Set t = text, t("written") = ..Filled(..Replaced(text, ..#SYMBOLS, " "), ..#DIGEST), t("any") = ..Filled(t("written"), ..#MOMENT)
+    If 'typed Do ..Withhold(.t, "written", ..#TOKENRE _ "(?:" _ ..#HOW _ ")?", "(withheld)")
+    // From here on, once the time for the view is over, a text that may hold a value is withheld.
+    Set t("until") = $GET(map("until"))
+    Do ##class(Shutter.Util.ValueMatch).Look(t("written"), .look)
+    For i = 1:1:map {
+        Set value = ..Replaced($LIST(map(i), 2), ..#SYMBOLS, " "), kind = $LIST(map(i), 3)
+        Continue:'##class(Shutter.Util.ValueMatch).MayHold(.look, value)
+        Set here(i) = ""
+        Continue:$DATA(map(i,"written"))
+        Set map(i, "written") = ##class(Shutter.Util.ValueMatch).Written(value, kind), map(i, "any") = ##class(Shutter.Util.ValueMatch).PatternsOf(value, kind)
+        Set map(i, "mark") = $SELECT(kind = "DOB": "(date withheld)", value?.E1N.E: "(number withheld)", 1: "(name withheld)")
+    }
+    Set i = ""
+    For {
+        Set i = $ORDER(here(i))
+        Quit:i=""
+        Do ..PutTokens(.t, map(i), map(i, "written"))
+        For p = 1:1:$LISTLENGTH(map(i, "any")) { Do ..Withhold(.t, "any", $LIST(map(i, "any"), p), map(i, "mark"), .map, .here, i) }
+    }
+    // What is still there of any of them waited for a value that did not take it, or is in letters no word says.
+    For {
+        Set i = $ORDER(here(i))
+        Quit:i=""
+        Do ..Withhold(.t, "written", map(i, "written"), map(i, "mark"))
+        For p = 1:1:$LISTLENGTH(map(i, "any")) { Do ..Withhold(.t, "any", $LIST(map(i, "any"), p), map(i, "mark")) }
+    }
+    Set out = "", pos = 1, at = ""
+    For {
+        Set at = $ORDER(t("taken", at), 1, place)
+        Quit:at=""
+        Set out = out _ $EXTRACT(text, pos, at - 1) _ $LIST(place, 2), pos = $LIST(place, 1)
+    }
+    Quit out _ $EXTRACT(text, pos, *)
+}
+
+/// The token of one value wherever it stands as it is written, when the way back from it gives these very characters: with a
+/// word for its letters when they are not the message's own. A place no word describes stays, for Withhold.
+ClassMethod PutTokens(ByRef t, one As %List, pattern As %String) [ Private ]
+{
+    Set token = $LIST(one, 1), value = $LIST(one, 2), pos = 1
+    For {
+        Set at = $LOCATE(t("written"), pattern, pos, after)
+        Quit:at=0
+        Set pos = after, how = "", found = $EXTRACT(t, at, after - 1)
+        If found = value {
+            If $LOCATE($EXTRACT(t, after, after + 10), "^(?:[0-9]|" _ ..#HOW _ ")") Set how = "(exact)"
+        } Else {
+            For word = "lowercase", "uppercase", "titlecase" { If found = ..InLetters(value, word) Set how = "(" _ word _ ")" Quit }
+            Continue:how=""
+        }
+        Do ..Take(.t, at, after, token _ how)
+    }
+}
+
+/// The mark for every place a pattern finds in one of the copies, and for the rest of the text where its search stopped. While
+/// other values wait for their turn (map, here and the value's own i given), a place is left that belongs to one of them (Waits),
+/// and one with a "^" in it: the fields of an operation key or of a message are not one number written in groups.
+ClassMethod Withhold(ByRef t, which As %String, pattern As %String, mark As %String, ByRef map, ByRef here, i As %Integer = "") [ Private ]
+{
+    Do ##class(Shutter.Util.ValueMatch).Places(t(which), pattern, .place, $GET(t("until")))
+    For n = 1:1:place {
+        Set at = $LIST(place(n), 1), after = $LIST(place(n), 2), found = $LIST(place(n), 3)
+        If (i '= "") && (found '= "") Continue:(found["^")||..Waits(.t,at,after,.map,.here,i)
+        Do ..Take(.t, at, after, mark)
+    }
+}
+
+/// Whether a place found for one value belongs to a later one: it is a part of where that one stands as it is written (the
+/// digits of V00778899-1 in V00778899), or it only adds letters or marks to it ("MRN 100234", when both MRN-100234 and 100234 are
+/// the case's).
+ClassMethod Waits(ByRef t, at As %Integer, after As %Integer, ByRef map, ByRef here, i As %Integer) As %Boolean [ Private ]
+{
+    For {
+        Set i = $ORDER(here(i))
+        Return:i="" 0
+        // As much of the text around the place as this value and what its pattern looks at beside it can reach.
+        Set size = $LENGTH($LIST(map(i), 2)) + 8, from = $SELECT(at > size: at - size, 1: 1), near = $EXTRACT(t("written"), from, after + size), pos = 1
+        For {
+            Set start = $LOCATE(near, map(i, "written"), pos, end)
+            Quit:start=0
+            Set pos = end, start = from + start - 1, end = from + end - 1
+            If (start <= at) && (end >= after) Return 1
+            If (start >= at) && (end <= after) && (($EXTRACT(t, at, start - 1) _ $EXTRACT(t, end, after - 1))'?.E1N.E) Return 1
+        }
+    }
+}
+
+/// A place taken, in both copies, and with it whatever was taken inside it before: the rest of a text may hold tokens.
+ClassMethod Take(ByRef t, at As %Integer, after As %Integer, by As %String) [ Private ]
+{
+    For {
+        Set inner = $ORDER(t("taken", at))
+        Quit:(inner="")||(inner'<after)
+        Kill t("taken", inner)
+    }
+    Set t("taken", at) = $LISTBUILD(after, by), fill = ..Filler(after - at)
+    Set $EXTRACT(t("written"), at, after - 1) = fill, $EXTRACT(t("any"), at, after - 1) = fill
+}
+
+ClassMethod Filler(length As %Integer) As %String [ Private ]
+{
+    Quit $TRANSLATE($JUSTIFY("", length), " ", $CHAR(57344))
+}
+
+ClassMethod Filled(text As %String, pattern As %String) As %String [ Private ]
+{
+    Set pos = 1
+    For {
+        Set at = $LOCATE(text, pattern, pos, after)
+        Quit:at=0
+        Set $EXTRACT(text, at, after - 1) = ..Filler(after - at), pos = after
+    }
     Quit text
 }
 
-/// Every token of the case replaced by its value: what the model said, as people and the gate must read it. Tokens
-/// hold no character JSON escapes, so the model's JSON can be restored as text.
-ClassMethod Restore(case As Shutter.Store.Case, text As %String) As %String
+ClassMethod Replaced(text As %String, pattern As %String, by As %String) As %String [ Private ]
 {
-    If text = "" Quit text
-    If '$ISOBJECT(case) Quit ..Clean(text)
-    Set list = ##class(Shutter.Store.CaseToken).Map(case)
-    For i = 1:1:$LISTLENGTH(list) {
-        Set e = $LIST(list, i)
-        Set text = ..ReplaceBounded(text, $LIST(e, 1), $LIST(e, 2))
+    Quit:'$LOCATE(text, pattern) text
+    Set matcher = ##class(%Regex.Matcher).%New(pattern, text)
+    Quit matcher.ReplaceAll(by)
+}
+
+/// A value in the letters one of the words of HOW says; as it is for "exact" and for none.
+ClassMethod InLetters(value As %String, how As %String) As %String [ Private ]
+{
+    If how '= "titlecase" Quit $CASE(how, "lowercase": $ZCONVERT(value, "L"), "uppercase": $ZCONVERT(value, "U"), : value)
+    // The first letter after anything that is no letter: O'Brien-Smith.
+    Set out = "", was = 0
+    For i = 1:1:$LENGTH(value) {
+        Set c = $EXTRACT(value, i), letter = c?1A
+        Set out = out _ $ZCONVERT(c, $SELECT(letter && 'was: "U", 1: "L")), was = letter
     }
-    Quit ..Clean(text)
+    Quit out
+}
+
+/// A number as the model may read it: the token of the value it is, a text when it holds one, else the number. A number of four
+/// digits or fewer (a version, a count, a status) counts only when it is a value.
+ClassMethod NumberWith(number As %String, ByRef map, Output type As %String) As %String [ Private ]
+{
+    Set text = number
+    If ($LENGTH(number) < 201) && $DATA(map("value", number)) { Set text = map("value", number) } ElseIf $LENGTH(number) > 4 { Set text = ..TokeniseWith(number, .map) }
+    Set type = $SELECT(text = number: "number", 1: "string")
+    Quit text
+}
+
+/// The start of a text that holds tokens, max characters at most: cut before a token or a mark, never inside one, or the start
+/// of MRN-T12 would come back as another patient's number.
+ClassMethod Cut(text As %String, max As %Integer) As %String [ Private ]
+{
+    If $LENGTH(text) <= max Quit text
+    Set pos = $SELECT(max > 40: max - 40, 1: 1)
+    For {
+        Set at = $LOCATE(text, ..#TOKENRE _ "(?:" _ ..#HOW _ ")?|\((?:number |name |date )?withheld\)", pos, after)
+        Quit:(at=0)||(at>max)
+        If after - 1 > max Set max = at - 1 Quit
+        Set pos = after
+    }
+    Quit $EXTRACT(text, 1, max)
+}
+
+// ---- the way back ----
+
+/// What a model gave as JSON, its values back in it as people and the gate must read them. Only texts change: the values go into
+/// the parsed object and never into its text, so whatever a value holds (a quote, a backslash, a line feed, the end of the
+/// string and a field after it), the object keeps the keys, the shape and the numbers the submit tool checked, and the value
+/// reads as the message holds it. A key is left as it is. What is no JSON object or array comes back untouched, its tokens with
+/// it: a value could make an object of it that nobody checked.
+ClassMethod RestoreJSON(case As Shutter.Store.Case, json As %String) As %String
+{
+    If $ZSTRIP(json, "<>W") = "" Quit json
+    Set obj = ##class(Shutter.Util.Json).Parse(json, .sc)
+    If '$ISOBJECT(obj) || $$$ISERR(sc) Quit json
+    Do ..Load(case, .map), ..RestoreNode(obj, .map)
+    Quit obj.%ToJSON()
+}
+
+ClassMethod RestoreNode(node As %DynamicAbstractObject, ByRef map) [ Private ]
+{
+    Set iter = node.%GetIterator(), n = 0
+    While iter.%GetNext(.key, .value) {
+        If $ISOBJECT(value) { Do ..RestoreNode(value, .map) } ElseIf node.%GetTypeOf(key) = "string" { Set n = n + 1, place(n) = key, text(n) = ..PutBack(..Visible(value), .map) }
+    }
+    For i = 1:1:n { Do node.%Set(place(i), text(i), "string") }
+}
+
+/// What a model said as text (its words, an error), its values back in it.
+ClassMethod RestoreText(case As Shutter.Store.Case, text As %String) As %String
+{
+    Do ..Load(case, .map)
+    Quit ..PutBack(..Clean(text), .map)
+}
+
+/// Every token of the case replaced by its value, wherever it stands, in one pass: what is put in is not looked at again. A token
+/// the case has no value for stays as it is written.
+ClassMethod PutBack(text As %String, ByRef map) As %String [ Private ]
+{
+    Set out = "", pos = 1
+    For {
+        Set at = $LOCATE(text, ..#TOKENRE _ "(?:" _ ..#HOW _ ")?", pos, after, found)
+        Quit:at=0
+        Set token = $PIECE(found, "("), value = found
+        If ($LENGTH(token) < 25) && $DATA(map("token", token)) Set value = ..InLetters(map("token", token), $PIECE($PIECE(found, "(", 2), ")"))
+        Set out = out _ $EXTRACT(text, pos, at - 1) _ value, pos = after
+    }
+    Quit out _ $EXTRACT(text, pos, *)
 }
 
 /// Agent-written text with its invisible characters removed (v1.35): zero-width characters (U+200B to U+200F, U+2060 to
 /// U+2064, U+FEFF), the bidirectional controls (U+202A to U+202E, U+2066 to U+2069) and the control characters other than
 /// tab, line feed and carriage return (U+0000 to U+001F, U+007F to U+009F), as characters and as JSON escapes of the same
-/// code points. Restore applies it to everything a model wrote before the store keeps it, so what an approver reads on the
+/// code points. The way back applies it to everything a model wrote before the store keeps it, so what an approver reads on the
 /// case page or in an email is what the text says, with nothing hidden in it and nothing that reverses or breaks a line.
 ClassMethod Clean(text As %String) As %String
 {
-    If text = "" Quit text
-    Set out = ""
-    For i = 1:1:$LENGTH(text) {
-        Set c = $ASCII(text, i)
-        Continue:(((c >= 8203) && (c <= 8207)) || ((c >= 8234) && (c <= 8238)) || ((c >= 8288) && (c <= 8292)) || ((c >= 8294) && (c <= 8297)) || (c = 65279))
-        Continue:(((c < 32) && (c '= 9) && (c '= 10) && (c '= 13)) || ((c >= 127) && (c <= 159)))
-        Set out = out _ $CHAR(c)
-    }
-    // The same code points written as JSON escapes inside a text the model returned as JSON.
+    Set out = ..Visible(text)
+    // The same code points written as JSON escapes, in a text that is or quotes JSON.
     Set pos = 1
     For {
         Set at = $LOCATE(out, "(?i)\\u(200[b-f]|202[a-e]|206[0-9]|feff|000[0-8]|000[b-f]|001[0-9a-f]|007f|008[0-9a-f]|009[0-9a-f])", pos, after)
@@ -412,12 +636,18 @@ ClassMethod Clean(text As %String) As %String
     Quit out
 }
 
-/// The tokens left in a text after Restore (ones the case has no value for), as a comma list; "" when none.
+/// A text without those characters, its escapes left: they are letters like any other in a text that is not JSON.
+ClassMethod Visible(text As %String) As %String [ Private ]
+{
+    Quit ..Replaced(text, ..#HIDDEN _ "|[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]", "")
+}
+
+/// The tokens left in a text on the way back (ones the case has no value for), as a comma list; "" when none.
 ClassMethod Unresolved(text As %String) As %String
 {
-    Set out = "", pos = 1, pattern = "(?<![A-Za-z0-9_-])" _ ..#TOKENRE _ "(?![A-Za-z0-9_-])"
+    Set out = "", pos = 1
     For {
-        Set at = $LOCATE(text, pattern, pos, after, found)
+        Set at = $LOCATE(text, ..#TOKENRE, pos, after, found)
         Quit:at=0
         If '$LISTFIND($LISTFROMSTRING(out, ","), found) Set out = out _ $SELECT(out = "": "", 1: ",") _ found
         Set pos = after
@@ -426,9 +656,9 @@ ClassMethod Unresolved(text As %String) As %String
 }
 
 /// Replace a value by another wherever it stands as a whole identifier (not inside a longer run of letters, digits,
-/// hyphens or underscores), whatever its case when caseless is set (the way out: a name written "SMITH" in the message
-/// and "Smith" in an error echo). The value is quoted for the regular expression piece by piece, so a \E inside it is
-/// safe.
+/// hyphens or underscores), whatever its case when caseless is set (a name written "SMITH" in the message and "Smith" in an
+/// error echo): for the publisher's copy (Reduce, alone) and the last check of a redacted file (Shutter.API.CaseBundle). The
+/// value is quoted for the regular expression piece by piece, so a \E inside it is safe.
 ClassMethod ReplaceBounded(text As %String, value As %String, by As %String, caseless As %Boolean = 0) As %String
 {
     If value = "" Quit text

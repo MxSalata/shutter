@@ -308,7 +308,7 @@ ClassMethod Masked(case As Shutter.Store.Case, answer As %DynamicObject, row As 
         Set answer.headline = "", answer.withheld = why
         Return answer
     }
-    Return ..MaskNode(answer, list, fixed)
+    Return ..MaskNode(answer, list, fixed, ##class(Shutter.Util.ValueMatch).Until())
 }
 
 /// A chain's outcome with the numbers and names of each of its cases hidden; when one can't be learnt, the words stay in IRIS.
@@ -319,7 +319,7 @@ ClassMethod ChainText(text As %String, items As %DynamicArray) As %String [ Priv
     While it.%GetNext(, .item) {
         Set case = ##class(Shutter.Store.Case).ByCaseId(item.%Get("caseId"))
         If '$ISOBJECT(case) || (..Learn(case, {"text": (text)}, .list) '= "") Return "The outcome's words stay in IRIS: the identifiers of case " _ item.%Get("caseId") _ " can't be read"
-        Set text = ..MaskText(text, list)
+        Set text = ..MaskText(text, list, ##class(Shutter.Util.ValueMatch).Until())
     }
     Return text
 }
@@ -346,7 +346,7 @@ ClassMethod Learn(case As Shutter.Store.Case, answer As %DynamicObject, Output l
         Set map = ##class(Shutter.Store.CaseToken).Map(case)
         For i = 1:1:$LISTLENGTH(map) { Set one = $LIST(map, i), known($LIST(one, 2)) = "", list = list _ $LISTBUILD(one) }
         Do ..InMessage(case, .more)
-        Do ..Said(answer, .more)
+        Do ..Said(answer, .more, ##class(Shutter.Util.ValueMatch).Until())
         Set value = ""
         For {
             Set value = $ORDER(more(value)) Quit:value=""
@@ -395,12 +395,6 @@ ClassMethod Take(value As %String, ByRef more) [ Private ]
     Set more(value) = ""
 }
 
-/// What an escape writes in place of a character, a character that is neither a letter nor a digit (nor one of MaskText's own),
-/// or either: what may stand inside a number and between a word and its number.
-Parameter ESCAPE = "%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|&#x?[0-9A-Fa-f]{1,6};|&(?:nbsp|quot|apos|lt|gt|amp);";
-
-Parameter MARK = "[^A-Za-z0-9\uE000-\uF8FF]";
-
 /// Where a word starts: not after a letter, unless that letter ends an escape or the word begins with a capital after a small
 /// letter ("sourcePatientId").
 Parameter WORDSTART = "(?:(?<![A-Za-z])|(?-i:(?<=[a-z])(?=[A-Z]))|(?<=%[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=\\[nrtbf]))";
@@ -416,14 +410,14 @@ Parameter IDWORD = "(?:nos?|numbers?|num|nr|identifiers?|ids?|ref|reference|code
 /// The visit and patient numbers an answer's texts name: an operation key's, and what stands beside one of the words of LABEL,
 /// as a sentence, a field, a key, JSON or XML writes it: in brackets or quotes, after "is", "no", "number", "id" and the like,
 /// and with those joined to it by "and" or a comma (after a name or another word, only with five digits). A digit run of five or more right before the word counts too.
-ClassMethod Said(node As %DynamicAbstractObject, ByRef more) [ Private ]
+ClassMethod Said(node As %DynamicAbstractObject, ByRef more, until As %Integer) [ Private ]
 {
     Set iter = node.%GetIterator(), isArray = node.%IsA("%DynamicArray")
     While iter.%GetNext(.key, .value) {
-        If $ISOBJECT(value) Do ..Said(value, .more) Continue
+        If $ISOBJECT(value) Do ..Said(value, .more, until) Continue
         Set type = node.%GetTypeOf(key)
         Continue:(type'="string")&&(type'="number")
-        Do ..SaidIn($SELECT(isArray: "", 1: key _ "=") _ value, .more)
+        Do ..SaidIn($SELECT(isArray: "", 1: key _ "=") _ value, .more, until)
         If $LENGTH(value, "^") > 4 {
             For i = 1:1:$LENGTH(value, " ") {
                 Set word = $PIECE(value, " ", i)
@@ -433,16 +427,18 @@ ClassMethod Said(node As %DynamicAbstractObject, ByRef more) [ Private ]
     }
 }
 
-ClassMethod SaidIn(text As %String, ByRef more) [ Private ]
+/// An error when the time is over, or when a search stopped: nobody can say which numbers the text names then, so nothing of the
+/// answer goes out (Learn).
+ClassMethod SaidIn(text As %String, ByRef more, until As %Integer) [ Private ]
 {
-    Set mark = "(?:" _ ..#ESCAPE _ "|" _ ..#MARK _ ")"
+    Set mark = "(?:" _ ##class(Shutter.Util.ValueMatch).#ESCAPE _ "|" _ ##class(Shutter.Util.ValueMatch).#MARK _ ")"
     Set filler = "(?:(?:" _ ..#IDWORD _ "|(?<![A-Za-z])(?:s|is|was|are|were|of|for|with|has|the|called|known|as))(?![A-Za-z]))"
     Set label = "(?:" _ ..#WORDSTART _ ..#LABEL _ "|mrn|nhs)"
-    Set after = "(?i)" _ label _ "s?(?:" _ mark _ "|" _ filler _ "){0,16}(?=[A-Za-z0-9])", pos = 1
-    For {
-        Set at = $LOCATE(text, after, pos, end)
-        Quit:at=0
-        Set pos = end, rest = $EXTRACT(text, end, end + 999)
+    Set after = "(?i)" _ label _ "s?(?:" _ mark _ "|" _ filler _ "){0,16}(?=[A-Za-z0-9])"
+    Do ..Named(text, after, .place, until)
+    For n = 1:1:place {
+        If ##class(Shutter.Util.ValueMatch).Used() > until $$$ThrowStatus($$$ERROR($$$GeneralError, ..#TOOLONG))
+        Set end = $LIST(place(n), 2), rest = $EXTRACT(text, end, end + 999)
         For {
             // Digits in groups, whatever stands between them, as well as the word as it is written.
             If $LOCATE(rest, "^[A-Za-z]{0,4}[0-9]{1,5}(?:" _ mark _ "{1,3}[0-9]{1,5})+(?![0-9])", 1, , grouped) {
@@ -456,28 +452,33 @@ ClassMethod SaidIn(text As %String, ByRef more) [ Private ]
             Set rest = $EXTRACT(rest, end, *)
         }
     }
-    Set before = "(?i)[A-Za-z]{0,4}[0-9]{5,20}(?=" _ mark _ "{1,4}(?:is |was |the |a |an ){0,2}" _ label _ "s?" _ ..#IDWORD _ "?(?![A-Za-z]))", pos = 1
-    For {
-        Set at = $LOCATE(text, before, pos, end, number)
-        Quit:at=0
-        Do ..Take(number, .more)
-        Set pos = end
-    }
+    Set before = "(?i)[A-Za-z]{0,4}[0-9]{5,20}(?=" _ mark _ "{1,4}(?:is |was |the |a |an ){0,2}" _ label _ "s?" _ ..#IDWORD _ "?(?![A-Za-z]))"
+    Do ..Named(text, before, .place, until)
+    For n = 1:1:place { Do ..Take($LIST(place(n), 3), .more) }
+}
+
+Parameter TOOLONG = "The numbers that a text names can't be looked for in good time";
+
+/// The places one of SaidIn's patterns finds.
+ClassMethod Named(text As %String, pattern As %String, Output place, until As %Integer) [ Private ]
+{
+    Do ##class(Shutter.Util.ValueMatch).Places(text, pattern, .place, until)
+    If place && ($LIST(place(place), 3) = "") $$$ThrowStatus($$$ERROR($$$GeneralError, ..#TOOLONG))
 }
 
 /// An answer with every string outside the fixed keys masked, and every number of five digits or more that one of the
 /// values would hide (a version or a count is short).
-ClassMethod MaskNode(node As %DynamicAbstractObject, list As %List, fixed As %String) As %DynamicAbstractObject [ Private ]
+ClassMethod MaskNode(node As %DynamicAbstractObject, list As %List, fixed As %String, until As %Integer) As %DynamicAbstractObject [ Private ]
 {
     Set isArray = node.%IsA("%DynamicArray"), out = $SELECT(isArray: [], 1: {}), iter = node.%GetIterator()
     While iter.%GetNext(.key, .value) {
         Set type = node.%GetTypeOf(key)
         If $ISOBJECT(value) {
-            Set value = ..MaskNode(value, list, fixed)
+            Set value = ..MaskNode(value, list, fixed, until)
         } ElseIf (type = "string") && (isArray || '(fixed [ ("," _ key _ ","))) {
-            Set value = ..MaskText(value, list)
+            Set value = ..MaskText(value, list, until)
         } ElseIf (type = "number") && ($LENGTH(value) > 4) {
-            Set text = ..MaskText(value, list)
+            Set text = ..MaskText(value, list, until)
             If text '= value Set value = text, type = "string"
         }
         If isArray {
@@ -491,14 +492,12 @@ ClassMethod MaskNode(node As %DynamicAbstractObject, list As %List, fixed As %St
     Quit out
 }
 
-/// Where a digit run may start: not after another digit, unless those digits end a URL's or a JSON string's escape.
-Parameter RUNSTART = "(?:(?<![0-9])|(?<=%[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4}))";
-
-/// A text with each value of the list hidden wherever it stands (PatternsOf says where), then any ten-digit number left,
+/// A text with each value of the list hidden wherever it stands (Shutter.Util.ValueMatch says where), then any ten-digit number left,
 /// written as an NHS number is. A SHA-256 digest and a token already there are set aside first, so neither is broken up,
 /// and no ten digits are looked for in a digest cut short.
 /// What stands in goes in as one private character and is spelt out at the end, so no value is looked for inside it.
-ClassMethod MaskText(text As %String, list As %List) As %String [ Private ]
+/// A text that is made to be searched for longer than until allows is hidden from there on.
+ClassMethod MaskText(text As %String, list As %List, until As %Integer) As %String [ Private ]
 {
     If text = "" Quit text
     Set text = $TRANSLATE(text, $CHAR(63000)), kept = 0, pos = 1
@@ -508,115 +507,28 @@ ClassMethod MaskText(text As %String, list As %List) As %String [ Private ]
         Set kept = kept + 1, kept(kept) = found
         Set text = $EXTRACT(text, 1, at - 1) _ $CHAR(61000 + kept) _ $EXTRACT(text, after, *), pos = at + 1
     }
-    // A value whose digits (or, for a name, letters) aren't there in their order is passed over: a case can name hundreds.
-    Set low = $ZCONVERT(text, "L"), bare = $ZSTRIP(text, "*E", "", "0123456789"), plain = bare
-    If $LOCATE(text, ..#ESCAPE) Set matcher = ##class(%Regex.Matcher).%New(..#ESCAPE, text), plain = $ZSTRIP(matcher.ReplaceAll(" "), "*E", "", "0123456789")
+    Do ##class(Shutter.Util.ValueMatch).Look(text, .look)
     For i = 1:1:$LISTLENGTH(list) {
-        Set value = $LIST($LIST(list, i), 2), core = ..Longest(value)
-        If value?.E1N.E { Continue:'((bare [ core)||(plain [ core)) } Else { Continue:low'[$ZCONVERT(value,"L") }
-        Set one = $LIST(list, i), patterns = ..PatternsOf($LIST(one, 2), $LIST(one, 3))
+        Set one = $LIST(list, i), digits = ##class(Shutter.Util.ValueMatch).Digits($LIST(one, 2))
+        Continue:'##class(Shutter.Util.ValueMatch).MayHold(.look, $LIST(one, 2))
+        Set patterns = ##class(Shutter.Util.ValueMatch).PatternsOf($LIST(one, 2), $LIST(one, 3))
         For p = 1:1:$LISTLENGTH(patterns) {
-            Set pos = 1
-            For {
-                Set at = $LOCATE(text, $LIST(patterns, p), pos, after, found)
-                Quit:at=0
-                // Inside a longer number it may be somebody else's: hidden, and not given this one's token.
-                Set same = ..Digits(found) = ..Digits($LIST(one, 2))
-                If p > 1 Set same = ..Digits($LIST(one, 2)) [ ..Digits(found)
-                Set text = $EXTRACT(text, 1, at - 1) _ $CHAR($SELECT(same && ($LIST(one, 1) '= ..#WITHHELD): 57344 + i, 1: 63000)) _ $EXTRACT(text, after, *), pos = at + 1
+            Do ##class(Shutter.Util.ValueMatch).Places(text, $LIST(patterns, p), .place, until)
+            For n = place:-1:1 {
+                // Inside a longer number it may be somebody else's, and nobody knows what is in the rest of a text whose search
+                // stopped: both are hidden, and not given this one's token.
+                Set at = $LIST(place(n), 1), after = $LIST(place(n), 2), found = $LIST(place(n), 3)
+                Set some = ##class(Shutter.Util.ValueMatch).Digits(found), same = (found '= "") && $SELECT(p > 1: digits [ some, 1: some = digits)
+                Set text = $EXTRACT(text, 1, at - 1) _ $CHAR($SELECT(same && ($LIST(one, 1) '= ..#WITHHELD): 57344 + i, 1: 63000)) _ $EXTRACT(text, after, *)
             }
         }
     }
-    Set pos = 1, gap = "(?:" _ ..#ESCAPE _ "|" _ ..#MARK _ "){0,3}"
-    For {
-        Set at = $LOCATE(text, ..#RUNSTART _ "(?<!sha256:[0-9A-Fa-f]{0,54})[0-9]{3}" _ gap _ "[0-9]{3}" _ gap _ "[0-9]{4}(?![0-9])", pos, after)
-        Quit:at=0
-        Set text = $EXTRACT(text, 1, at - 1) _ $CHAR(63000) _ $EXTRACT(text, after, *), pos = at + 1
-    }
+    Set gap = "(?:" _ ##class(Shutter.Util.ValueMatch).#ESCAPE _ "|" _ ##class(Shutter.Util.ValueMatch).#MARK _ "){0,3}"
+    Do ##class(Shutter.Util.ValueMatch).Places(text, ##class(Shutter.Util.ValueMatch).#RUNSTART _ "(?<!sha256:[0-9A-Fa-f]{0,54})[0-9]{3}" _ gap _ "[0-9]{3}" _ gap _ "[0-9]{4}(?![0-9])", .place, until)
+    For n = place:-1:1 { Set text = $EXTRACT(text, 1, $LIST(place(n), 1) - 1) _ $CHAR(63000) _ $EXTRACT(text, $LIST(place(n), 2), *) }
     For i = 1:1:$LISTLENGTH(list) { Set text = $REPLACE(text, $CHAR(57344 + i), $LIST($LIST(list, i), 1)) }
     For i = 1:1:kept { Set text = $REPLACE(text, $CHAR(61000 + i), kept(i)) }
     Quit $REPLACE(text, $CHAR(63000), ..#WITHHELD)
-}
-
-/// A value's digits with the leading zeros dropped, to tell one number from another.
-ClassMethod Digits(value As %String) As %String [ Private ]
-{
-    Quit $ZSTRIP($ZSTRIP(value, "*E", "", "0123456789"), "<", "0")
-}
-
-/// The longest of a value's runs of digits, its leading zeros dropped: every text that holds the value holds these in a row,
-/// once what stands between digits is taken out.
-ClassMethod Longest(value As %String) As %String [ Private ]
-{
-    Set longest = "", run = ""
-    For i = 1:1:$LENGTH(value) + 1 {
-        Set c = $EXTRACT(value, i)
-        If c?1N Set run = run _ c Continue
-        Set run = $ZSTRIP(run, "<", "0")
-        If $LENGTH(run) > $LENGTH(longest) Set longest = run
-        Set run = ""
-    }
-    Quit longest
-}
-
-/// Where a value starts and ends in a text, as one or two patterns: when in doubt it is hidden. Punctuation never matters,
-/// so a file name, a control id, a path, a URL, JSON and XML all hide it, and nor does upper or lower case.
-/// - Six digits or more: anywhere, with up to three marks or escapes of any kind between two digits ("(999) 100 1026",
-///   "999,100,1026"), and with the rest of a longer run of digits around it.
-/// - Fewer digits, five characters or more: next to letters, but not next to a digit, which makes another number. Five digits
-///   may have one mark between two of them ("70,551"), other than a colon, which makes a time.
-/// - Three or four characters: next to no letter or digit, or "A12" would be found in every digest.
-/// - Letters and digits ("MRN-1002"): whatever stands between them; and the digits alone when there are five or more.
-/// - Leading zeros may be more or fewer, fewer only when five digits or more are left, or letters stand before them.
-/// - A name (no digit): next to no letter; one of two letters only as written. A birth date: next to no letter or digit.
-ClassMethod PatternsOf(value As %String, kind As %String) As %List [ Private ]
-{
-    Set digits = $LENGTH($ZSTRIP(value, "*E", "", "0123456789")), size = $LENGTH($ZSTRIP(value, "*P")), edge = "[A-Za-z0-9]"
-    If digits = 0 {
-        Quit:$LENGTH(value)<3 $LISTBUILD("(?<![\p{L}0-9])" _ ..Quoted(value) _ "(?![\p{L}0-9])")
-        Quit $LISTBUILD("(?i)(?<!\p{L})" _ ..Quoted(value) _ "(?!\p{L})")
-    }
-    If kind = "DOB" Quit $LISTBUILD("(?<!" _ edge _ ")" _ ..Quoted(value) _ "(?!" _ edge _ ")")
-    // The value's runs of letters and of digits, whatever stands between them dropped.
-    Set runs = "", was = "", run = ""
-    For i = 1:1:$LENGTH(value) + 1 {
-        Set c = $EXTRACT(value, i), is = $SELECT(c = "": "", c?1N: "N", c?1P: "", 1: "A")
-        If (is '= was) && (run '= "") Set runs = runs _ $LISTBUILD(run), run = ""
-        Set was = is
-        If is '= "" Set run = run _ c
-    }
-    Set mark = "(?:" _ ..#ESCAPE _ "|" _ ..#MARK _ ")", gap = mark _ "{0,4}", group = $SELECT(digits > 5: mark _ "{0,3}", digits = 5: "[^A-Za-z0-9:\uE000-\uF8FF]?", 1: ""), body = "", longest = ""
-    For r = 1:1:$LISTLENGTH(runs) {
-        Set run = $LIST(runs, r)
-        If run'?1.N { Set piece = ..Quoted(run) } Else { Set piece = ..RunPattern(run, $SELECT(r > 1: 3, 1: 5), group, (r = 1) && (digits > 5)) Set:$LENGTH(run)>$LENGTH(longest) longest = run }
-        Set body = body _ $SELECT(r > 1: gap, 1: "") _ piece
-    }
-    Set first = $LIST(runs, 1)?1.N, last = $LIST(runs, *)?1.N
-    Set left = $SELECT(first && (digits > 5): "[0-9]*", first && (size > 4): ..#RUNSTART, first: ..#RUNSTART _ "(?<![A-Za-z])", size > 4: "", 1: "(?<!" _ edge _ ")")
-    Set right = $SELECT(last && (digits > 5): "[0-9]*", last && (size > 4): "(?![0-9])", size > 4: "", 1: "(?!" _ edge _ ")")
-    Set out = $LISTBUILD("(?i)" _ left _ body _ right)
-    If ($LISTLENGTH(runs) > 1) && ($LENGTH($ZSTRIP(longest, "<", "0")) > 4) {
-        Set wide = $LENGTH($ZSTRIP(longest, "<", "0")) > 5
-        Set out = out _ $LISTBUILD($SELECT(wide: "[0-9]*", 1: ..#RUNSTART) _ ..RunPattern(longest, 5, group, wide) _ $SELECT(wide: "[0-9]*", 1: "(?![0-9])"))
-    }
-    Quit out
-}
-
-/// A run of digits, with more leading zeros or, when that leaves enough of them, fewer; group is what may stand between two.
-/// open is set when the pattern already begins with any digits: those take the zeros too, and two repeats that both match a
-/// zero would try every way to share a long row of them.
-ClassMethod RunPattern(run As %String, enough As %Integer, group As %String, open As %Boolean = 0) As %String [ Private ]
-{
-    Set core = $ZSTRIP(run, "<", "0"), out = $SELECT(open: "", 1: "0*")
-    If $LENGTH(core) < enough Set core = run
-    For i = 1:1:$LENGTH(core) { Set out = out _ $SELECT(i > 1: group, 1: "") _ $EXTRACT(core, i) }
-    Quit out
-}
-
-/// A text taken literally in a pattern.
-ClassMethod Quoted(text As %String) As %String [ Private ]
-{
-    Quit "\Q" _ $REPLACE(text, "\E", "\E\\E\Q") _ "\E"
 }
 
 ClassMethod Withheld(case As Shutter.Store.Case, why As %String) As %DynamicObject [ Private ]
@@ -627,13 +539,13 @@ ClassMethod Withheld(case As Shutter.Store.Case, why As %String) As %DynamicObje
 /// The evidence keys that are Shutter's own ids, digests and times; what a receiver or a message said is a text.
 Parameter EVIDENCEKEYS = ",case_id,snapshot_id,snapshot_digest,taken_at,fresh_until,";
 
-/// One of the board's evidence tools, as it answers a board member (Shutter.Util.CaseEvidence), then masked as every other
-/// answer is: the model view leaves a number that "_" or "-" joins to something else, such as a control id's.
+/// One of the board's evidence tools (Shutter.Util.CaseEvidence), with the case's own values as tokens where they stand by
+/// themselves, then masked as every other answer is.
 ClassMethod Evidence(tool As %String, case As Shutter.Store.Case) As %DynamicObject [ Private ]
 {
     Set why = ..Learn(case, {}, .list)
     If why '= "" Return ..Withheld(case, why)
-    Return ..Masked(case, $CLASSMETHOD("Shutter.Util.CaseEvidence", tool, case.CaseId), 0, ..#EVIDENCEKEYS)
+    Return ..Masked(case, $CLASSMETHOD("Shutter.Util.CaseEvidence", tool, case.CaseId, 1), 0, ..#EVIDENCEKEYS)
 }
 
 ClassMethod Unknown(caseId As %String) As %DynamicObject [ Private ]

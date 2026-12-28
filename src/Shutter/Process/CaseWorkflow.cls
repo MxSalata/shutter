@@ -870,7 +870,7 @@ Method OnMember(case As Shutter.Store.Case, code As %String, result As Shutter.B
     Set findings = ""
     If usable {
         // The model spoke in the case's tokens; what is stored and shown carries the identifiers again (T27).
-        Set restored = ##class(Shutter.Util.ModelView).Restore(case, result.ResultJSON)
+        Set restored = ##class(Shutter.Util.ModelView).RestoreJSON(case, result.ResultJSON)
         Set left = ##class(Shutter.Util.ModelView).Unresolved(restored)
         If left '= "" Do case.Note("error", $SELECT($ISOBJECT(m): m.Name, 1: code) _ " names tokens the case has no value for (" _ left _ "); they stay as written", "system", "run:" _ run.%Id())
         Set findings = ##class(Shutter.Util.Json).Parse(restored, .psc)
@@ -1036,7 +1036,7 @@ Method OnCoordinator(case As Shutter.Store.Case, result As Shutter.Bridge.Msg.Ag
         If result.Status = "budget_exhausted" Set case.Headline = "No plan: the day's model budget has no room for another run"
         Quit case.Transition("escalated", "The coordinator produced no plan: " _ result.Status _ $SELECT(result.Error '= "": ", " _ result.Error, 1: ""), "system", "run:" _ run.%Id())
     }
-    Set restored = ##class(Shutter.Util.ModelView).Restore(case, result.ResultJSON)
+    Set restored = ##class(Shutter.Util.ModelView).RestoreJSON(case, result.ResultJSON)
     Set left = ##class(Shutter.Util.ModelView).Unresolved(restored)
     If left '= "" Do case.Note("error", "The coordinator names tokens the case has no value for (" _ left _ "); they stay as written", "system", "run:" _ run.%Id())
     Set plan = ##class(Shutter.Util.Json).Parse(restored, .psc)

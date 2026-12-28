@@ -1,12 +1,14 @@
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
-import { createMemoryRouter, RouterProvider } from 'react-router';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { keys } from '@/api/hooks';
+import { delay, http, HttpResponse } from 'msw';
+import { createMemoryRouter, RouterProvider, useNavigate } from 'react-router';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { keys, SIGNED_OUT, useCases, useSignOut } from '@/api/hooks';
+import { useUnconfirmedSignOuts } from '@/api/signOut';
 import type { DetailLevel } from '@/env/mode';
+import { RequireAuth } from '@/features/shell/RequireAuth';
 import { instanceLine } from '@/lib/instance';
 import { cohortLabel, PROOF, proofFrom } from '@/lib/proof';
 import { server } from '@/mocks/node';
@@ -177,6 +179,236 @@ describe('LoginPage', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('This needs Shutter_WebApp (forbidden)');
     expect(alert).not.toHaveTextContent('The user name or the password is wrong.');
+  });
+});
+
+const NOT_CONFIRMED =
+  'The server did not confirm that you are signed out. On a shared computer, try again or close the browser.';
+
+/** A signed-in page that has read the cases, and signs out as the user menu does. */
+function CasesAndSignOut() {
+  const cases = useCases({});
+  const signOut = useSignOut();
+  const navigate = useNavigate();
+  return (
+    <>
+      <h1>{cases.data ? 'Home' : 'Loading'}</h1>
+      <button
+        onClick={() => signOut.mutate(undefined, { onSettled: () => navigate('/login', { replace: true }) })}
+      >
+        Sign out
+      </button>
+    </>
+  );
+}
+
+function renderApp(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      { path: '/login', element: <LoginPage /> },
+      { element: <RequireAuth />, children: [{ path: '/home', element: <CasesAndSignOut /> }] },
+    ],
+    { initialEntries: [path] },
+  );
+  const view = render(
+    <MantineProvider theme={theme}>
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  return { client, router, ...view };
+}
+
+/** Signs out of a signed-in page while the server answers as given, and waits for the sign-in page. */
+async function leave(answer: () => Response | Promise<Response>) {
+  const asked = vi.fn(answer);
+  server.use(http.delete('/api/shutter/session', asked));
+  const view = renderApp('/home');
+  await screen.findByRole('heading', { name: 'Home' });
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+  return { asked, ...view };
+}
+
+const page = (status: number, body: string) =>
+  new HttpResponse(body, { status, headers: { 'Content-Type': 'text/html' } });
+const unavailable = () => HttpResponse.json({ error: 'unavailable' }, { status: 503 });
+
+describe('LoginPage, after a sign-out', () => {
+  beforeEach(() => resetMock('approver'));
+  afterEach(() => useUnconfirmedSignOuts.setState({ count: 0 }));
+
+  it.each([
+    ['a 503', unavailable],
+    ["a gateway's own 502 page", () => page(502, '<h1>Bad gateway</h1>')],
+    ['a page of something else, answered as 200', () => page(200, '<title>Maintenance</title>')],
+    ['a 403', () => HttpResponse.json({ error: 'forbidden' }, { status: 403 })],
+    ['no connection', () => HttpResponse.error()],
+  ])('says the server did not confirm it, and still forgets everything, after %s', async (_name, answer) => {
+    const forgets = vi.fn();
+    window.addEventListener(SIGNED_OUT, forgets);
+    const { client } = await leave(answer);
+    window.removeEventListener(SIGNED_OUT, forgets);
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(forgets).toHaveBeenCalledOnce();
+    expect(client.getQueryData(keys.me)).toBeNull();
+    // Nor does the page that was open bring anything back by asking once more on its way out
+    const kept = () => client.getQueryCache().getAll();
+    await waitFor(() =>
+      expect(
+        kept()
+          .map((q) => q.queryKey[0])
+          .sort(),
+      ).toEqual(['health', 'me']),
+    );
+    await delay(50);
+    expect(kept()).toHaveLength(2);
+  });
+
+  it.each([
+    ['a 204', () => new HttpResponse(null, { status: 204 })],
+    ["the API's own answer", () => HttpResponse.json({ signedOut: true })],
+    ['a 401: the session had ended', () => HttpResponse.json({ error: 'unauthenticated' }, { status: 401 })],
+  ])('says nothing after %s', async (_name, answer) => {
+    const { client } = await leave(answer);
+    await waitFor(() => expect(client.getQueryState(keys.health)?.status).toBe('success'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'User name' })).toHaveFocus());
+  });
+
+  it('counts no answer in 15 seconds as not confirmed, so the page is not left open behind a server that hangs', async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+    server.use(
+      http.delete('/api/shutter/session', async () => {
+        await delay('infinite');
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderApp('/home');
+    await screen.findByRole('heading', { name: 'Home' });
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(timeout).toHaveBeenCalledWith(15_000));
+    limit.abort(new DOMException('No answer in time', 'TimeoutError'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+    timeout.mockRestore();
+  });
+
+  it('starts on the button that tries again, which a screen reader reads with the sentence', async () => {
+    await leave(unavailable);
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    await waitFor(() => expect(again).toHaveFocus());
+    expect(again).toHaveAccessibleDescription(NOT_CONFIRMED);
+  });
+
+  it('takes the sentence away once a try succeeds, and goes on to User name', async () => {
+    const { asked } = await leave(unavailable);
+    await screen.findByRole('alert');
+    asked.mockImplementation(() => new HttpResponse(null, { status: 204 }));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'User name' })).toHaveFocus());
+  });
+
+  it('says it again after a try that fails too, and keeps the keyboard on the button', async () => {
+    const { asked } = await leave(unavailable);
+    const said = await screen.findByText(NOT_CONFIRMED);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(2));
+    // A new element in the alert: one that did not change is not announced a second time
+    await waitFor(() => expect(said).not.toBeInTheDocument());
+    expect(screen.getByRole('alert')).toContainElement(screen.getByText(NOT_CONFIRMED));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus());
+  });
+
+  it('takes the sentence away once somebody signs in, and not for a wrong password', async () => {
+    const { asked } = await leave(unavailable);
+    await userEvent.type(await screen.findByLabelText(/User name/), 'operator');
+    await userEvent.type(screen.getByLabelText(/Password/), 'wrong');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('The user name or the password is wrong.')).toBeInTheDocument();
+    expect(screen.getByText(NOT_CONFIRMED)).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText(/Password/));
+    await userEvent.type(screen.getByLabelText(/Password/), 'shutter');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByRole('heading', { name: 'Home' });
+    // The next sign-out is confirmed, and nothing is left of the one before
+    asked.mockImplementation(() => HttpResponse.json({ signedOut: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+    expect(screen.queryByText(NOT_CONFIRMED)).not.toBeInTheDocument();
+  });
+
+  it('keeps the sentence through a reload, which must not open the app as the person who signed out', async () => {
+    const { unmount } = await leave(unavailable);
+    await screen.findByText(NOT_CONFIRMED);
+    unmount();
+    vi.resetModules();
+    const { default: LoginPageAgain } = await import('./LoginPage');
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createMemoryRouter(
+      [
+        { path: '/login', element: <LoginPageAgain /> },
+        { path: '/home', element: <h1>Home</h1> },
+      ],
+      { initialEntries: ['/login'] },
+    );
+    render(
+      <MantineProvider theme={theme}>
+        <QueryClientProvider client={client}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+    // The server still has the session, and says so
+    await waitFor(() => expect(client.getQueryData(keys.me)).toMatchObject({ username: 'approver' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+    server.use(http.delete('/api/shutter/session', () => new HttpResponse(null, { status: 204 })));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
+  });
+
+  it('comes back here on Back and from a typed address, once a reload has told the page who left', async () => {
+    const { unmount } = await leave(unavailable);
+    await screen.findByText(NOT_CONFIRMED);
+    unmount();
+    const { router, client } = renderApp('/login');
+    // The server still has the session, and says so
+    await waitFor(() => expect(client.getQueryData(keys.me)).toMatchObject({ username: 'approver' }));
+    const cases = vi.fn(() => HttpResponse.json({ cases: [] }));
+    server.use(http.get('/api/shutter/cases', cases));
+    for (const address of ['/home', '/home?state=resolved']) {
+      await act(() => router.navigate(address));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+      expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+    }
+    await delay(50);
+    expect(router.state.location.pathname).toBe('/login');
+    expect(cases).not.toHaveBeenCalled();
+  });
+
+  it('comes back here from a page of the app that is loaded again, and a sign-in goes on to that page', async () => {
+    const { unmount } = await leave(unavailable);
+    await screen.findByText(NOT_CONFIRMED);
+    unmount();
+    const { router, client } = renderApp('/home?state=resolved');
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+    expect(router.state.location.pathname).toBe('/login');
+    await userEvent.type(screen.getByLabelText(/User name/), 'operator');
+    await userEvent.type(screen.getByLabelText(/Password/), 'shutter');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    expect(router.state.location).toMatchObject({ pathname: '/home', search: '?state=resolved' });
+    expect(client.getQueryData(keys.me)).toMatchObject({ username: 'operator' });
+    expect(screen.queryByText(NOT_CONFIRMED)).not.toBeInTheDocument();
   });
 });
 

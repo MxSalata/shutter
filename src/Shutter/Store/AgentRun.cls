@@ -153,9 +153,9 @@ ClassMethod FromResponse(case As Shutter.Store.Case, snapshot As Shutter.Store.S
     // The run is read by people inside IRIS: the case's tokens become the identifiers again (T27).
     // A page question's run saw no case and no tokens: its texts are kept as they came.
     If $ISOBJECT(case) {
-        Set run.ResultJSON = ##class(Shutter.Util.ModelView).Restore(case, response.ResultJSON)
-        Set run.Content = ##class(Shutter.Util.ModelView).Restore(case, response.Content)
-        Set run.Error = ##class(Shutter.Util.ModelView).Restore(case, response.Error)
+        Set run.ResultJSON = ##class(Shutter.Util.ModelView).RestoreJSON(case, response.ResultJSON)
+        Set run.Content = ##class(Shutter.Util.ModelView).RestoreText(case, response.Content)
+        Set run.Error = ##class(Shutter.Util.ModelView).RestoreText(case, response.Error)
     } Else {
         Set run.ResultJSON = response.ResultJSON, run.Content = response.Content, run.Error = $EXTRACT(response.Error, 1, 2000)
     }
