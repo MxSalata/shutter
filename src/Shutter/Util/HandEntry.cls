@@ -113,7 +113,8 @@ ClassMethod Delivery(case As Shutter.Store.Case, Output why As %String) As %Dyna
     Quit out
 }
 
-/// Whether a case's hand close may carry the tick: {"offered", "why"}, why null when it may. Pure reads of the case and the ledger.
+/// Whether a case's hand close may carry the tick: {"offered": true}, or {"offered": false, "why"}. Pure reads of the case and the
+/// ledger.
 ClassMethod Offer(case As Shutter.Store.Case) As %DynamicObject
 {
     Try {
@@ -123,9 +124,8 @@ ClassMethod Offer(case As Shutter.Store.Case) As %DynamicObject
     } Catch ex {
         Set why = "Shutter can't tell whether this message was recorded before: " _ ex.DisplayString()
     }
-    Set o = {}
-    Do o.%Set("offered", (why = ""), "boolean"), o.%Set("why", why, $SELECT(why = "": "null", 1: "string"))
-    Quit o
+    If why = "" Quit {"offered": true}
+    Quit {"offered": false, "why": (why)}
 }
 
 /// The tick on a case's hand close: writes the ledger row for the case's delivery. The HTTP status, with reply the error

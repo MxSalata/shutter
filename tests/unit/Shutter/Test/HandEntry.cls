@@ -241,7 +241,7 @@ Method TestTheFindingsHeader()
 {
     Set routed = ..Lost("HE7"), delivery = ..Lost("HE8"), c = ..NewCase(routed, ..Findings(delivery))
     Set offer = $CLASSMETHOD("Shutter.Util.HandEntry", "Offer", c)
-    Do $$$AssertEquals(offer.offered _ "|" _ offer.%GetTypeOf("offered") _ "|" _ offer.%GetTypeOf("why"), "1|boolean|null", "offered")
+    Do $$$AssertEquals(offer.%ToJSON(), "{""offered"":true}", "offered")
     Do $$$AssertEquals(..Records(), "", "asking writes nothing")
     Do $$$AssertEquals(..ForCase(c, "typed in with the ward clerk", "appr1", .reply), "200 OK", "recorded")
     Do $$$AssertEquals(..Records(.row), delivery _ "|C" _ c.%Id() _ "|appr1", "under the findings' header")
