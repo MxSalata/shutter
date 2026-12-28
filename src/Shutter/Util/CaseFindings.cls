@@ -162,7 +162,7 @@ ClassMethod CodesOnly(reply As %DynamicObject, control As %String) As %DynamicOb
     If control '= "", $ZSTRIP(reply.msa2, "<>W") = $ZSTRIP(control, "<>W") Set out.msa2 = reply.msa2
     Set iter = reply.errors.%GetIterator()
     While iter.%GetNext(, .e) {
-        Set code = $ZSTRIP(e.code, "<>W"), digits = $LENGTH($ZSTRIP(code, "*E'N"))
+        Set code = ##class(Shutter.Util.RefusalCause).CodeIn(e), digits = $LENGTH($ZSTRIP(code, "*E'N"))
         Set:'##class(Shutter.Util.RefusalCause).IsCode(code)||(digits=0)||(digits>3) code = ""
         Set place = $SELECT($MATCH(e.location, "[A-Z][A-Z0-9]{2}\^[0-9]{1,3}([\^&~][0-9]{0,3}){0,4}"): e.location, 1: "")
         Do out.errors.%Push({"location": (place), "code": (code), "code_text": "", "table": ($SELECT($MATCH(e.table, "HL7[0-9]{4}"): e.table, 1: "")), "diagnostic": "", "user_message": ""})

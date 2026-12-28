@@ -303,7 +303,7 @@ ClassMethod Fits(reply As %DynamicObject, want As %DynamicObject, asRule As %Boo
     Set phraseFits = (phrase '= "") && ..Begins(reply.msa3, phrase)
     Set iter = reply.errors.%GetIterator()
     While iter.%GetNext(.i, .e) {
-        If code '= "" Set:$SELECT(asRule:$ZSTRIP(e.code,"<>W"),1:e.code)=code codeFits = 1
+        If code '= "" Set:$SELECT(asRule:..CodeIn(e),1:e.code)=code codeFits = 1
         If asRule, phrase '= "", 'phraseFits Set phraseFits = ..Begins(e.diagnostic, phrase) || ..Begins(e."user_message", phrase)
     }
     Quit:'asRule codeFits||phraseFits
@@ -320,6 +320,12 @@ ClassMethod Begins(field As %String, phrase As %String) As %Boolean [ Private ]
     Quit '$MATCH($EXTRACT(said, $LENGTH(phrase) + 1), "[\p{L}\p{N}]")
 }
 
+/// An error's code by itself. In an ERR-1, which HL7 had before 2.5, it stands with its text and its table: 103&Table value not found&HL70357.
+ClassMethod CodeIn(e As %DynamicObject) As %String
+{
+    Quit $ZSTRIP($PIECE(e.code, "&", 1), "<>W")
+}
+
 /// The refusal's code for the group: the rule's own when it has one, else the first the receiver gave that can be shown. ERR-3 is the
 /// receiver's text and could hold a name or a number: it must look like a code and be none of the case's own numbers. A document's case has
 /// no number to compare with, since those are kept apart from it, so of a document only a code that one of the rules names is shown.
@@ -327,13 +333,13 @@ ClassMethod CodeOf(reply As %DynamicObject, rule As %DynamicObject, case As Shut
 {
     If $ISOBJECT(rule), rule.%Get("code") '= "" Quit rule.%Get("code")
     If '$ISOBJECT(reply) Quit ""
-    Set document = ..IsDocument(case)
-    If document { Set iter = rules.%GetIterator() While iter.%GetNext(.i, .one) { Set:one.%Get("code")'="" named(one.%Get("code")) = "" } }
+    Set document = ..IsDocument(case), named = ""
+    If document { Set iter = rules.%GetIterator() While iter.%GetNext(.i, .one) { Set named = named _ $LISTBUILD(one.%Get("code")) } }
     Set iter = reply.errors.%GetIterator()
     While iter.%GetNext(.i, .e) {
-        Set code = $ZSTRIP(e.code, "<>W")
+        Set code = ..CodeIn(e)
         Continue:code=""
-        Return:$SELECT(document:$DATA(named(code)),1:..IsCode(code)&&'..IsOwn(code,case)) code
+        Return:$SELECT(document:$LISTFIND(named,code),1:..IsCode(code)&&'..IsOwn(code,case)) code
     }
     Quit ""
 }

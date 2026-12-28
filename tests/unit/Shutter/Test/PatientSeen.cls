@@ -263,10 +263,16 @@ Method TestMoreNumbersThanItReads()
     Do $$$AssertEquals(..SeenOf(found).%Get("word"), "failed", "what was seen stays")
     Do $$$AssertEquals(..Says(..SeenOf(cut)), "Shutter could not read whether one was sent: the message holds more numbers of its patient than Shutter reads.", "said of the message")
     Do $$$AssertEquals(..Says(..SeenOf(hidden)), "Shutter could not read whether one was sent: a message that went there could not be read in full, and it may be this patient's.", "said of the registration")
-    // It goes, and the next look can tell again.
-    Set gone = ..MemberOf(hidden)
+    // Numbers of three hundred characters: the first thirty-odd are read, and none is cut in two.
+    Set wide = "UTW1^^^HOSP^MR"
+    For i = 2:1:45 { Set wide = wide _ "~UTW" _ i _ $TRANSLATE($JUSTIFY("", 290), " ", "x") _ "^^^HOSP^MR" }
+    Do ..Registration("A28", "UTW1^^^HOSP^MR", 8, 120)
+    Set first = ..Unknown("L8", wide, 130), rest = ..Unknown("L9", $PIECE(wide, "~", 2, 45), 131)
+    Do ..Poll(1301)
+    Do $$$AssertEquals(..SeenOf(first).%Get("word") _ "|" _ ..SeenOf(rest).%Get("why"), "failed|unread_numbers", "a field of 13,000 characters")
+    // The registration with sixty goes, and the next look can tell again.
     Do ##class(%SQL.Statement).%ExecDirectNoPriv(, "DELETE FROM Ens.MessageHeader WHERE TargetConfigName = ? AND TimeCreated > ?", ..AdtItem(), ..Engine(..At(90)))
-    Do ..Poll(1400)
+    Do ..Poll(1902)
     Do $$$AssertEquals(..SeenOf(hidden).%Get("word"), "none", "and with it gone, none")
 }
 

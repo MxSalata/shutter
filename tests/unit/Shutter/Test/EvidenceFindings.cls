@@ -84,6 +84,8 @@ Method TestRestrictedDocumentFieldByField()
     Do $$$AssertEquals(f.reply.msa1 _ "|" _ f.reply.msa2 _ "|" _ f.reply.msa3, "AE|RD1|", "its own control id")
     Do $$$AssertEquals(e.%Get(0).location _ "|" _ e.%Get(0).code _ "|" _ e.%Get(0).table, "PID^1^3^1^4&2|E207|HL70357", "a place, a code and a table")
     For i = 1:1:3 { Do $$$AssertEquals(e.%Get(i).location _ "|" _ e.%Get(i).code _ "|" _ e.%Get(i).table, "||", "a number or a name where they should be, error " _ (i + 1)) }
+    Set old = ..OfDocument("V", "RD3", "MSA|AE|RD3|x ERR|PID^1^3^204&UTNAME unknown&HL70357").reply
+    Do $$$AssertEquals(old.errors.%Get(0).location _ "|" _ old.errors.%Get(0).code _ "|" _ (old.%ToJSON() [ "UTNAME"), "PID^1^3|204|0", "an ERR-1, as versions before 2.5 have it: " _ old.%ToJSON())
     For said = "9990000177", "RD1 UTNAME" { Do $$$AssertEquals(..OfDocument("V", "RD2", "MSA|AE|" _ said _ "|x").reply.msa2, "", "an MSA-2 that is not its control id: " _ said) }
 }
 

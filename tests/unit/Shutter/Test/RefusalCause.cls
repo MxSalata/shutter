@@ -46,6 +46,8 @@ Method TestMatch()
         $LISTBUILD("a code alone, and the first of two rules that fit", "code", ae _ ..Err("103^Table value not found^HL70357")),
         $LISTBUILD("a code with spaces round it", "code", ae _ ..Err(" 103 ^Table value not found")),
         $LISTBUILD("the second ERR's code", "code", ae _ ..Err("207^Internal error") _ ..Err("103^Table value not found")),
+        $LISTBUILD("the code of an ERR-1, as versions before 2.5 have it", "code", ae _ $CHAR(10) _ "ERR|PID^1^11^103&Table value not found&HL70357"),
+        $LISTBUILD("another code there", "", ae _ $CHAR(10) _ "ERR|PID^1^11^1031&Something else&HL70357"),
         $LISTBUILD("a code that only begins alike", "", ae _ ..Err("1031^Something else")),
         $LISTBUILD("a code inside another", "", ae _ ..Err("9103")),
         $LISTBUILD("a code in the words is no code", "", ae _ "|103"),
@@ -177,7 +179,7 @@ Method TestNotRecognised()
 {
     Do ..Poll(0, , 1)
     For i = 1:1:3 { Do ..Refused("U" _ i, "MSA|AE|U" _ i _ "| ERR|||207^Internal error", i) }
-    Do ..Refused("U4", "MSA|AE|U4| ERR|||101^Required field missing", 4), ..Refused("U5", "MSA|AE|U5|Not today", 5)
+    Do ..Refused("U4", "MSA|AE|U4| ERR|PID^1^5^101&Required field missing&HL70357", 4), ..Refused("U5", "MSA|AE|U5|Not today", 5)
     Do ..Poll(60)
     Set g = ..Group("")
     If '$$$AssertTrue($ISOBJECT(g), "one group for them all") Quit
