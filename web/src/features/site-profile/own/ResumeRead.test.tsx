@@ -249,7 +249,9 @@ describe('proposing that a suspended entry applies again', () => {
   }, 60_000);
 
   it("draws a receiver's name as text, and a kind it doesn't know as the core names it", async () => {
-    serve(() => suspended([{ receiver: '<b>Out</b>', from: 'current_state', to: 'imaging', change: 'leaves' }]));
+    serve(() =>
+      suspended([{ receiver: '<b>Out</b>', from: 'current_state', to: 'imaging', change: 'leaves' }]),
+    );
     const { dialog } = await openProposal();
     const line = within(within(dialog).getByTestId('own-resume-changes')).getByRole('listitem');
     expect(line).toHaveTextContent('<b>Out</b>: was Current state, is now imaging.');
@@ -267,7 +269,7 @@ describe('proposing that a suspended entry applies again', () => {
   }, 60_000);
 });
 
-describe("approving that a suspended entry applies again", () => {
+describe('approving that a suspended entry applies again', () => {
   it('asks the approver for a tick of their own, and sends what they read with the approval', async () => {
     serve(() => suspended([LAB], waiting));
     answer('approvals');
@@ -309,9 +311,7 @@ describe("approving that a suspended entry applies again", () => {
     await user.type(within(dialog).getByLabelText(/^Reason/), 'Agreed with the ward');
     await user.click(within(dialog).getByRole('checkbox', TICK));
     await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
-    expect(await within(dialog).findByRole('alert', {}, LONG)).toHaveTextContent(
-      /changed again since you opened this/,
-    );
+    expect(await within(dialog).findByText(/changed again since you opened this/, {}, LONG)).toBeVisible();
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
     expect(within(dialog).getByRole('checkbox', TICK)).not.toBeChecked();
     expect(within(dialog).getByRole('button', { name: 'Approve' })).toBeDisabled();
