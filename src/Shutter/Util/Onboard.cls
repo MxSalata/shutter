@@ -492,8 +492,17 @@ ClassMethod Plan(ns As %String, options As %DynamicObject = "") As %DynamicObjec
     }
     // What Shutter raises as this production's own alerts, and the answers that come on a feed of their own.
     Set hears = $SELECT('$ISOBJECT(alert): "", alert."is_shutter": alert."pass_to", 1: ..#SITEALERTS)
-    Do ..PlanNotices(plan, read, ##class(Shutter.Util.GroupSettings).Notices().enabled, hears)
+    Set notices = ##class(Shutter.Util.GroupSettings).Notices().enabled
+    Do ..PlanNotices(plan, read, notices, hears)
     Do ..PlanAnswerFeeds(plan, read, options.%Get("answer_feeds"), posts)
+    // An account the site has cut down: known here, before a definition that would keep the production from starting is saved.
+    Set byMapping = 'reach || (mapped.%Size() > 0), resource = $SELECT(byMapping: ..EngineCannotRead(ns, 1), 1: "")
+    If resource '= "" {
+        Set plan.error = ..EngineProblem(read.production, ns, resource)
+    } ElseIf notices {
+        Set resource = ..EngineCannotRead(ns, 0)
+        If resource '= "" Do plan.todo.%Push("Productions here run as _Ensemble, which may not read Shutter's data, so notices about " _ ns _ " go by email. To have them with its own alerts, give the role %EnsRole_ProdPrivs_" _ ns _ " READ on the resource " _ resource _ " (docs/INSTALL.md 9.11)")
+    }
     // The profile's drafts: no API and every feature false, so nothing can be resent.
     For i = 1:1:plan.operations.%Size() {
         Set o = plan.operations.%Get(i - 1)
@@ -533,6 +542,27 @@ ClassMethod PlanNotices(plan As %DynamicObject, read As %DynamicObject, on As %B
     If hears = "" Do plan.todo.%Push("Ens.Alert in " _ plan.production _ " passes its alerts to nobody, so a notice goes by email, to the receiver's own mail.to in the site profile. To have it with your other alerts, set PassTo on Ens.Alert to the item that takes them")
 }
 
+/// The resource of Shutter's own database that the account running a namespace's productions may not read: its code, or its
+/// data. "" when it may, and when this user may not look, which takes %Admin_Secure. The account is _Ensemble, with the role
+/// the engine makes for each namespace beside its own.
+ClassMethod EngineCannotRead(ns As %String, code As %Boolean, user As %String = "_Ensemble") As %String
+{
+    Set missing = ""
+    Try {
+        If '$SYSTEM.Security.Check("%Admin_Secure", "USE") || '..UserExists(user) Quit
+        Set resource = ##class(Shutter.Setup).DatabaseResource($NAMESPACE, code)
+        If '$SYSTEM.Security.CheckUserPermission(user, resource, "READ") && '$SYSTEM.Security.CheckRolesPermission("%EnsRole_ProdPrivs_" _ ns, resource, "READ") Set missing = resource
+    } Catch ex {
+    }
+    Quit missing
+}
+
+/// Why nothing is applied where that account may not read Shutter's code (measured: tests/e2e/notices_check.py).
+ClassMethod EngineProblem(production As %String, ns As %String, resource As %String) As %String
+{
+    Quit "Productions here run as _Ensemble, which may not read Shutter's code: with Shutter's items in it " _ production _ " would not start again. Give the role %EnsRole_ProdPrivs_" _ ns _ " READ on the resource " _ resource _ ", then plan again (docs/INSTALL.md 9.11)"
+}
+
 /// Why the option answer_feeds cannot be read, or "": it is an object of a service's name and the items its answers are about.
 ClassMethod FeedsProblem(options As %DynamicObject) As %String
 {
@@ -554,7 +584,7 @@ ClassMethod PlanAnswerFeeds(plan As %DynamicObject, read As %DynamicObject, feed
     While it.%GetNext(, .one) { Set items(one.name) = one }
     Set fi = feeds.%GetIterator()
     While fi.%GetNext(.feed, .named) {
-        Set feed = $ZSTRIP(feed, "<>W"), receivers = ..Names(named), service = $GET(items(feed)), item = $EXTRACT("Shutter " _ feed, 1, 128), have = $GET(items(item)), problem = ""
+        Set receivers = ..Names(named), service = $GET(items(feed)), item = $EXTRACT("Shutter " _ feed, 1, 128), have = $GET(items(item)), problem = ""
         If '$ISOBJECT(service) || (service.kind '= "hl7_service") {
             Set problem = "no HL7 service in " _ plan.production _ " has that name. Check the spelling"
         } ElseIf receivers = "" {
@@ -743,7 +773,8 @@ ClassMethod Apply(ns As %String, options As %DynamicObject = "") As %DynamicObje
             // A definition saved and a production that did not take it (an item slow to stop) is still ours to take off.
             If $$$ISERR(sc) && 'saved Set out.error = $SYSTEM.Status.GetErrorText(sc) Quit
             If $$$ISERR(sc) {
-                Set out.error = "The definition of " _ plan.production _ " is saved, but the running production did not take it: " _ $SYSTEM.Status.GetErrorText(sc) _ ". Update it in the Management Portal (Production Configuration, Update)"
+                Set why = $SYSTEM.Status.GetErrorText(sc)
+                Set out.error = "The definition of " _ plan.production _ " is saved, but the running production did not take it: " _ why _ ". " _ $SELECT(why [ "<PROTECT>": "The account it runs under may not read Shutter's code, and it does not start again until it may: give it that (docs/INSTALL.md 9.11), or take this namespace off", 1: "Update it in the Management Portal (Production Configuration, Update)")
                 Set done = 0
             }
             Set di = productionActions.%GetIterator()
