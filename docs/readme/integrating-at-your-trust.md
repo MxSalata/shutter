@@ -50,7 +50,7 @@ First run the report in [INSTALL, "Before you install: will it work here?"](../I
 | --- | --- | --- |
 | Its own namespace | Its own store | Cases, evidence, plans, approvals, the site profile, and a copy of each failed message: whole, except a document at a receiver with a document profile |
 | The instance | The message purge task in `%SYS`, for a production review | Its resources, roles and web applications, the tasks "Shutter retention" and "Shutter case reminders", two package mappings for each watched namespace, the user `shutter-fwd` |
-| Each watched namespace | The production's settings, event log, message headers and the HL7 messages behind them: for a production review, the outage watch, and later messages about the patient before a write or a resend | At onboarding: the items `Shutter Forwarder` and `Ens.Alert` (your own alert item is renamed `Site Alerts` and still gets every alert first), a credential, and `AlertOnError` only if you ask. Afterwards: the forwarder's own messages and the alert intake's markers (`^Shutter.AlertIntake`). With `engine_resend` and an approval: a resend of the stored message, by the engine |
+| Each watched namespace | The production's settings, event log, message headers and the HL7 messages behind them: for a production review, the outage watch, and later messages about the patient before a write or a resend | At onboarding: the items `Shutter Forwarder` and `Ens.Alert` (your own alert item is renamed `Site Alerts` and still gets every alert first), a credential, `Shutter Notices` if the profile turns notices on, and `AlertOnError` only if you ask. Afterwards: the forwarder's own messages and the alert intake's markers (`^Shutter.AlertIntake`). With `engine_resend` and an approval: a resend of the stored message, by the engine |
 | A receiver with an API in its profile entry | Its state and history, receipts and capabilities | Only with recovery enabled: a dry run, then one conditional write, after the gate and an approval |
 | A receiver with no API | Nothing: Shutter never connects to it | Nothing from a case |
 | Outside the trust | | Case evidence, its identifiers replaced by tokens, and the questions people type, to the model provider, only when one is configured. Email through your mail server |
@@ -59,7 +59,7 @@ Say three things plainly to whoever owns the feed:
 
 - **Onboarding edits the watched production, which then depends on Shutter's database.** With that database dismounted, a failing operation's job terminated with `<PROTECT>`, the site's alert consumer received nothing, and the production would not start. The apply also saves your production's class, so put that change in your source control.
 - **Shutter keeps patient data.** Nothing purges its copies of failed messages on a non-demo install unless you set it, and any operator reads every watched namespace's cases ([data flow and retention](../pilot/05-data-flow-and-retention.md)).
-- **Shutter hears only what the engine calls a failure.** A message accepted by a transport ACK and then lost downstream raises nothing ([what a watched namespace does not get](../INSTALL.md#10-what-a-watched-namespace-does-not-get)).
+- **Shutter hears only what the engine calls a failure.** A message accepted by a transport ACK and then lost downstream raises nothing ([what a watched namespace does not get](../INSTALL.md#10-what-a-watched-namespace-does-not-get)). Where the receiver's application answers later, on a feed of its own, Shutter can wait for that answer and say when it is late: it is off until the receiver's entry asks for it ([INSTALL 9.9](../INSTALL.md#9-onboarding-several-namespaces)).
 
 ## 2. Install beside the production, without the demo
 
@@ -90,7 +90,7 @@ Replace `<password>` with the user's own password. Each `Set sc` line prints not
 | Open a case for each failure it hears of, collect the evidence and investigate | Send a rehearsal (a dry run) to a receiver |
 | Read a receiver's API, where the profile describes one | Send a recovery write |
 | Run the gate and record what it would have proposed | Send a blind-resend preview or an outage's resend |
-| Call the model, if a provider is configured | Send an escalation email or a reminder, unless the profile says `"notifications": {"shadow_delivery": "enabled"}`. An outage email, where you have added Outage Mailer, is not held: it names no patient |
+| Call the model, if a provider is configured | Send an escalation email, a reminder or a notice, unless the profile says `"notifications": {"shadow_delivery": "enabled"}`. An outage email, where you have added Outage Mailer, is not held: it names no patient |
 | Let a person draft an escalation and close a case by hand | Take an approval: a case's, an incident's or an outage's answers 409 `recovery_shadow` |
 
 The hospital's ordinary feed goes on either way. A case whose plan passed the proposal gate and would have written ends escalated, headed "Shadow observation: nothing sent." At a receiver with no API the gate stops the plan before that, and the case says why. **Shadow mode is not "no data leaves":** with a provider key, case evidence still goes to the model.
@@ -110,8 +110,8 @@ Then fail one real test delivery, and confirm that a case opens for the right me
 
 ### What observation tells you
 
-- **Each case, read daily.** As shipped, nothing in Shutter tells a person a case needs them (reminders are off until the profile turns them on, and held in shadow mode), so the [daily review](../pilot/08-daily-review.md) is a control. Its first query, every write attempt, must return no rows at this stage.
-- **The reports.** The shadow report (`GET /api/shutter/shadow-observations`, or the CSV link on the Settings and costs page) counts the cases that reached Shutter, not all failed deliveries, and authorises nothing. A production review reads the watched production and changes nothing ([INSTALL 3.6](../INSTALL.md#3-shape-a-shutter-in-its-own-namespace)). The failure census is off unless the profile turns it on ([CONTRACTS 19](../CONTRACTS.md#19-the-failure-coverage-census-v150)).
+- **Each case, read daily.** As shipped, nothing in Shutter tells a person a case needs them (reminders and notices are off until the profile turns them on, and held in shadow mode), so the [daily review](../pilot/08-daily-review.md) is a control. Its first query, every write attempt, must return no rows at this stage.
+- **The reports.** The shadow report (`GET /api/shutter/shadow-observations`, or the CSV link on the Settings and costs page) counts the cases that reached Shutter, not all failed deliveries, and authorises nothing. A production review reads the watched production and changes nothing ([INSTALL 3.6](../INSTALL.md#3-shape-a-shutter-in-its-own-namespace)). The failure census is off unless the profile turns it on. With `schedule_hours` it runs by itself, and the Incidents page lists what has no case ([CONTRACTS 19](../CONTRACTS.md#19-the-failure-coverage-census-v150)).
 - **Each receiver.** Ask its supplier what a positive ACK means (INSTALL 9.9). And mind `FailureTimeout` -1, the stock TCP operation's default: a case opens on the first failure, the engine delivers when the system returns, and no alert says so. Read the message trace before anyone re-enters an order by hand.
 
 Don't say "would have recovered" from observation: a resend that never went tested nothing at the receiver.
@@ -198,7 +198,7 @@ Going back to shadow mode is the same save the other way. An upgrade from a vers
 | Who | Holds | May |
 | --- | --- | --- |
 | Operator | `Shutter_Operator` | Read every case; reinvestigate; draft and send an escalation email; mark a case handled, unless the profile says an approver must; stop Shutter recovery |
-| Approver | `Shutter_Approver`, and membership of the Workflow role "Shutter Approvers" | All of that, and: approve or reject a plan, an incident's release and an outage's resend; save the site profile; clear a stop; abandon a stuck case; write, prove and propose one of the trust's own scenarios, approve another person's, and suspend one at once |
+| Approver | `Shutter_Approver`, and membership of the Workflow role "Shutter Approvers" | All of that, and: approve or reject a plan, an incident's release and an outage's resend; record that a failed message was typed in at the receiver, so that Shutter does not send it; save the site profile; clear a stop; abandon a stuck case; write, prove and propose one of the trust's own scenarios, approve another person's, and suspend one at once |
 | Forwarder (`shutter-fwd`) | `Shutter_Forwarder` | Open a case, for any receiver, and nothing else. Its password does not expire: give it an integration credential's care |
 | A site administrator | Interoperability rights of your own | Disable an item or stop a production. Shutter's roles aren't given this |
 
@@ -206,7 +206,7 @@ Going back to shadow mode is the same save the other way. An upgrade from a vers
 
 **The trust's own scenarios** ([CONTRACTS 6.8](../CONTRACTS.md#68-a-sites-own-entries-v166), [a worked example](local-rules.md)). A site entry stops a pattern of your own (a ward, a receiver, a sending system): a case it matches goes to a person with your instructions, and nothing is sent or closed by itself. It can never allow a resend. Writing, proving and proposing one needs `Shutter_Configure`; approving it needs `Shutter_Approve` and a second person, who sends the exact version and digest they read; the approver role holds both rights, so you need two approvers. One approver can suspend an entry at once if it floods people, which switches its protection off until a second person approves resuming it. Only an IRIS administrator, from the terminal, can lift the second person for a site with one approver ([INSTALL 8](../INSTALL.md#8-upgrading-in-place)). In this release the steps are API routes; the Site profile page lists the entries read only.
 
-**A plan nobody decides** waits 24 hours, then its task is cancelled and the case moves to escalated. Nothing tells anyone unless you turn the reminders on, and Shutter has no field for who owns a case, so keep your own list ([roles and handover](../pilot/03-roles-and-handover.md)).
+**A plan nobody decides** waits 24 hours, then its task is cancelled and the case moves to escalated. Nothing tells anyone unless you turn on the reminders, or notices to your own alerts ([INSTALL 9.11](../INSTALL.md#9-onboarding-several-namespaces)), and Shutter has no field for who owns a case, so keep your own list ([roles and handover](../pilot/03-roles-and-handover.md)).
 
 ### The stop switch
 

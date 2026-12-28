@@ -54,7 +54,7 @@ Minutes spent:
 
 ## Coverage
 
-If your release has a census of failures against cases, use it, and read its "incomplete" and "ambiguous" counts as unknown, not as covered.
+If your release has a census of failures against cases, use it (from 1.6.0 it can run by itself, and the Incidents page then lists what has no case), and read its "incomplete" and "ambiguous" counts as unknown, not as covered.
 
 Otherwise count by hand: in the watched namespace's Message Viewer, filter on each receiver item and on status Error and Suspended, and compare with the cases opened in that period. This finds only what the engine itself failed. A message the engine completed and then lost appears on neither side, so **your count of cases is the number that reached Shutter, not the number of failed deliveries.**
 

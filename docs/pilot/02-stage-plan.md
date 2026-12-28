@@ -11,6 +11,7 @@ These came after 1.0.0, so not every release has each of them. Look for them in 
 | Shadow mode: cases are investigated and no recovery is attempted | Stage 2 | Give receivers no API, as below. Cases can't see the receiver's state, so you learn less |
 | A switch to stop recovery | Stages 1 to 3 | Disable the connector items ([07](07-stop-and-withdraw.md)) |
 | A census of failures against cases | Stage 2 | Count failures by hand ([08](08-daily-review.md)) |
+| The census run by itself, and notices to your own alerts | Stages 2 and 3 | Keep a list and read it daily ([03](03-roles-and-handover.md)) |
 | A receiver conformance kit | Stages 1 and 3 | Test by hand with the supplier ([06](06-receiver-acceptance.md)) |
 | A site's own acceptance runner | Stage 1 | Replay known failures by hand and record each result |
 | A full uninstall | Withdrawal | Remove the namespace or the instance ([07](07-stop-and-withdraw.md)) |

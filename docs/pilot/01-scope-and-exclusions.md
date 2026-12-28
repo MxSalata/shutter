@@ -24,7 +24,7 @@ Shutter does not resend these. They may still open a case and a drafted email fo
 
 Tell whoever owns the feed. Each of these needs an ordinary control that stays in place during the pilot.
 
-- A message the engine counts as completed, then lost further on (a transport ACK, `GetReply` off, an application ACK that never comes). No case opens.
+- A message the engine counts as completed, then lost further on (a transport ACK, `GetReply` off, an application ACK that never comes). No case opens. A release from 1.6.0 can say that an answer is late where the application answers on a feed of its own ([install guide](../INSTALL.md#9-onboarding-several-namespaces), 9.9).
 - Anything over 2 MB or not HL7. No case opens.
 - A failure on an operation with `AlertOnError` off, or a failed forward while Shutter is down or refusing the sign-in. Forwards are never retried, so no case opens later.
 

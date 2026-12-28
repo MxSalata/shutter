@@ -614,6 +614,47 @@ back as shipped: a pool size raised in the Production Configuration page (`Recei
   deleted, which comes back: switch it off instead. In shape B (section 4) the install never rebuilds the site's
   production, so there is nothing to keep.
 
+**Upgrading to 1.6.0.** Install as above, then stop and start `Shutter.Production`. What is new watches nothing and tells nobody
+until the site profile turns it on. These differ at once:
+
+- There is one more item, `Group Watch`, in Shutter's production, or in your own in shape B. With nothing turned on it has nothing to do.
+- An outage's email that says a person is needed, held back because another had gone in the ten minutes before, now goes when they are
+  over, if the outage still needs a person (11.6).
+- Before a typed question goes to a model, Shutter asks when it sees what may be a patient's number.
+- An approver who closes a case by hand can say that the data was typed in at the receiver. Shutter then does not send that message.
+- Resuming a suspended entry of your own shows what changed at the receivers meanwhile, and both people tick that they read it.
+
+Turn the rest on one at a time, in this order: refusals with one cause (9.12), which help the same day; notices (9.11), which need the plan and
+the apply again in each watched namespace; the census by itself; then a week of measuring answers before you set a limit (9.9).
+Each of these is a save of the site profile, and a save cancels the approvals given and not used yet: the page says how many before you
+save. A plan that still waits can be approved on its case's page afterwards; its older task in the Workflow inbox blocks the case.
+
+**Going back to a release before 1.6.0.** The package manager refuses an older version over a newer one ("Cannot downgrade"), and
+its uninstall takes the cases with it. These steps keep the cases, the site profile and the onboarding; tried from 1.6.0 to 1.5.3 with
+Shutter in a namespace of its own and inside a site's production.
+
+1. Save the site profile without `notices`, and without `schedule_hours` and `routers` under `failure_census`: an older release refuses
+   to save a profile that holds them. It ignores `app_ack` and `refusal_causes` on a receiver's entry.
+2. In each watched namespace take out the items whose classes the older release does not have: `Shutter Notices`, and any item of
+   `Shutter.Intake.AckProcess`, after putting your copy of the example back among the feed's targets. In shape B take out `Group Watch`
+   too; Shutter's own production loses it by itself.
+3. In Shutter's namespace, tell the package manager which version comes back. It answers 1. The core edition's module is
+   `iris-shutter-core`.
+
+   ```
+   Set m = ##class(%IPM.Storage.Module).NameOpen("iris-shutter"), m.VersionString = "1.5.3" Write m.%Save()
+   ```
+
+4. Load the older release's folder with the same command and flags as an upgrade, then stop and start the production Shutter's items run
+   in.
+
+**With Docker** the volume keeps the data and the image the code, so there is no package manager to tell. Do step 1 and step 2, then start
+the older image on the same volume and run its install once, as after a rebuild (above). Until then Shutter's production does not start,
+because the kept definition names `Group Watch`, and the container does not read healthy. Tried with both images on one volume: every
+case was still there, and new ones ran.
+
+The groups stay in tables the older release does not read. A message recorded as typed in at the receiver is still not offered again.
+
 **Upgrading to 1.5.3 with an acknowledgement feed (section 9.9).** Your process on the feed is your copy of the example, and
 `AckMatch` comes with the mapping, so the class needs no edit if it follows the example. After the upgrade, in each such
 namespace: restart the process's item (a running job keeps the old code); check that your copy still raises `problem` as an
