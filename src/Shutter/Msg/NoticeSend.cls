@@ -13,4 +13,24 @@ Property Subject As %String(MAXLEN = 300);
 
 Property Body As %String(MAXLEN = 3000);
 
+Storage Default
+{
+<Data name="NoticeSendDefaultData">
+<Subscript>"NoticeSend"</Subscript>
+<Value name="1">
+<Value>Notice</Value>
+</Value>
+<Value name="2">
+<Value>ToAddr</Value>
+</Value>
+<Value name="3">
+<Value>Subject</Value>
+</Value>
+<Value name="4">
+<Value>Body</Value>
+</Value>
+</Data>
+<DefaultData>NoticeSendDefaultData</DefaultData>
+<Type>%Storage.Persistent</Type>
+}
 }
