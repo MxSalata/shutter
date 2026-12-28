@@ -17,7 +17,9 @@ and S1 (the same transfer overtaken: closed with nothing sent) to have two store
    the case is not resolved and nothing is written.
 4. A second, broader entry with a lower priority number: it leads, and the first is shown beside it with its
    instructions.
-5. Suspension by one approver (the case is the shipped catalogue's again, the Doctor warns), resumption by two. Then a
+5. Suspension by one approver (the case is the shipped catalogue's again, the Doctor warns), resumption by two. Then
+   suspended again while another receiver's kind is changed, which asks nobody to read it: the resumption is refused
+   (409 resume_change_unread) until the proposer, and then the approver, each name that receiver as read (21.11). Then a
    save of the site profile that changes the receiver's kind, which the entry reads: refused (409 kind_change_unread)
    until it names the entry as read (R19), and the kind put back.
 6. Retirement by two people: S2 resends again, and the version keeps a higher generation with no entry.
@@ -142,10 +144,19 @@ def main():
     def revision_of(entry_id):
         return {"expectedVersion": site_entry(entry_id).get("revision")}
 
-    def decide(session, entry_id, action, decision="approve", digest=None, reason="site entry check"):
+    def decide(session, entry_id, action, decision="approve", digest=None, reason="site entry check", **read):
         proposal = site_entry(entry_id).get("proposal") or {}
         body = {"action": action, "version": proposal.get("version"), "digest": digest or proposal.get("digest"), "decision": decision, "reason": reason}
-        return session.call("POST", f"/site-entries/{entry_id}/approvals", body)
+        return session.call("POST", f"/site-entries/{entry_id}/approvals", dict(body, **read))
+
+    def profile_in_force():
+        """The site profile in force, as a save sends it back, and its version."""
+        _, held = operator.call("GET", "/site-profile")
+        return {k: v for k, v in ((held or {}).get("profile") or {}).items() if k != "version"}, (held or {}).get("version")
+
+    def with_kind(profile, receiver, kind):
+        """The profile with this receiver of this kind."""
+        return dict(profile, receivers=[dict(r, category=kind) if r.get("name") == receiver else r for r in profile.get("receivers") or []])
 
     def two_people(entry_id, action):
         """An action proved and proposed by the author, approved by the approver. Returns the approval's answer."""
@@ -320,6 +331,38 @@ def main():
         case, why = play("S2", "policy")
         check("resumed, the entry stops S2 again", case and case["state"] == "escalated" and case.get("catalogueEntry") == first, f"{why} {case and case['state']}")
 
+        # ---- 5a. another receiver's kind, changed while the entry is suspended (21.11) ----
+        # The check of 5b looks at the entries that apply, so this save asks nobody to read anything. Whoever proposes that
+        # the entry applies again reads it then, and so does whoever approves it.
+        approver.call("POST", f"/site-entries/{first}/suspend", dict(revision_of(first), reason="It floods the on-call again"))
+        waiting = site_entry(first)
+        check("suspended again, with no receiver changed: there is nothing to read", waiting.get("state") == "suspended" and waiting.get("resumeChanges") == [], f"{waiting.get('state')} {waiting.get('resumeChanges')}")
+        in_force, version = profile_in_force()
+        elsewhere = next((r for r in in_force.get("receivers") or [] if r.get("name") != baseline.get("receiver")), {})
+        name, was = elsewhere.get("name"), elsewhere.get("category") or "current_state"
+        now = "current_state" if was == "history_of_record" else "history_of_record"
+        moved = [{"receiver": name, "from": was, "to": now, "change": "none"}]
+        status, saved = approver.call("PUT", "/site-profile", dict(with_kind(in_force, name, now), expectedVersion=version))
+        check("while it is suspended, a save that changes another receiver's kind asks nobody to read it", status == 200, f"{status} {str(saved)[:300]}")
+        check("the entry then lists that receiver, its old and new kind and what that does to the entry", site_entry(first).get("resumeChanges") == moved, str(site_entry(first).get("resumeChanges")))
+        status, proof = author.call("POST", f"/site-entries/{first}/proof", {"action": "resume"})
+        check("the resumption is proved on the profile as it is now", status == 200 and (proof or {}).get("passed"), f"{status} {str(proof)[:300]}")
+        status, refused = author.call("POST", f"/site-entries/{first}/propose", read_for(first, "resume"))
+        check("a proposal to resume it that names nothing as read is 409 resume_change_unread, with the list", status == 409 and error_of(refused) == "resume_change_unread" and refused.get("resumeChanges") == moved and name in refused.get("detail", ""), f"{status} {str(refused)[:400]}")
+        status, refused = author.call("POST", f"/site-entries/{first}/propose", dict(read_for(first, "resume"), resumeChangesRead=name))
+        check("so is one whose resumeChangesRead is not a list", status == 409 and error_of(refused) == "resume_change_unread", f"{status} {str(refused)[:200]}")
+        status, proposed = author.call("POST", f"/site-entries/{first}/propose", dict(read_for(first, "resume"), resumeChangesRead=[name]))
+        check("naming the receiver read, it is proposed", status == 200 and (proposed.get("proposal") or {}).get("action") == "resume", f"{status} {str(proposed)[:300]}")
+        status, refused = decide(approver, first, "resume")
+        check("what the proposer read does not count for the approver: 409 resume_change_unread, still suspended", status == 409 and error_of(refused) == "resume_change_unread" and refused.get("resumeChanges") == moved and site_entry(first).get("suspended") is not None, f"{status} {str(refused)[:400]}")
+        status, resumed = decide(approver, first, "resume", resumeChangesRead=[name])
+        check("once the approver names it too, the entry applies again", status == 200 and (resumed or {}).get("state") == "active" and "resumeChanges" not in (resumed or {}), f"{status} {str(resumed)[:300]}")
+        read = [e.get("kind") for e in site_entry(first).get("events") or [] if f"{name} ({was} to {now})" in e.get("text", "")]
+        check("and the history says of both what they read", sorted(read) == ["approved", "proposed"], str(read))
+        _, version = profile_in_force()
+        status, saved = approver.call("PUT", "/site-profile", dict(in_force, expectedVersion=version))
+        check("the receiver's kind is put back", status == 200, f"{status} {str(saved)[:200]}")
+
         # ---- 5b. a receiver's kind the entry reads, changed on the site profile (R19) ----
         # The entry made from S2's case holds the case's conditions, receiver_category among them, and is scoped to its
         # receiver. Its matching fixture is S2's stored case, which the recheck after the save reads again (R14): a save
@@ -327,13 +370,11 @@ def main():
         listed_first = next((e for e in (operator.call("GET", "/site-entries")[1] or {}).get("items", []) if e.get("id") == first), {})
         pattern = listed_first.get("effectivePattern") or (listed_first.get("content") or {}).get("pattern") or {}
         check("the entry made from S2's case reads the receiver's kind", "receiver_category" in pattern, str(pattern)[:300])
-        _, held = operator.call("GET", "/site-profile")
-        in_force = {k: v for k, v in ((held or {}).get("profile") or {}).items() if k != "version"}
+        in_force, version = profile_in_force()
         receiver = baseline.get("receiver")
         kind = next((r.get("category") or "current_state" for r in in_force.get("receivers") or [] if r.get("name") == receiver), "current_state")
         other = "current_state" if kind == "history_of_record" else "history_of_record"
-        changed = dict(in_force, receivers=[dict(r, category=other) if r.get("name") == receiver else r for r in in_force.get("receivers") or []])
-        version = (held or {}).get("version")
+        changed = with_kind(in_force, receiver, other)
         fixture_cases = [f.get("case") for f in (listed_first.get("content") or {}).get("fixtures") or [] if f.get("expect") == "match"]
         status, refused = approver.call("PUT", "/site-profile", dict(changed, expectedVersion=(version or 0) - 1))
         check("a stale save that changes the kind is 409 stale_version, before anything is said of the entries", status == 409 and error_of(refused) == "stale_version" and (refused or {}).get("currentVersion") == version, f"{status} {str(refused)[:300]}")
