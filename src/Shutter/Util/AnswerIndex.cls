@@ -735,7 +735,7 @@ ClassMethod Verdict(r As %DynamicObject, now As %String) As %List
     // Before the first limit is over there is nothing to miss yet, so nobody is told.
     If matched < ..#NEEDED Quit $LISTBUILD("cant_judge", matched _ " of its answers have been matched so far, and it takes " _ ..#NEEDED _ " to judge", now, ..Ago(now, r.limit * 60) ]] ^Shutter.Group("mark", "answers", "receiver", name, "since"))
     Set misfits = ..Misfits(r, now)
-    If misfits > ..#MISFITS Quit $LISTBUILD("cant_judge", $NUMBER(misfits, 0) _ "% of its answers name no message Shutter sent", now, 1)
+    If misfits > ..#MISFITS Quit $LISTBUILD("cant_judge", $NUMBER(misfits, 0) _ "% of its answers name no message Shutter knows", now, 1)
     Quit $LISTBUILD("judging", "", now, 0)
 }
 

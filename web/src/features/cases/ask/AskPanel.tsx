@@ -57,6 +57,8 @@ const turnId = (q: { conversation: string; turn: number }) => `ask-turn-${q.conv
 
 export function focusSoon(id: string) {
   window.setTimeout(() => {
+    // The page can be gone by then
+    if (typeof document === 'undefined') return;
     const el = document.getElementById(id);
     el?.scrollIntoView?.({ block: 'nearest' });
     el?.focus({ preventScroll: true });
