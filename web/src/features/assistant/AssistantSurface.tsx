@@ -50,9 +50,10 @@ function PanelBody({ ctx }: { ctx: AssistantContext }) {
 }
 
 /**
- * The panel as a region with its heading, which takes focus when it opens; Escape or Close shuts it. Beside the page from
- * the wide breakpoint; narrower, while the guide's card is on the page, the same region as a sheet over the page's right
- * side (`sheet`), with no overlay and no focus trap, so the card stays in reach.
+ * The panel as a region with its heading, which takes focus when it opens; Escape or Close shuts it, but for an Escape
+ * that answers a dialog over it (the store's `asking`), which reaches here because the dialog is the panel's own. Beside
+ * the page from the wide breakpoint; narrower, while the guide's card is on the page, the same region as a sheet over the
+ * page's right side (`sheet`), with no overlay and no focus trap, so the card stays in reach.
  */
 function Beside({
   title,
@@ -81,7 +82,7 @@ function Beside({
       radius={0}
       style={style}
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && !e.defaultPrevented) {
+        if (e.key === 'Escape' && !e.defaultPrevented && !useAssistant.getState().asking) {
           e.stopPropagation();
           onClose();
         }
@@ -186,6 +187,7 @@ export function AssistantOverlay() {
   // A page that holds Ask Shutter itself has no drawer over it
   const inPage = useAskInPage();
   const open = useAssistant((s) => s.open) && !inPage;
+  const asking = useAssistant((s) => s.asking);
   const onClose = useClosePanel();
   const wide = useAssistantWide();
   const phone = useMediaQuery('(max-width: 48em)', false, { getInitialValueInEffect: false });
@@ -235,6 +237,7 @@ export function AssistantOverlay() {
         position="right"
         size={phone ? '100%' : 480}
         returnFocus={false}
+        closeOnEscape={!asking}
         onExitTransitionEnd={() => {
           if (toEvidence.current) toEvidence.current = false;
           else focusOpener();

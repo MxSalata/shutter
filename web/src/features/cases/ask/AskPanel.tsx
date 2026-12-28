@@ -26,7 +26,7 @@ import {
   useSettings,
   useSuggestedQuestions,
 } from '@/api/hooks';
-import type { BoardAnswer, CaseQuestion, QuestionTier, SuggestedTurn } from '@/api/types';
+import type { AskQuestion, BoardAnswer, CaseQuestion, QuestionTier, SuggestedTurn } from '@/api/types';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { LiveUnavailableNotice } from '@/components/LiveUnavailableNotice';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -48,6 +48,8 @@ import {
   tierLabel,
 } from './labels';
 import { WHATIF_ID, WhatIfCard } from './WhatIfCard';
+import { PATIENT_NUMBER_NOTE, patientNumberWarning } from '@/features/assistant/patientNumber';
+import { PatientNumberDialog } from '@/features/assistant/PatientNumberDialog';
 import { useAssistant } from '@/features/assistant/store';
 
 /** A turn's heading id, which takes focus when its answer is asked for or shown. */
@@ -264,7 +266,18 @@ function FreeText({
 }) {
   const ask = useAskQuestion(caseId);
   const [text, setText] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
   const unavailable = liveUnavailable(useSettings().data);
+  const post = (body: AskQuestion) =>
+    ask.mutate(
+      { ask: body },
+      {
+        onSuccess: (r) => {
+          setText('');
+          onAsked(r.conversation, r.turn);
+        },
+      },
+    );
   // In the trial the box stays in sight, disabled, so the capability is seen and the reason is given
   if (access.trial)
     return (
@@ -300,29 +313,21 @@ function FreeText({
       {unavailable ? <LiveUnavailableNotice state={unavailable} /> : null}
       <Textarea
         label="Your own question"
-        description={`Runs live with ${tierLabel(tier)}, ${cost} a question.${conversation ? ' It continues the conversation shown above.' : ''}`}
+        description={`Runs live with ${tierLabel(tier)}, ${cost} a question.${conversation ? ' It continues the conversation shown above.' : ''} ${PATIENT_NUMBER_NOTE}`}
+        ref={box}
         autosize
         minRows={2}
         maxLength={2000}
         value={text}
         onChange={(e) => setText(e.currentTarget.value)}
       />
-      {ask.isError ? <AskError error={ask.error} /> : null}
+      {ask.isError && !patientNumberWarning(ask.error) ? <AskError error={ask.error} /> : null}
+      <PatientNumberDialog ask={ask} box={box} send={post} />
       <Group>
         <Button
           disabled={!text.trim() || !!unavailable}
           loading={ask.isPending}
-          onClick={() =>
-            ask.mutate(
-              { ask: { tier, question: text.trim(), ...(conversation ? { conversation } : {}) } },
-              {
-                onSuccess: (r) => {
-                  setText('');
-                  onAsked(r.conversation, r.turn);
-                },
-              },
-            )
-          }
+          onClick={() => post({ tier, question: text.trim(), ...(conversation ? { conversation } : {}) })}
         >
           Ask
         </Button>

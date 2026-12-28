@@ -294,6 +294,23 @@ describe('Ask Shutter about one of the page’s questions, in the panel', () => 
     expect(posts()).toHaveLength(1);
   });
 
+  // The page made the question from its answers, so there is no text to change here: the reason, and the explanation
+  it("says why when the question may hold a patient's number, and opens the written explanation", async () => {
+    const detail =
+      "Your question may hold a patient's number, and it would be sent to the model as you typed it.";
+    server.use(
+      http.post(`${BASE}/page-questions`, () =>
+        HttpResponse.json({ error: 'patient_number_seen', detail }, { status: 409 }),
+      ),
+    );
+    const card = await askAbout();
+    expect(await card.findByText('Not sent')).toBeInTheDocument();
+    expect(card.getByText(detail)).toBeInTheDocument();
+    expect(card.queryByText('The question was not asked')).not.toBeInTheDocument();
+    expect(card.getByText(FOCUS.written)).toBeVisible();
+    expect(posts()).toHaveLength(1);
+  });
+
   it('goes back to the button that opened it when the panel closes', async () => {
     answersLive();
     renderPage();
