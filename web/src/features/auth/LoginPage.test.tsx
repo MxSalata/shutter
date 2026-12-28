@@ -1,6 +1,6 @@
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider, useNavigate } from 'react-router';
@@ -374,6 +374,41 @@ describe('LoginPage, after a sign-out', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/login');
+  });
+
+  it('comes back here on Back and from a typed address, once a reload has told the page who left', async () => {
+    const { unmount } = await leave(unavailable);
+    await screen.findByText(NOT_CONFIRMED);
+    unmount();
+    const { router, client } = renderApp('/login');
+    // The server still has the session, and says so
+    await waitFor(() => expect(client.getQueryData(keys.me)).toMatchObject({ username: 'approver' }));
+    const cases = vi.fn(() => HttpResponse.json({ cases: [] }));
+    server.use(http.get('/api/shutter/cases', cases));
+    for (const address of ['/home', '/home?state=resolved']) {
+      await act(() => router.navigate(address));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+      expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+    }
+    await delay(50);
+    expect(router.state.location.pathname).toBe('/login');
+    expect(cases).not.toHaveBeenCalled();
+  });
+
+  it('comes back here from a page of the app that is loaded again, and a sign-in goes on to that page', async () => {
+    const { unmount } = await leave(unavailable);
+    await screen.findByText(NOT_CONFIRMED);
+    unmount();
+    const { router, client } = renderApp('/home?state=resolved');
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+    expect(router.state.location.pathname).toBe('/login');
+    await userEvent.type(screen.getByLabelText(/User name/), 'operator');
+    await userEvent.type(screen.getByLabelText(/Password/), 'shutter');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    expect(router.state.location).toMatchObject({ pathname: '/home', search: '?state=resolved' });
+    expect(client.getQueryData(keys.me)).toMatchObject({ username: 'operator' });
+    expect(screen.queryByText(NOT_CONFIRMED)).not.toBeInTheDocument();
   });
 });
 
