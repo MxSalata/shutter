@@ -13676,6 +13676,19 @@
                     },
                     "listed": {
                       "type": "integer"
+                    },
+                    "cause": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "seen": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "What Shutter saw about the patient's registrations for this case's message: a word, header ids and times."
                     }
                   },
                   "required": [

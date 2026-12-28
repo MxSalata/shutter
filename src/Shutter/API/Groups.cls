@@ -85,7 +85,8 @@ ClassMethod Member(m As Shutter.Store.GroupMember, g As Shutter.Store.Group) As 
     Quit o
 }
 
-/// The groups that name a case, for its page: [{"id", "kind", "state", "receiver", "label", "openCount", "listed"}], newest first.
+/// The groups that name a case, for its page: [{"id", "kind", "state", "receiver", "label", "cause", "openCount", "listed", "seen"}],
+/// newest first. seen is what was read of the patient's registrations for this case's message (21.1, Note), or null.
 ClassMethod OfCase(caseId As %String) As %DynamicArray
 {
     Set out = []
@@ -94,7 +95,10 @@ ClassMethod OfCase(caseId As %String) As %DynamicArray
         Set g = ##class(Shutter.Store.Group).%OpenId(rs.%Get("GroupId"))
         Continue:'$ISOBJECT(g)
         Set full = ..One(g), o = {"id": (full.id), "kind": (full.kind), "state": (full.state), "receiver": (full.receiver)}
-        Do ..Put(o, "label", g.Label), o.%Set("openCount", full.openCount, "number"), o.%Set("listed", full.listed, "number")
+        Do ..Put(o, "label", g.Label), ..Put(o, "cause", g.Cause), o.%Set("openCount", full.openCount, "number"), o.%Set("listed", full.listed, "number")
+        Do o.%Set("seen", "", "null")
+        Set note = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP 1 Seen FROM Shutter_Store.GroupMember WHERE GroupId = ? AND CaseId = ? AND Seen IS NOT NULL ORDER BY ID DESC", full.id, caseId)
+        If note.%Next(), note.%Get("Seen") '= "" Set o.seen = {}.%FromJSON(note.%Get("Seen"))
         Do out.%Push(o)
     }
     Quit out

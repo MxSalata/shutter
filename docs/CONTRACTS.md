@@ -3844,7 +3844,7 @@ the group has a namespace and an item.
   for a message the group doesn't hold; 409 `wrong_state` for one that has ended in the group or was recorded before, with who and when (the group then follows that
   record); 409 `not_offered` in a group with no namespace or item.
 
-`GET /cases/{id}` carries `groups: [{id, kind, state, receiver, label, openCount, listed}]` and `handEntry` (21.9).
+`GET /cases/{id}` carries `groups: [{id, kind, state, receiver, label, cause, openCount, listed, seen}]` and `handEntry` (21.9).
 
 The parts of 21.5 to 21.8 have their classes here with empty methods; the pieces fill them.
 

@@ -257,7 +257,7 @@ export const ATTEMPTS: Record<string, Status> = {
   ),
   uncertain: s(
     'attention',
-    'No answer: outcome unknown',
+    'Outcome unknown',
     'The write may or may not have been committed; reconciled by its key',
     IconQuestionMark,
   ),
@@ -286,7 +286,7 @@ export const FHIR_ATTEMPTS: Record<string, Status> = {
   ),
   uncertain: s(
     'attention',
-    'No answer: outcome unknown',
+    'Outcome unknown',
     'The update may or may not have been committed; the verifier looks for its marker in the history',
     IconQuestionMark,
   ),
