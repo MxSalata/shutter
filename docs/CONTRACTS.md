@@ -3874,7 +3874,8 @@ a document block, or an MDM) it is only a code that one of the receiver's rules 
 **What was sent before** (`Shutter.Util.PatientSeen`), for the open messages. For `patient_not_found`: the newest A28, A31, A01, A04, A05 or A08 with the same number and authority sent to the
 receiver's `adt_items`, or to its own item when none is named; an accepted one goes before a failed one. For `merge_failed` and `demographics_mismatch`: the newest message the receiver took
 with the same NHS number and another hospital number, of an authority the refused message has a number of. One pass answers for every message that waits. It reads at most 5,000
-headers and 7 days in about 10 seconds, looking at the time after each message, and a receiver has at most one in 10 minutes. A refused message the time was over for has no `Seen` yet
+headers and 7 days in about 10 seconds, looking at the time after each message, and a receiver has at most one in 10 minutes. While refusals keep coming it waits for the rest of them: until none has
+come for 20 seconds, or the first has waited for 2 minutes. A refused message the time was over for has no `Seen` yet
 and comes first in the next pass. Of a PID-3 or MRG-1 the first 50 numbers are read. `none`, and `since` for the other question, are said only where every message went by was
 read whole. A message with `none`, `failed`, a queued registration or one of the two `unread_` reasons is looked at again in the later passes, for 7 days. `Seen` holds:
 
