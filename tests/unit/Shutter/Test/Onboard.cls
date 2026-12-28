@@ -281,6 +281,22 @@ Method TestTheNoticeServiceIsPlanned()
     Do $$$AssertTrue((plan.actions.%Size() = 0) && (plan.warnings.%Get(0) [ "EnsLib.HL7.Operation.FileOperation"), "the name is taken: " _ plan.warnings.%ToJSON())
 }
 
+/// An account for the productions that a site has cut down. With items whose code is in Shutter's database a production
+/// does not start under it, so the resource it may not read is known before anything is written. CSPSystem stands in for
+/// such an account: it is on every instance, with no role that reads a database.
+Method TestAnEngineAccountThatMayNotReadShutter()
+{
+    Set onb = "Shutter.Util.Onboard"
+    For code = 1, 0 {
+        Do $$$AssertEquals($CLASSMETHOD(onb, "EngineCannotRead", ..#NS, code, "_SYSTEM"), "", "an account with %All may read " _ $SELECT(code: "the code", 1: "the data"))
+        Do $$$AssertEquals($CLASSMETHOD(onb, "EngineCannotRead", ..#NS, code, "CSPSystem"), ##class(Shutter.Setup).DatabaseResource($NAMESPACE, code), "one without a role may not, and the resource is named")
+    }
+    Do $$$AssertEquals($CLASSMETHOD(onb, "EngineCannotRead", ..#NS, 1, "unit-no-such-user"), "", "an account that is not there: nothing is claimed")
+    Set text = $CLASSMETHOD(onb, "EngineProblem", "Unit.Production", ..#NS, "%DB_UNIT")
+    Do $$$AssertTrue((text [ "Unit.Production would not start") && (text [ "%EnsRole_ProdPrivs_" _ ..#NS) && (text [ "READ on the resource %DB_UNIT"), "what would happen, the role and the right: " _ text)
+    Do $$$AssertTrue(text '[ "<PROTECT>", "in words of its own: the page reads <PROTECT> as the signed-in user's trouble")
+}
+
 /// The process on a feed of answers: planned with what a person sets on the site's own service, and nothing when all is so.
 Method TestTheAnswerProcessIsPlanned()
 {
@@ -327,7 +343,7 @@ Method TestAnAnswerProcessOfTheSitesOwn()
 Method TestAnAnswerFeedThatIsNotThere()
 {
     Set onb = "Shutter.Util.Onboard"
-    For row = "Lab Anwsers|Lab Out|Lab Anwsers", "Lab Answers|Lab Owt|Lab Owt", "Lab Answers|Lab Out,Lab Rule|Lab Rule", "Lab Answers| , |Lab Answers", "Lab Out|Lab Two Out|Lab Out" {
+    For row = "Lab Anwsers|Lab Out|Lab Anwsers", "Lab Answers|Lab Owt|Lab Owt", "Lab Answers|Lab Out,Lab Rule|Lab Rule", "Lab Answers| , |Lab Answers", "Lab Out|Lab Two Out|Lab Out", " Lab Answers|Lab Out| Lab Answers: no HL7 service" {
         Set plan = ..Empty(), feeds = {}
         Do feeds.%Set($PIECE(row, "|", 1), $PIECE(row, "|", 2))
         Do $CLASSMETHOD(onb, "PlanAnswerFeeds", plan, ..Lab(), feeds, "Shutter Forwarder")
@@ -337,7 +353,7 @@ Method TestAnAnswerFeedThatIsNotThere()
     Do $CLASSMETHOD(onb, "PlanAnswerFeeds", plan, ..Lab(), {"Lab Answers": "Lab Out"}, "")
     Do $$$AssertTrue((plan.actions.%Size() = 0) && (plan.warnings.%Get(0) [ "forwarder"), "no forwarder to hand a refusal to: " _ plan.warnings.%ToJSON())
     // Not an object of words: the whole plan is refused, as any option that is no option.
-    For feeds = "Lab Answers", ["Lab Answers"], {"Lab Answers": ["Lab Out"]}, {"Lab Answers": 1}, {"Lab Answers": null} {
+    For feeds = "Lab Answers", ["Lab Answers"], {"Lab Answers": ["Lab Out"]}, {"Lab Answers": 1}, {"Lab Answers": null}, {" ": "Lab Out"} {
         Do $$$AssertTrue($CLASSMETHOD(onb, "FeedsProblem", {"answer_feeds": (feeds)}) [ "answer_feeds", "refused: " _ $SELECT($ISOBJECT(feeds): feeds.%ToJSON(), 1: feeds))
     }
     Do $$$AssertEquals($CLASSMETHOD(onb, "FeedsProblem", {}) _ $CLASSMETHOD(onb, "FeedsProblem", {"answer_feeds": {}}) _ $CLASSMETHOD(onb, "FeedsProblem", {"answer_feeds": {"Lab Answers": "Lab Out"}}), "", "none, an empty one and a good one are not")
