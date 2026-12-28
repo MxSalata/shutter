@@ -20393,6 +20393,13 @@
               }
             }
           },
+          "resumeChanges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResumeChange"
+            },
+            "description": "While the entry is suspended: the receivers whose kind changed since, which each person names in resumeChangesRead to resume it (CONTRACTS 21.11)."
+          },
           "casesSent": {
             "type": "integer"
           },
@@ -21895,13 +21902,16 @@
         "type": "object",
         "properties": {
           "receiver": {
-            "type": "string"
+            "type": "string",
+            "description": "Empty when it can't be told what changed: the empty name in resumeChangesRead says that was read."
           },
           "from": {
-            "type": "string"
+            "type": "string",
+            "description": "Its kind when the entry stopped applying; empty for a receiver added since."
           },
           "to": {
-            "type": "string"
+            "type": "string",
+            "description": "Its kind now; empty for a receiver removed since."
           },
           "change": {
             "type": "string",

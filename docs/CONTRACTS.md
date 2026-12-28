@@ -3847,7 +3847,12 @@ question with 409 `patient_number_seen`; the same body with `sendAsTyped: true` 
 
 `POST /site-entries/{id}/propose` with `resume`, and an approval of such a proposal, compare each receiver's kind in the profile that was in force when the entry was suspended with its kind now. Any that
 changed are listed in 409 `resume_change_unread`, `resumeChanges: [{receiver, from, to, change}]`, `change` being `leaves`, `enters` or `none` for the entry's pattern, until `resumeChangesRead` names each receiver. The
-approver reads them anew: what the proposer ticked doesn't count. In this version the check is not made and neither field is read.
+approver reads them anew: what the proposer ticked doesn't count, and a rejection asks for nothing. The check comes last, after the two-person rule and the proof. `GET /site-entries/{id}` carries the same list as
+`resumeChanges` while the entry is suspended, and the entry's history keeps what each person read.
+
+A receiver added since has an empty `from`, one removed an empty `to`. When it can't be told, because the profile of that day or the entry's own pattern can't be read, the list is one item whose `receiver`, `from` and `to` are
+empty, and the empty name `""` in `resumeChangesRead` says a person read that. The profile in force then is the newest stored before the entry stopped applying: at the first suspension or setting aside since it last applied. One
+stored in that very second counts as later, so a change is read twice rather than missed.
 
 ## Changes
 
