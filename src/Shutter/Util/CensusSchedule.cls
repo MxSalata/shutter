@@ -31,8 +31,9 @@ Parameter SENDAGAIN = 3600;
 /// Seconds between two comparisons of a group with the cases.
 Parameter LOOKEVERY = 60;
 
-/// Seconds between a failure's forward and the end of its delivery: the engine alerts while the delivery is ending.
-Parameter ENDING = 5;
+/// A delivery that completed within so many seconds of its forward completed as it failed. Later than that, a later try got through:
+/// the engine alerts at the first try that fails, and tries again every 5 seconds unless the site says otherwise.
+Parameter ENDING = 2;
 
 /// Who a run on the schedule was asked by.
 Parameter BY = "Group Watch";
@@ -326,7 +327,7 @@ ClassMethod TakeForwards(ns As %String, forwards As %DynamicArray, refusals As %
         Set iter = ids.%GetIterator()
         While iter.%GetNext(.i, .header) {
             Set h = seen.headers.%Get(header), by = since.taken.%Get(header)
-            // Taken since: a copy of it, or itself, when it ended long after its last forward.
+            // Taken since: a copy of it, or itself, by a later try.
             Continue:(by'="")&&(by'=header)
             Continue:(by=header)&&(..Seconds(told(name,header),h.ended)>..#ENDING)
             Set sc = ..Add(problem, header, h.controlId, h.time, found)

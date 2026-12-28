@@ -730,14 +730,14 @@ Method TestAHeldMessageShutterRefusedIsCounted()
     For id = held(0), held(1), again.%Id() { Set h = ##class(Ens.MessageHeader).%OpenId(id), h.SourceConfigName = "UT Census Source" Do h.%Save() }
 }
 
-/// Shutter was away, so a forward was given up, and the same delivery was tried again and taken: by a person, or by the engine, which
-/// can alert while it is still trying. That it ended long after its forward tells it from one that read completed as it failed.
+/// Shutter was away, so a forward was given up, and the same delivery was tried again and taken: by the engine, which alerts at the
+/// first try that fails and tries again every few seconds, or by a person. When it ended tells it from one that completed as it failed.
 Method TestADeliveryTakenAfterItsForwardIsNotLeft()
 {
     Set item = ..Fresh()
     For kind = "refused", "error" {
-        Set s = ..Session(), h = ..Header(item, s, 9, ..Body("R" _ kind), , , $SELECT(kind = "refused": "Resubmitted", 1: ""), , 610)
-        Set again = ##class(Ens.MessageHeader).%OpenId(h), again.TimeProcessed = ..Ago(300)
+        Set s = ..Session(), h = ..Header(item, s, 9, ..Body("R" _ kind), , , $SELECT(kind = "error": "Resubmitted", 1: ""), , 610)
+        Set again = ##class(Ens.MessageHeader).%OpenId(h), again.TimeProcessed = ..Ago($SELECT(kind = "error": 300, 1: 601))
         Do $$$AssertStatusOK(again.%Save(), "it ended later"), ..Forwarded(item, s, h, kind)
     }
     Do ..RunNow(item)
