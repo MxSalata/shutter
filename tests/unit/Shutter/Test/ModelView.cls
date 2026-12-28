@@ -125,6 +125,68 @@ Method TestFailsClosedWhenTheMessageCannotBeRead()
     Do $$$AssertNotTrue(view.%ToJSON() [ "MRN9003", "and no identifier")
 }
 
+/// The case's message is another one: the class's own with text in the place of what.
+Method Says(pairs...)
+{
+    Set text = ..#MESSAGE
+    For i = 1:2:pairs { Set text = $REPLACE(text, pairs(i), pairs(i + 1)) }
+    Set msg = ##class(EnsLib.HL7.Message).ImportFromString($REPLACE(text, "<CR>", $CHAR(13)), .sc)
+    Do $$$AssertStatusOK(sc, "a message of " _ $LENGTH(text) _ " characters")
+    Do msg.PokeDocType("2.5.1:ADT_A02")
+    Do $$$AssertStatusOK(msg.%Save(), "is stored")
+    Set h = ##class(Ens.MessageHeader).%OpenId(..HeaderId), h.MessageBodyId = msg.%Id()
+    Do $$$AssertStatusOK(h.%Save(), "as the case's message")
+    Do ##class(EnsLib.HL7.Message).%DeleteId(..BodyId)
+    Set ..BodyId = msg.%Id()
+}
+
+/// count repeats of a field, each with a number of its own where the text says <N>.
+ClassMethod Repeats(text As %String, count As %Integer, between As %String = "~") As %String
+{
+    Set out = ""
+    For i = 1:1:count { Set out = out _ $SELECT(i > 1: between, 1: "") _ $REPLACE(text, "<N>", 7310000 + (i * 37)) }
+    Quit out
+}
+
+/// Every number and name of a message costs time to learn, in the one job that serves every case. No patient has five hundred: a
+/// message that holds more is refused at once, wherever it holds them, nothing of the case goes to a model and a person looks.
+Method TestAMessageWithTooManyNumbersIsShownToNoModel()
+{
+    Set mr = "MRN9003^^^HOSP^MR", second = "LEWIS^ANNE", last = "|19800101|F"
+    Set more = "~" _ ..Repeats("<N>^^^HOSP^PI", 4998)
+    For where = "PID-3", "PID-5", "MRG-1", "MRG-7", "MRG segments", "together" {
+        If where = "PID-3" { Do ..Says(mr, mr _ more) }
+        ElseIf where = "PID-5" { Do ..Says(second, ..Repeats("LEWIS<N>^ANNE<N>", 5000)) }
+        ElseIf where = "MRG-1" { Do ..Says(last, last _ "<CR>MRG|MRN9002^^^HOSP^MR" _ more) }
+        ElseIf where = "MRG-7" { Do ..Says(last, last _ "<CR>MRG|MRN9002^^^HOSP^MR||||||" _ ..Repeats("LEWIS<N>^ANNE<N>", 5000)) }
+        ElseIf where = "MRG segments" { Do ..Says(last, last _ ..Repeats("<CR>MRG|<N>^^^HOSP^MR", 5000, "")) }
+        Else { Do ..Says(mr, mr _ "~" _ ..Repeats("<N>^^^HOSP^PI", 299), last, last _ "<CR>MRG|" _ ..Repeats("8<N>^^^HOSP^MR", 200)) }
+        Set c = ..Case(), start = $ZHOROLOG, sc = ##class(Shutter.Util.ModelView).Learn(c, {}), took = $ZHOROLOG - start
+        Set why = $SELECT($$$ISERR(sc): $SYSTEM.Status.GetErrorText(sc), 1: "learnt")
+        Do $$$AssertTrue(why [ "more than 500 patient numbers and names", where _ ": " _ why)
+        Do $$$AssertTrue(took < 1, where _ ": in " _ $FNUMBER(took, "", 3) _ " s")
+        Do $$$AssertEquals(##class(Shutter.Store.CaseToken).ForCase(c).%Size(), 0, where _ ": no token is stored")
+        Set view = ##class(Shutter.Util.ModelView).Reduce(c, {"failure": {"kind": "rejected", "text": "MRN9003"}}).%ToJSON()
+        Do $$$AssertTrue((view [ """error""") && '(view [ "MRN9003"), where _ ": no view: " _ view)
+    }
+    Set m = ##class(Shutter.Store.BoardMember).%New()
+    Set m.Code = "ut", m.Name = "UT", m.Role = "specialist", m.TerminalTool = "SubmitFindings"
+    Do $$$AssertNotTrue($ISOBJECT(##class(Shutter.Process.CaseWorkflow).BuildAgentRequest(c, m, "{}", "", 0, .sc)), "and no request to an agent")
+}
+
+/// Five hundred together are learnt, and hidden.
+Method TestFiveHundredNumbersAreLearnt()
+{
+    Do ..Says("MRN9003^^^HOSP^MR", "MRN9003^^^HOSP^MR~" _ ..Repeats("<N>^^^HOSP^PI", 497))
+    Set c = ..Case(), start = $ZHOROLOG
+    Do $$$AssertStatusOK(##class(Shutter.Util.ModelView).Learn(c, {}), "498 numbers and 2 names")
+    Set text = "", sent = "7310037 and 7328389 of MRN9003"
+    Set out = ##class(Shutter.Util.ModelView).Reduce(c, {"failure": {"kind": "rejected", "text": (sent)}}).failure.text, took = $ZHOROLOG - start
+    Do $$$AssertTrue((out ?1"PID-T"1.N1" and PID-T"1.N1" of MRN-T1"), "the first, the last and the patient's own: " _ out)
+    Do $$$AssertEquals(..TextBack(c, out), sent, "and back")
+    Do $$$AssertTrue(took < 1, "in " _ $FNUMBER(took, "", 3) _ " s")
+}
+
 /// The route item keeps its capability profile in the model view, history field or not (v1.1.0's live round, 8 Nov 2026:
 /// a route that says the receiver offers history was read as a ward body and lost conditional_writes, receipts and
 /// dry_run, so the live board held every resend for more evidence).
