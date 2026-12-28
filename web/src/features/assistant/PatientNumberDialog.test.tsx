@@ -5,10 +5,12 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CaseQuestion } from '@/api/types';
 import { guideCard } from '@/lib/guideDock';
 import fixtures from '@/mocks/fixtures.json';
 import { resetMock } from '@/mocks/handlers';
 import { server } from '@/mocks/node';
+import { startingQuestions } from '@/mocks/questions';
 import { theme } from '@/theme';
 import { AssistantFrame } from './AssistantSurface';
 import { resetAssistantForTests, useAssistant } from './store';
@@ -27,6 +29,8 @@ const TITLE = 'Check your question';
 const TYPED = 'Why was 999 000 0018 admitted twice?';
 
 let posts: { key: string | null; body: Record<string, unknown> }[] = [];
+/** The questions asked about the case, each a turn the panel shows: its example conversation, then the test's own. */
+let turns: CaseQuestion[] = [];
 
 /**
  * The two question routes as CONTRACTS 21.10 has them: a question with a number in it is stopped, 409
@@ -40,9 +44,10 @@ function routes(then?: { status: number; body: Record<string, unknown> }) {
       posts.push({ key: request.headers.get('Idempotency-Key'), body });
       if (/\d{3}/.test(String(body.question)) && body.sendAsTyped !== true)
         return HttpResponse.json({ error: 'patient_number_seen', detail: WARNING }, { status: 409 });
-      return then
-        ? HttpResponse.json(then.body, { status: then.status })
-        : HttpResponse.json(accepted, { status: 202 });
+      if (then) return HttpResponse.json(then.body, { status: then.status });
+      const question = String(body.question);
+      turns.push({ ...turns[0]!, ...accepted, source: 'free', question, state: 'pending', answer: null });
+      return HttpResponse.json(accepted, { status: 202 });
     };
   server.use(
     http.get(`${BASE}/settings`, () =>
@@ -53,6 +58,7 @@ function routes(then?: { status: number; body: Record<string, unknown> }) {
       HttpResponse.json({ questionId: 'P-000101', page: 'scenarios', question: TYPED, state: 'pending' }),
     ),
     http.post(`${BASE}/cases/:id/questions`, ask({ questionId: 'Q-000099', conversation: 'c1', turn: 4 })),
+    http.get(`${BASE}/cases/:id/questions`, () => HttpResponse.json({ items: turns, total: turns.length })),
   );
 }
 
@@ -63,10 +69,14 @@ beforeEach(() => {
   resetMock('approver');
   resetAssistantForTests();
   posts = [];
+  turns = startingQuestions('C-000008', '2026-12-28T09:00:00Z');
 });
 
-/** The panel open on a page or a case, without the page itself. jsdom matches no media query: the drawer. */
-function open(path: string) {
+/**
+ * The panel open on a page or a case, without the page itself. jsdom matches no media query: the drawer. It is open once
+ * its heading has taken the focus: a key pressed before that could miss the box.
+ */
+async function open(path: string, panel: string) {
   const router = createMemoryRouter(
     [
       {
@@ -87,6 +97,7 @@ function open(path: string) {
       </QueryClientProvider>
     </MantineProvider>,
   );
+  await waitFor(() => expect(screen.getByRole('heading', { name: panel })).toHaveFocus());
 }
 
 const box = () => screen.findByRole('textbox', { name: 'Your own question' });
@@ -111,7 +122,7 @@ describe.each([
 ])("A question about $about that may hold a patient's number", ({ path, panel, sent }) => {
   it('is asked about first, and Change the question keeps what was typed', async () => {
     routes();
-    open(path);
+    await open(path, panel);
     await type(TYPED);
     const dialog = await warned();
     expect(within(dialog).getByText(WARNING)).toBeInTheDocument();
@@ -135,7 +146,7 @@ describe.each([
 
   it('takes Escape as Change, and the panel stays open', async () => {
     routes();
-    open(path);
+    await open(path, panel);
     await type(TYPED);
     await waitFor(async () =>
       expect(within(await warned()).getByRole('button', { name: 'Change the question' })).toHaveFocus(),
@@ -153,7 +164,7 @@ describe.each([
 
   it('goes as it is when the person says so, under a key of its own, and the next one is checked again', async () => {
     routes();
-    open(path);
+    await open(path, panel);
     await type(TYPED);
     await userEvent.click(within(await warned()).getByRole('button', { name: 'Send it as it is' }));
     await gone();
@@ -162,7 +173,9 @@ describe.each([
     expect(posts[0].key).toBeTruthy();
     expect(posts[1].key).toBeTruthy();
     expect(posts[1].key).not.toBe(posts[0].key);
-    await waitFor(async () => expect(await box()).toHaveValue(''));
+    // Asked: the box is empty, and the new turn takes the focus, so the next question is typed only after that
+    await waitFor(() => expect(screen.getByRole('heading', { name: TYPED })).toHaveFocus());
+    expect(await box()).toHaveValue('');
 
     await type('And 999 000 0026?');
     await warned();
@@ -173,7 +186,7 @@ describe.each([
 
   it('reads any refusal of the question sent as it is as before, with the text kept', async () => {
     routes({ status: 409, body: { error: 'budget_exhausted', detail: 'The day is spent' } });
-    open(path);
+    await open(path, panel);
     await type(TYPED);
     await userEvent.click(within(await warned()).getByRole('button', { name: 'Send it as it is' }));
     expect(await screen.findByRole('status')).toHaveTextContent(/budget/i);
@@ -183,7 +196,7 @@ describe.each([
 
   it("says by the box what the check can't see", async () => {
     routes();
-    open(path);
+    await open(path, panel);
     expect(await box()).toHaveAccessibleDescription(
       /what may be a patient's number, but it can't see a name, a date of birth or a number of a shape it doesn't know\./,
     );
@@ -193,7 +206,7 @@ describe.each([
     guideCard.set(true);
     try {
       routes();
-      open(path);
+      await open(path, panel);
       await type(TYPED);
       await waitFor(async () =>
         expect(within(await warned()).getByRole('button', { name: 'Change the question' })).toHaveFocus(),
