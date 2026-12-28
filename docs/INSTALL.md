@@ -997,7 +997,7 @@ service in your namespace. The engine has completed the message by then, and sto
    item that delivered, or several, separated by commas, when they answer on one feed. `Target` is the forwarder, `Shutter Forwarder` by default, and
    `Lookback` how many of the item's messages it searches, 5000 by default. A refusal goes to the forwarder; what it cannot place goes to your alerts,
    which must have someone reading them. Up to 1.5.3 this was a class you copied from `tests/e2e/onboard_site/` (`OnbAck.AckProcess.cls`): your copy keeps
-   working, and one of the two on a feed is enough.
+   working. To change over, add the new item and put it in the place of yours among the service's targets; a feed needs one of the two.
 3. **Test it:** send a message, and send its AE to the feed.
 
 Measured, on a namespace onboarded as above, with a listener answering CA and an ORM sent through it:
