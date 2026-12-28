@@ -267,6 +267,8 @@ Method TestHandledByHandIsRecordedOnce()
     Do $$$AssertEquals(last.words, "Handled by hand, recorded by appr2 at " _ $EXTRACT(last.at, 12, 16) _ ": entered by the duty desk. Shutter sent nothing for it.", "the words of before")
     Set closed = reply.lists.closed.%Get(0)
     Do $$$AssertEquals(closed.headerId _ "|" _ closed.reason _ "|" _ closed.closedAt, copy _ "|" _ last.words _ "|" _ last.at, "the closed line names the header it was offered under")
+    Set t = $CLASSMETHOD(api, "Tally", reply)
+    Do $$$AssertEquals(t.byHand _ "|" _ t.counted, "1|1", "one message, though the line and the row name two of its headers: " _ t.%ToJSON())
     // Somebody recorded the other message meanwhile, from a group or a case.
     Set h = ##class(Shutter.Store.ResendRecord).%New()
     Set h.RunId = "GUT", h.Namespace = "USER", h.Item = "Unit Api Out", h.OriginHeaderId = other, h.State = "handled_by_hand", h.RecordedBy = "appr3", h.EndedAt = "2026-11-09T03:30:00Z", h.Words = "Handled by hand"

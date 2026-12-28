@@ -426,7 +426,9 @@ ClassMethod Tally(o As %DynamicObject) As %DynamicObject
         Set ci = o.lists.closed.%GetIterator()
         While ci.%GetNext(, .r) {
             Set h = ..S(r, "headerId")
-            Continue:(h="")||$DATA(last(h))
+            Continue:h=""
+            Set:$DATA(alias(h)) h = alias(h)
+            Continue:$DATA(last(h))
             // Closed by a ledger row of another outage: counted as settled, but not as one of this outage's sends.
             Set last(h) = {"state": ($SELECT(..S(r, "closure") = "handled_by_hand": "handled_by_hand", 1: "closed_as_present")), "listed": 1}
         }
