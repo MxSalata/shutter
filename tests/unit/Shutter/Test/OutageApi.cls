@@ -243,6 +243,42 @@ Method TestHandledByHandAct()
     Do ##class(Shutter.Store.Case).%DeleteId(c.%Id())
 }
 
+/// The ledger row of the act goes through the one writer (Shutter.Util.HandEntry): the words of before to the letter, under the
+/// first header of a message whose copy the set offers, taken away again when the outage moved on, and refused when somebody
+/// recorded the message before.
+Method TestHandledByHandIsRecordedOnce()
+{
+    Set api = "Shutter.API.Outages"
+    Do $$$AssertStatusOK(..NewOutage(.row), "an outage opened")
+    Set id = row.%Id(), first = "91" _ id _ "71", copy = "91" _ id _ "72", other = "91" _ id _ "73"
+    Set r = ##class(Shutter.Store.ResendRecord).%New()
+    Set r.RunId = "R" _ id _ "-1", r.OutageId = id, r.Namespace = "USER", r.Item = "Unit Api Out", r.OriginHeaderId = first, r.NewHeaderId = copy, r.State = "failed", r.StartedAt = "2026-11-09T03:20:00Z"
+    Do $$$AssertStatusOK(r.%Save(), "Shutter's own copy of the message")
+    Set offered = [{"headerId": (copy), "controlId": "CT1", "reason": ""}, {"headerId": (other), "controlId": "CT2", "reason": ""}]
+    Do row.Advance("offered", "listed", "unit", {"SetStatus": "computed", "SetDigest": (##class(Shutter.Util.ResendSet).Digest(offered)), "ListOffered": (offered)})
+    // Another process moved the outage on after this one read it.
+    &sql(UPDATE Shutter_Store.Outage SET Version = Version + 1 WHERE ID = :id)
+    Do $$$AssertEquals($CLASSMETHOD(api, "Act", row, {"act": "handled_by_hand", "headerId": (copy), "note": "entered"}, "appr2", .reply) _ "|" _ reply.error, "409 Conflict|version_changed", "an outage that moved on")
+    Do $$$AssertEquals(##class(Shutter.Store.ResendRecord).OfOutage(id).%Size(), 1, "takes its row back")
+    Do row.%Reload()
+    Do $$$AssertEquals($CLASSMETHOD(api, "Act", row, {"act": "handled_by_hand", "headerId": (copy), "note": "entered by the duty desk"}, "appr2", .reply), "200 OK", "the choice")
+    Set last = reply.resends.%Get(reply.resends.%Size() - 1)
+    Do $$$AssertEquals(last.state _ "|" _ last.headerId _ "|" _ last.runId _ "|" _ last.controlId _ "|" _ last.position, "handled_by_hand|" _ first _ "|H" _ id _ "|CT1|0", "the row is under the message's first header: " _ last.%ToJSON())
+    Do $$$AssertEquals(last.words, "Handled by hand, recorded by appr2 at " _ $EXTRACT(last.at, 12, 16) _ ": entered by the duty desk. Shutter sent nothing for it.", "the words of before")
+    Set closed = reply.lists.closed.%Get(0)
+    Do $$$AssertEquals(closed.headerId _ "|" _ closed.reason _ "|" _ closed.closedAt, copy _ "|" _ last.words _ "|" _ last.at, "the closed line names the header it was offered under")
+    // Somebody recorded the other message meanwhile, from a group or a case.
+    Set h = ##class(Shutter.Store.ResendRecord).%New()
+    Set h.RunId = "GUT", h.Namespace = "USER", h.Item = "Unit Api Out", h.OriginHeaderId = other, h.State = "handled_by_hand", h.RecordedBy = "appr3", h.EndedAt = "2026-11-09T03:30:00Z", h.Words = "Handled by hand"
+    Do $$$AssertStatusOK(h.%Save(), "an earlier record")
+    Set version = row.Version
+    Do $$$AssertEquals($CLASSMETHOD(api, "Act", row, {"act": "handled_by_hand", "headerId": (other), "note": "entered"}, "appr2", .reply) _ "|" _ reply.error, "409 Conflict|wrong_state", "a second record")
+    Do $$$AssertTrue(reply.detail [ "recorded by appr3 on 2026-11-09 at 03:30 UTC", "is told who and when: " _ reply.detail)
+    Do $$$AssertEquals(row.Version _ "|" _ ##class(Shutter.API.Outages).One(row).lists.offered.%Size(), version _ "|1", "and the outage is as it was")
+    Do ##class(Shutter.Store.ResendRecord).%DeleteId(h.%Id())
+    &sql(DELETE FROM Shutter_Store.ResendRecord WHERE OutageId = :id)
+}
+
 /// Ask first (v1.53): where duplicates are not refused the approval needs receiverChecked, else 409
 /// receiver_check_needed; where they are refused it does not.
 Method TestApproveNeedsReceiverCheck()
