@@ -155,7 +155,7 @@ export function emptyAnswers(changes: Partial<ReceiverAnswers> = {}): ReceiverAn
     unreadable: null,
     unmatchedHeaders: [],
     suggestedLimitMinutes: null,
-    secondAnswers: { count: null, lastAt: null, canTell: false },
+    secondAnswers: { count: null, lastAt: null, canTell: null },
     ...changes,
   });
 }

@@ -84,10 +84,7 @@ describe('the answers of a receiver', () => {
         .map((c) => c.textContent),
     ).toEqual(['none yet', 'none yet', 'none yet', 'none yet', 'not measured yet']);
     expect(lab).toHaveTextContent('No limit can be suggested yet: that takes 7 days and 100 answers.');
-    expect(lab).toHaveTextContent(
-      "Shutter can't tell whether this receiver sends a second answer on the connection.",
-    );
-    expect(lab.textContent).not.toMatch(/null|NaN|undefined|named no message/);
+    expect(lab.textContent).not.toMatch(/null|NaN|undefined|named no message|second answer/);
     expect(within(lab).queryByRole('button', { name: /^Copy/ })).toBeNull();
   });
 
@@ -121,18 +118,14 @@ describe('the answers of a receiver', () => {
     );
   });
 
-  it('say when a second answer could not be seen, and nothing about one before Shutter has looked', async () => {
-    const second = (canTell: boolean | null) => ({ count: null, lastAt: null, canTell });
+  // Null, for a receiver nothing has read yet, says nothing: see the entry with every number null
+  it('say when a second answer could not be seen', async () => {
     show({
-      answers: answersOf(
-        sampleAnswers({ secondAnswers: second(false) }),
-        sampleAnswers({ receiver: 'Imaging', secondAnswers: second(null) }),
-      ),
+      answers: answersOf(sampleAnswers({ secondAnswers: { count: null, lastAt: null, canTell: false } })),
     });
     expect(await of('Lab')).toHaveTextContent(
       "Shutter can't tell whether this receiver sends a second answer on the connection.",
     );
-    expect(await of('Imaging')).not.toHaveTextContent('second answer');
   });
 
   it('name the headers of the answers that matched nothing, one click away', async () => {
