@@ -69,7 +69,10 @@ interface AssistantState {
   threads: Record<string, PageAsked[]>;
   /** The page's question the panel was opened on by "Ask Shutter about this", until the panel closes. */
   focus: PageFocus | null;
+  /** The panel is asking something in a dialog over it (PatientNumberDialog): Escape closes that, and the panel stays. */
+  asking: boolean;
   setOpen: (open: boolean) => void;
+  setAsking: (asking: boolean) => void;
   toggle: () => void;
   /** Opens the panel from a case's "Ask about this case": the panel then asks the case's first suggested question. */
   openForCase: (caseId: string) => void;
@@ -90,10 +93,12 @@ export const useAssistant = create<AssistantState>((set, get) => ({
   autoAsk: null,
   threads: {},
   focus: null,
+  asking: false,
   setOpen: (open) => {
     remember(open);
     set(open ? { open } : { open, autoAsk: null, focus: null });
   },
+  setAsking: (asking) => set({ asking }),
   toggle: () => get().setOpen(!get().open),
   openForCase: (caseId) => {
     remember(true);
@@ -124,8 +129,8 @@ if (typeof window !== 'undefined')
     useAssistant.setState({ threads: {}, autoAsk: null, focus: null }),
   );
 
-/** For tests: the panel closed, nothing to auto-ask, no threads, no question in focus. */
+/** For tests: the panel closed, nothing to auto-ask, no threads, no question in focus, nothing asked over it. */
 export function resetAssistantForTests(): void {
   remember(false);
-  useAssistant.setState({ open: false, autoAsk: null, threads: {}, focus: null });
+  useAssistant.setState({ open: false, autoAsk: null, threads: {}, focus: null, asking: false });
 }

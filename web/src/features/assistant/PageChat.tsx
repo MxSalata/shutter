@@ -13,10 +13,10 @@ import {
   Title,
 } from '@mantine/core';
 import { IconEye, IconLock } from '@tabler/icons-react';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { isAnswering, useAskPageQuestion, usePageQuestion, useSettings } from '@/api/hooks';
-import type { PageQuestion } from '@/api/types';
+import type { AskPageQuestion, PageQuestion } from '@/api/types';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { LiveUnavailableNotice } from '@/components/LiveUnavailableNotice';
 import { PortalLink } from '@/components/PortalLink';
@@ -30,6 +30,8 @@ import { withHeaderClass } from '@/lib/messageLink';
 import { MAIN_ID } from '@/features/shell/SkipLink';
 import { AnswerText, focusSoon } from '@/features/cases/ask/AskPanel';
 import { guideFor } from './guides';
+import { PATIENT_NUMBER_NOTE, patientNumberWarning } from './patientNumber';
+import { PatientNumberDialog } from './PatientNumberDialog';
 import { PAGE_ANSWERS_RECORDED } from './recorded';
 import { summariseScreen } from './screen';
 import { NO_ASKED, PAGE_JUDGES_ONLY, turnId, usePageAccess } from './access';
@@ -200,12 +202,14 @@ export function Turn({
 
 /**
  * Why a question was not asked: the live agents cannot run (409 live_unavailable or budget_exhausted), the caller may not
- * spend the budget (403 live_agents_only), no model answers here (409 no_model), or the trial has no sample answer
- * (503 no_service, worded in the trial's own words).
+ * spend the budget (403 live_agents_only), no model answers here (409 no_model), it may hold a patient's number (409
+ * patient_number_seen, here only for a question the page made: one a person typed is asked about in a dialog), or the
+ * trial has no sample answer (503 no_service, worded in the trial's own words).
  */
 export function AskError({ error }: { error: unknown }) {
   const settings = useSettings().data;
   const refused = liveRefusal(error, settings);
+  const warning = patientNumberWarning(error);
   if (refused) return <LiveUnavailableNotice state={refused} role="status" />;
   if (isApiError(error) && error.code === 'live_agents_only')
     return (
@@ -217,6 +221,12 @@ export function AskError({ error }: { error: unknown }) {
     return (
       <Alert color="blue" title="No model answers here">
         {error.detail}
+      </Alert>
+    );
+  if (warning)
+    return (
+      <Alert color="blue" title="Not sent">
+        {warning}
       </Alert>
     );
   if (TRIAL && isApiError(error) && (error.code === 'no_service' || error.code === 'not_in_trial'))
@@ -265,20 +275,23 @@ export function PageChat({ page }: { page: string }) {
   const thread = focus ? asked.filter((a) => a.question !== focus.question) : asked;
   const addAsked = useAssistant((s) => s.addAsked);
   const [text, setText] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
   const settings = useSettings().data;
   const unavailable = access.free ? liveUnavailable(settings) : null;
-  const send = (question: string) => {
-    const root = document.getElementById(MAIN_ID) ?? document.body;
+  const post = (body: AskPageQuestion) =>
     ask.mutate(
-      { ask: { page, question, context: summariseScreen(root, page) } },
+      { ask: body },
       {
         onSuccess: (r) => {
           setText('');
-          addAsked(page, { questionId: r.questionId, question });
+          addAsked(page, { questionId: r.questionId, question: body.question });
           focusSoon(turnId(r.questionId));
         },
       },
     );
+  const send = (question: string) => {
+    const root = document.getElementById(MAIN_ID) ?? document.body;
+    post({ page, question, context: summariseScreen(root, page) });
   };
   const askedBefore = (question: string) => asked.find((a) => a.question === question);
   return (
@@ -329,7 +342,8 @@ export function PageChat({ page }: { page: string }) {
           </Group>
         ) : null}
       </Stack>
-      {ask.isError ? <AskError error={ask.error} /> : null}
+      {ask.isError && !patientNumberWarning(ask.error) ? <AskError error={ask.error} /> : null}
+      <PatientNumberDialog ask={ask} box={box} send={post} />
       <div aria-live="polite">
         {thread.length ? (
           <Stack gap="md" component="section" aria-labelledby="ask-page-thread" className="ask-thread" p="md">
@@ -361,7 +375,8 @@ export function PageChat({ page }: { page: string }) {
           {unavailable ? <LiveUnavailableNotice state={unavailable} /> : null}
           <Textarea
             label="Your own question"
-            description="Runs live with the Explain agent, about what is on this page."
+            description={`Runs live with the Explain agent, about what is on this page. ${PATIENT_NUMBER_NOTE}`}
+            ref={box}
             autosize
             minRows={2}
             maxLength={500}
