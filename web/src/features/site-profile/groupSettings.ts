@@ -31,8 +31,8 @@ export const NOTICE_LABELS: Record<string, string> = {
 const MODES = ['off', 'measure', 'on'];
 export const MODE_LABELS: Record<string, string> = {
   off: 'Not read',
-  measure: 'Measured: how long they take, judging nothing',
-  on: 'Waited for: a message with none in time joins a group',
+  measure: 'Measured only: how long they take',
+  on: 'Waited for: a late one opens a group',
 };
 
 /** The profile's own values where a setting is absent, as the server's readers fill them in. */

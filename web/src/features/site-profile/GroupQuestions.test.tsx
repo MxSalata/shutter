@@ -137,8 +137,8 @@ describe('question 17, the causes of a receiver’s refusals', () => {
 
   it('moves a cause before another, since the first that fits is used, and removes one', async () => {
     show(on([code, nobody]));
-    expect(screen.getByRole('button', { name: 'Move up: cause 1 of Lab' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Move down: cause 2 of Lab' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Move up: cause 1 of Lab' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Move down: cause 2 of Lab' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Move up: cause 2 of Lab' }));
     expect(draft.receivers[0].refusal_causes!.rules!.map((r) => r.id)).toEqual(['no-patient', 'lab-code']);
     await userEvent.click(screen.getByRole('button', { name: 'Remove: cause 1 of Lab' }));
@@ -223,7 +223,7 @@ describe('question 19, the count of failures with no case', () => {
   it('runs by itself every so many hours, and takes in the routers', async () => {
     show(site({ failure_census: { enabled: false, max_window_hours: 12, retention_days: 60 } }));
     await userEvent.click(screen.getByRole('switch', { name: /^Count failures with no case/ }));
-    const hours = box('Hours between runs by itself');
+    const hours = box('Hours between automatic runs');
     expect(hours).toHaveValue('0');
     expect(hours).toHaveAccessibleDescription('0: only when a person runs it. At most 12');
     await fill(hours, '6');
@@ -273,7 +273,7 @@ describe('a refusal', () => {
     ['receivers[0].refusal_causes.rules[0]: needs a code, a phrase or both', "The receiver's code"],
     ['receivers[0].refusal_causes.rules[0].phrase: must be 6', 'Words the refusal starts with'],
     ['receivers[0].refusal_causes.rules[0].id: must be unique', 'Words on the card'],
-    ['failure_census.schedule_hours: must be no more', 'Hours between runs by itself'],
+    ['failure_census.schedule_hours: must be no more', 'Hours between automatic runs'],
     ['notices.approval_expiring_hours: must be a whole number', 'Hours before an approval expires'],
   ])('%s: stands at its field, though the switch above it is off', (problem, field) => {
     show(

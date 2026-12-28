@@ -104,7 +104,7 @@ describe('what a save sends', () => {
     const cause = within(screen.getByRole('group', { name: 'Lab Orders Out, cause 2: not named yet' }));
     await userEvent.selectOptions(cause.getByRole('combobox', { name: 'What it is' }), 'patient_not_found');
     await paste(cause.getByRole('textbox', { name: 'Words the refusal starts with' }), 'Patient not found');
-    await paste(screen.getByRole('textbox', { name: 'Hours between runs by itself' }), '6');
+    await paste(screen.getByRole('textbox', { name: 'Hours between automatic runs' }), '6');
 
     const dialog = await review();
     for (const change of [

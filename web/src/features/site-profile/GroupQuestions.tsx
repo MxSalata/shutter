@@ -233,13 +233,12 @@ function Cause({
       error={errorAt(problem, `${stem}-${key}`)}
     />
   );
-  const act = (label: string, icon: ReactNode, onClick: () => void, disabled = false, color?: string) => (
+  const act = (label: string, icon: ReactNode, onClick: () => void, color?: string) => (
     <Button
       variant="subtle"
       size="xs"
       color={color}
       leftSection={icon}
-      disabled={disabled}
       onClick={onClick}
       aria-label={`${label}: cause ${n} of ${receiver}`}
     >
@@ -274,13 +273,9 @@ function Cause({
         </SimpleGrid>
         {text('call', 'Who to call')}
         <Group gap="xs">
-          {of > 1 ? (
-            <>
-              {act('Move up', <IconArrowUp size={14} />, () => move(-1), n === 1)}
-              {act('Move down', <IconArrowDown size={14} />, () => move(1), n === of)}
-            </>
-          ) : null}
-          {act('Remove', <IconTrash size={14} />, remove, false, 'red')}
+          {n > 1 ? act('Move up', <IconArrowUp size={14} />, () => move(-1)) : null}
+          {n < of ? act('Move down', <IconArrowDown size={14} />, () => move(1)) : null}
+          {act('Remove', <IconTrash size={14} />, remove, 'red')}
         </Group>
       </Stack>
     </AnswerGroup>
@@ -450,7 +445,7 @@ function Census({ draft, setDraft, problem }: Answers) {
         <>
           <NumberInput
             id="site-failure_census-schedule_hours"
-            label="Hours between runs by itself"
+            label="Hours between automatic runs"
             description={`0: only when a person runs it. At most ${Math.min(24, c?.max_window_hours ?? CENSUS_WINDOW)}`}
             allowDecimal={false}
             clampBehavior="none"
