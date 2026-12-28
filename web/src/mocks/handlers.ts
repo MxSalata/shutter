@@ -1203,9 +1203,16 @@ export const handlers = [
     const body = (await request.json().catch(() => null)) as {
       reason?: string;
       expectedVersion?: number;
+      typedIn?: boolean;
     } | null;
     if (!body || typeof body !== 'object' || !body.reason?.trim())
       return error(400, 'bad_request', 'reason: say what the team did');
+    // The tick that the data was typed in at the receiver (CONTRACTS 21.9): an approver's, recorded before the close. The
+    // recorded cases name no delivery of an engine's, so the trial offers it on none of them
+    if (body.typedIn)
+      return session!.approver
+        ? error(409, 'not_offered', 'The trial does not record that a message was typed in at the receiver')
+        : error(403, 'forbidden', 'This needs Shutter_Approve');
     if (closed[id] || !['blocked', 'escalated', 'failed'].includes(c.summary.state))
       return error(409, 'wrong_state', `The case is ${closed[id] ? 'resolved' : c.summary.state}`);
     const version = (c.detail as { version?: number }).version;

@@ -24,6 +24,20 @@ const FINDINGS = {
 };
 
 describe('FindingsLines', () => {
+  it('shows the findings of a refused message with no OBX, such as an ADT, without naming one', () => {
+    const { obx: _obx, ...adt } = FINDINGS;
+    renderUi(
+      <FindingsLines
+        d={{ ...adt, reply: { kind: 'words', quote: 'ERR-8: Demographics do not match', msa1: 'AR' } }}
+      />,
+    );
+    const block = screen.getByTestId('findings');
+    expect(block).toHaveTextContent("The receiver's words: ERR-8: Demographics do not match");
+    expect(block).toHaveTextContent('PID-5 holds e with a grave accent');
+    expect(block).not.toHaveTextContent(/OBX/);
+    expect(block.children).toHaveLength(3);
+  });
+
   it('shows the custody, the receiver words, the OBX and the character, each on its own line', () => {
     renderUi(<FindingsLines d={FINDINGS} />);
     const block = screen.getByTestId('findings');
@@ -78,6 +92,7 @@ describe('FindingsLines', () => {
       />,
     );
     expect(screen.getByText('No finding: the delivery header could not be read.')).toBeInTheDocument();
-    expect(kindLabel('findings')).toBe('What Shutter found in the order or result');
+    // From 1.6.0 a refused ADT, appointment or document has findings too (CONTRACTS 21.2, refusal_causes)
+    expect(kindLabel('findings')).toBe('What Shutter found in the message');
   });
 });
