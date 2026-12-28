@@ -363,10 +363,13 @@ Method TestAStorm()
         Set made = size, at = $SELECT(size = 50: 1, 1: 20)
         Do $$$AssertEquals(..PollAndRaise(at).%Size(), 1, "one notice for " _ size)
         Do ..Poll(at + 1)
-        // The next has nothing to say, as nearly every poll.
-        Set from = $SYSTEM.Process.GlobalReferences($JOB)
-        Do ..Poll(at + 2)
-        Set reads(size) = $SYSTEM.Process.GlobalReferences($JOB) - from
+        // The next have nothing to say, as nearly every poll. The least of three, since IRIS can make a query's plan again in one.
+        For i = 2:1:4 {
+            Set from = $SYSTEM.Process.GlobalReferences($JOB)
+            Do ..Poll(at + i)
+            Set spent = $SYSTEM.Process.GlobalReferences($JOB) - from
+            If '$DATA(reads(size)) || (spent < $GET(reads(size))) Set reads(size) = spent
+        }
     }
     Do $$$AssertTrue(reads(200) < (6 * reads(50)), "four times as many: " _ reads(50) _ " references, then " _ reads(200))
 }
