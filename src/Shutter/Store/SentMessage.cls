@@ -33,6 +33,12 @@ Property State As %String(MAXLEN = 12, VALUELIST = ",queued,waiting,confirmed,re
 
 Index StateIdx On (Receiver, State, SentAt);
 
+/// The messages of one type past their limit, and the times the answers took, read without the rows themselves.
+Index TypeIdx On (Receiver, State, Type, SentAt) [ Data = WaitSeconds ];
+
+/// Set when the engine ran this header again: an answer from before then is to the earlier run and does not settle this one.
+Property NotBefore As %String(MAXLEN = 30);
+
 Property AnsweredAt As %String(MAXLEN = 30);
 
 Property AnswerHeaderId As %String(MAXLEN = 40);
@@ -83,6 +89,9 @@ Storage Default
 </Value>
 <Value name="14">
 <Value>WaitSeconds</Value>
+</Value>
+<Value name="15">
+<Value>NotBefore</Value>
 </Value>
 </Data>
 <DataLocation>^Shutter.Store.SentMessageD</DataLocation>

@@ -233,19 +233,19 @@ Method TestWhatEachAnswerDoes()
     Do $$$AssertEquals(..Row(type), "waiting|", "a type that is not listed is followed too")
 
     // One message under several headers: the same body in another session, or a resend in the same session.
-    Set a = ..Sent("SAME", 110, 111), b = ..Sent("SAME", 112, 113, {"body": (^||header(a))})
-    Set c = ..Sent("RESENT", 110, 111), d = ..Sent("RESENT", 114, 115, {"session": (c)})
-    Do ..Answer("AA", "SAME", 120), ..Answer("AA", "RESENT", 120)
+    // Past the first limit, before which an answer that fits nothing is taken as one to an earlier message.
+    Set a = ..Sent("SAME", 4110, 4111), b = ..Sent("SAME", 4112, 4113, {"body": (^||header(a))})
+    Set c = ..Sent("RESENT", 4110, 4111), d = ..Sent("RESENT", 4114, 4115, {"session": (c)})
+    Do ..Answer("AA", "SAME", 4120), ..Answer("AA", "RESENT", 4120)
     // Two messages that share a control id: either could be the one.
-    Set e = ..Sent("REUSED", 110, 111), f = ..Sent("REUSED", 112, 113)
-    Do ..Answer("AA", "REUSED", 121)
-    Set ca = ..Sent("TRANSPORT", 110, 111)
-    Do ..Answer("CA", "TRANSPORT", 121)
-    Set refused = ..Sent("NO", 110, 111)
-    Set no = ..Answer("AE", "NO", 122)
-    Set (nomatch, noid, nomsa) = ""
-    Set nomatch = ..Answer("AA", "NEVER SENT", 123), noid = ..Answer("AA", "", 123), nomsa = ..Answer("none", "", 123)
-    Do ..Poll(130)
+    Set e = ..Sent("REUSED", 4110, 4111), f = ..Sent("REUSED", 4112, 4113)
+    Do ..Answer("AA", "REUSED", 4121)
+    Set ca = ..Sent("TRANSPORT", 4110, 4111)
+    Do ..Answer("CA", "TRANSPORT", 4121)
+    Set refused = ..Sent("NO", 4110, 4111)
+    Set no = ..Answer("AE", "NO", 4122)
+    Set nomatch = ..Answer("AA", "NEVER SENT", 4123), noid = ..Answer("AA", "", 4123), nomsa = ..Answer("none", "", 4123)
+    Do ..Poll(4130)
     Do $$$AssertEquals(..Row(a) _ "," _ ..Row(b), "confirmed|9,confirmed|7", "the same body twice: both")
     Do $$$AssertEquals(..Row(c) _ "," _ ..Row(d), "confirmed|9,confirmed|5", "a resend: both")
     Do $$$AssertEquals(..Row(e) _ "," _ ..Row(f), "waiting|,waiting|", "a reused control id: neither")
@@ -253,10 +253,10 @@ Method TestWhatEachAnswerDoes()
     Do $$$AssertEquals(..Row(refused) _ "|" _ ..Field(refused, "AnswerHeaderId"), "refused|11|" _ no, "refused, and by which answer")
     Set report = ..Report()
     Do $$$AssertEquals(report.ambiguous _ "|" _ report.unmatched, "1|3", "one ambiguous; three that name no message")
-    Do $$$AssertEquals(report.unmatchedHeaders.%ToJSON(), [(nomatch), (noid), (nomsa)].%ToJSON(), "which a person can open")
+    Do $$$AssertEquals(report.unmatchedHeaders.%ToJSON(), "[""" _ nomatch _ """,""" _ noid _ """,""" _ nomsa _ """]", "which a person can open")
     // An accept after a refusal does not take it back; a refusal after an accept is news.
-    Do ..Answer("AA", "NO", 140), ..Answer("AR", "ONE", 140)
-    Do ..Poll(150)
+    Do ..Answer("AA", "NO", 4140), ..Answer("AR", "ONE", 4140)
+    Do ..Poll(4150)
     Do $$$AssertEquals($PIECE(..Row(refused), "|") _ "|" _ $PIECE(..Row(one), "|"), "refused|refused", "the refusal stands")
 }
 
@@ -273,6 +273,17 @@ Method TestTwoReceiversOnOneFeed()
     Do $$$AssertEquals(..Field(b, "Receiver"), two, "under its receiver's name")
     Do $$$AssertEquals(..Row(x) _ "," _ ..Row(y), "waiting|,waiting|", "the one both were sent: neither")
     Do $$$AssertEquals(..Report(profile).ambiguous _ ..Report(profile, two).ambiguous, "11", "and both cards say so")
+}
+
+/// The entry may name the service the answers arrive at: what it sent on is read, once, however many targets it has.
+Method TestTheFeedMayBeTheService()
+{
+    Set profile = {"receivers": [(..Entry(, , , "UT Lab ACK In"))]}
+    Do ..Poll(0, profile)
+    Set h = ..Sent("SERVICE", 10, 11), one = ..Answer("AA", "SERVICE", 20, "UT First Target"), two = ..Answer("AA", "SERVICE", 20, "UT Second Target", ^||header(one))
+    For id = one, two { Set head = ##class(Ens.MessageHeader).%OpenId(id), head.SourceBusinessType = 1 Do head.%Save() }
+    Do ..Poll(30, profile)
+    Do $$$AssertEquals(..Row(h) _ "|" _ $GET(^Shutter.Group("mark", "answers", "feed", $NAMESPACE, "UT Lab ACK In", "hour", "2026-11-05T08", "again")), "confirmed|9|", "read at the service, once")
 }
 
 /// The answers to what was sent before the switch went on name messages Shutter never read: they say nothing about the feed.
@@ -330,7 +341,7 @@ Method TestQueuedFailedAndPurged()
     Do $$$AssertEquals(..Row(runs) _ "," _ ..Row(fails) _ "," _ ..Row(purged), "waiting|,none,gone|", "sent, failed and purged")
     Do $$$AssertEquals(..Field(runs, "SentAt"), ..At(20001), "its clock starts when the engine completed it")
     Do ..Purge(waits)
-    Do ..Poll(20001 + 3601)
+    Do ..Poll(20003 + 3601)
     Do $$$AssertEquals(..Row(runs) _ "," _ ..Row(waits) _ "|" _ ..Report().gone, "overdue|,gone||2", "a purged one is never called unanswered")
 }
 
@@ -362,7 +373,7 @@ Method TestAClockThatJumps()
         Set h = ..Sent("JUMP", 310, 311)
         Do ..Poll(320)
         // From here the clock shows another time than the seconds that have really gone by.
-        Set real = 330, sc = $CLASSMETHOD(..#INDEX, "Poll", ..Profile(), ..At(real + jump), real)
+        Set real = 330, sc = $CLASSMETHOD(..#INDEX, "Poll", ..Profile(), ..At(real + jump), real), ..Clock = real + jump
         Set state = ..Report().state, why = ..Report().why
         Do $$$AssertTrue((state = "catching_up") && (why [ "clock"), jump _ ": the card says so: " _ why)
         For real = 340:60:real + 7200 + 290 { Do $CLASSMETHOD(..#INDEX, "Poll", ..Profile(), ..At(real + jump), real) }
@@ -390,20 +401,19 @@ Method TestNothingIsJudgedOnNineteenAnswers()
     Set h = ..Sent("NINETEEN", 310, 311)
     Do ..Poll(5000)
     Do $$$AssertEquals(..Row(h) _ "|" _ ..Listed() _ "|" _ ..Report().state, "waiting||none|cant_judge", "nineteen: not judged")
-    Do $$$AssertTrue(..Report().why [ "19", "and it says how many: " _ ..Report().why)
-    Do $$$AssertTrue(..CantJudge() [ """19", "for the notices and the Doctor too, once the first limit is over: " _ ..CantJudge())
+    Do $$$AssertEquals($EXTRACT(..Report().why, 1, 3), "19 ", "and it says how many: " _ ..Report().why)
+    Do $$$AssertEquals(..CantJudge(), ..Report().why, "to the notices as well, once the first limit is over")
     Do ..Sent("TWENTY", 5001, 5002), ..Answer("AA", "TWENTY", 5010)
     Do ..Poll(5020)
-    Do $$$AssertEquals(..Row(h) _ "|" _ ..Listed() _ "|" _ ..Report().state _ "|" _ ..CantJudge(), "overdue||1|judging|[]", "the twentieth: judged")
+    Do $$$AssertEquals(..Row(h) _ "|" _ ..Listed() _ "|" _ ..Report().state _ "|" _ ..CantJudge(), "overdue||1|judging|", "the twentieth: judged")
 }
 
-/// The answers that cannot be told, with "19" quoted so a figure in another place does not pass for it.
-Method CantJudge() As %String
+/// What CantJudge says of the receiver, or "".
+Method CantJudge(profile As %DynamicObject = "") As %String
 {
-    Set list = $CLASSMETHOD(..#INDEX, "CantJudge", ..Profile(), ..At(..Clock + ..Lag())), out = []
-    Set iter = list.%GetIterator()
-    While iter.%GetNext(.i, .one) { If one.receiver = ..Receiver Do out.%Push($PIECE(one.why, " ") _ """" _ $PIECE(one.why, " ", 2, *)) }
-    Quit $SELECT(out.%Size() = 0: "[]", 1: """" _ $TRANSLATE(out.%Get(0), """") _ """")
+    Set iter = $CLASSMETHOD(..#INDEX, "CantJudge", $SELECT($ISOBJECT(profile): profile, 1: ..Profile()), ..At(..Clock + ..Lag())).%GetIterator()
+    While iter.%GetNext(.i, .one) { If one.receiver = ..Receiver Return one.why }
+    Quit ""
 }
 
 /// Answers that name nothing Shutter sent: with more than one in ten, its view of this receiver is wrong, and it says so.
@@ -446,19 +456,22 @@ Method TestNothingIsJudgedWhileBehind()
 Method TestARefusalWithNoCase()
 {
     Do ..Begun(20)
-    Set (ownCase, sessionCase, oldCase, none) = ""
     Set a = ..Sent("HAS", 310, 311), first = ..Sent("AGAIN", 310, 310, {"status": 8}), b = ..Sent("AGAIN", 312, 313, {"session": (first)})
-    Set c = ..Sent("FINISHED", 312, 313), d = ..Sent("NOBODY", 312, 313)
-    For control = "HAS", "AGAIN", "FINISHED", "NOBODY" { Do ..Answer($SELECT(control = "NOBODY": "AR", 1: "AE"), control, 320) }
+    Set old = ..Sent("FINISHED", 310, 310, {"status": 8}), c = ..Sent("FINISHED", 312, 313, {"session": (old)}), d = ..Sent("NOBODY", 312, 313)
+    // One event the source sent twice, under two control ids: the second refusal is a note on the first one's case.
+    Set e = ..Sent("REPEATED", 312, 313), copy = ..Sent("REPEATED", 325, 325, {"item": "UT Case Store"})
+    For control = "HAS", "AGAIN", "FINISHED", "NOBODY", "REPEATED" { Do ..Answer($SELECT(control = "NOBODY": "AR", 1: "AE"), control, 320) }
+    Set other = ##class(Shutter.Store.Case).ByCaseId(..NewCase("escalated", "999999997", ..At(100), "ANOTHER"))
+    Do other.Note("note", "A further failure for the same operation: AE", "system", "ens:" _ copy)
     Do ..NewCase("escalated", a, ..At(321)), ..NewCase("awaiting_approval", first, ..At(309), "AGAIN")
-    // A case of the same delivery's header that was finished before this delivery was sent is another failure's.
-    Do ..NewCase("resolved", c, ..At(-9000))
+    // A case that was opened and finished before this delivery was made is the earlier failure's.
+    Do ..NewCase("resolved", old, ..At(311), "FINISHED")
     Do ..Poll(330)
     Do ..Poll(330 + 590)
     Do $$$AssertEquals(..Listed("no_case"), "none", "nine minutes and more: still waiting for the case")
     Do ..Poll(330 + 610)
     Do $$$AssertEquals(..Listed("no_case"), 2, "ten: the two nobody has")
-    Do $$$AssertEquals(..Member(a) _ "," _ ..Member(b) _ "," _ ..Member(c) _ "," _ ..Member(d), "none,none,open,open", "and not the ones with a case")
+    Do $$$AssertEquals(..Member(a) _ "," _ ..Member(b) _ "," _ ..Member(c) _ "," _ ..Member(d) _ "," _ ..Member(e), "none,none,open,open,none", "and not the ones with a case")
     Set g = ..Group("no_case")
     If $ISOBJECT(g) Do $$$AssertEquals(##class(Shutter.API.Groups).Codes(g.%Id()).%Size(), 2, "with the codes they were refused with")
     Do ..Poll(330 + 1300)
@@ -523,7 +536,7 @@ Method TestTheWalk()
     Do $$$AssertEquals(..Row(a) _ "," _ ..Row(young) _ "," _ ..Row(after), "waiting|,none,none", "it stops at the young one, whatever comes after it")
     Do ..Poll(70)
     Do $$$AssertEquals(..Row(young) _ "," _ ..Row(after), "waiting|,waiting|", "and takes both once it is old enough")
-    Do ..Sent("", 71, 72), ..Sent("X", 71, 72, {"body": 999999999}), ..Sent("Y", 71, 72, {"class": "UT.NoSuchClass", "body": 1})
+    Do ..Sent("", 71, 72), ..Sent("X", 71, 72, {"body": 999999999}), ..Sent("Y", 71, 72, {"class": "UT.NoSuchClass", "body": 999999998})
     Set ok = ..Sent("STILL READ", 71, 72)
     Do ..Poll(80)
     Do $$$AssertEquals(..Row(ok) _ "|" _ ..Report().unreadable, "waiting||2", "one with no control id, one whose body is not there: counted. Another class is no HL7 message")
@@ -569,16 +582,15 @@ Method TestOff()
     Do $$$AssertEquals(..Row(h) _ "|" _ ..Row(later) _ "|" _ ..Listed(), "overdue||none|1", "turned off: no more is read, the group stays")
     Do ..Poll(5010)
     Do $$$AssertEquals(..Row(h) _ "|" _ ..Row(later) _ "|" _ ..Report().since, "none|none|" _ ..At(5010 + ..Lag()), "turned on again: from now")
-    Do ..Poll(5020, off)
-    Set ns = $NAMESPACE, name = ..Receiver
-    Set new = ..Sent("SECOND", 5030, 5031)
-    Do ..Poll(5040), ..Poll(5050), ..Poll(5060, off), ..Poll(5060 + (8 * 86400), off)
-    &sql(SELECT COUNT(*) INTO :n FROM Shutter_Store.SentMessage WHERE Receiver = :name)
-    Do $$$AssertEquals(n, 0, "off for a week: its rows are gone")
+    Set new = ..Sent("SECOND", 5020, 5021)
+    Do ..Poll(5030), ..Poll(5040, off), ..Poll(5021 + (7 * 86400) - 10, off)
+    Do $$$AssertEquals(..Row(new), "waiting|", "off again: its rows stay a week")
+    Do ..Poll(5021 + (7 * 86400) + 10, off)
+    Do $$$AssertEquals(..Row(new) _ "|" _ $DATA(^Shutter.Group("mark", "answers", "off", ..Receiver)), "none|0", "and then they go, with the last mark")
 }
 
-/// How long the rows stay: answered ones seven days, unanswered ones eight, or a day past a longer limit; an overdue one as long as
-/// its group is open.
+/// How long the rows stay: answered ones seven days, unanswered ones eight, since no limit is longer than seven; an overdue one as
+/// long as its group is open.
 Method TestHowLongTheRowsStay()
 {
     Do ..Begun(20)
@@ -596,11 +608,10 @@ Method TestHowLongTheRowsStay()
     Do ##class(Shutter.Store.Group).Close(g.%Id(), g.Version, "done", "unit")
     Do ..Poll((8 * day) + 410)
     Do $$$AssertEquals(..Row(no), "none", "then it goes")
-    // A limit of nine days: they stay until a day past it.
-    Set long = {"receivers": [(..Entry("on", , , , 9 * 1440))]}
-    Set slow = ..Sent("SLOW", (8 * day) + 420, (8 * day) + 421)
-    Do ..Poll((17 * day) + 400, long)
-    Do $$$AssertEquals(..Row(slow), "waiting|", "a longer limit keeps them longer")
+    // One that is still in its queue is not unanswered: it was never sent.
+    Set queued = ..Sent("QUEUED", (8 * day) + 420)
+    Do ..Poll((8 * day) + 430), ..Poll((17 * day) + 500)
+    Do $$$AssertEquals(..Row(queued), "queued|", "a queued one stays as long as it is queued")
 }
 
 /// Another item, namespace or feed under the same name is another receiver: what was read of the old one is forgotten.
@@ -615,6 +626,20 @@ Method TestAnotherItemStartsAgain()
     Set new = ..Sent("NEW ITEM", 350, 351, {"item": "UT Lab New Out"})
     Do ..Poll(360, moved)
     Do $$$AssertEquals(..Row(new), "waiting|", "and the new item is followed")
+}
+
+/// A namespace whose messages were wiped numbers its headers from 1 again. A walk that waited for the old numbers would look like a
+/// quiet receiver for ever: it starts anew.
+Method TestHeadersNumberedFromOneAgain()
+{
+    Do ..Begun(20)
+    // As if it had read far more than the namespace has now.
+    Set ^Shutter.Group("mark", "answers", "receiver", ..Receiver, "walk") = 9E11, ^Shutter.Group("mark", "answers", "feed", $NAMESPACE, ..#FEED, "read") = 9E11
+    Do ..Poll(310), ..Poll(320)
+    Do $$$AssertEquals(..Report().since, ..At(320 + ..Lag()), "it starts anew")
+    Set h = ..Sent("ANEW", 330, 331)
+    Do ..Answer("AA", "ANEW", 340), ..Poll(350)
+    Do $$$AssertEquals(..Row(h), "confirmed|9", "and reads what is sent and answered from then on")
 }
 
 /// A namespace that cannot be read is a watch gone blind: said, and the other receivers go on.
@@ -659,7 +684,7 @@ Method TestMeasure()
     Do $$$AssertEquals(orm.p50Seconds _ "|" _ orm.p95Seconds _ "|" _ orm.p99Seconds _ "|" _ orm.maxSeconds, "3000|5700|5940|6000", "half, 95%, 99% and the longest")
     Do $$$AssertEquals(adt.sent _ "|" _ adt.answered _ "|" _ adt.unanswered _ "|" _ adt.note, "40|1|39|not answered by this receiver", "admissions")
     Do $$$AssertEquals(r.suggestedLimitMinutes, 198, "twice the 99% time of the types it answers")
-    Do $$$AssertEquals(..CantJudge(), "[]", "and no notice")
+    Do $$$AssertEquals(..CantJudge(profile), "", "and no notice")
 }
 
 /// What GET /answers holds for a receiver that was never read, and for one with nothing sent: every field, null where nothing
@@ -674,7 +699,7 @@ Method TestEveryFieldIsThere()
         While iter.%GetNext(.k, .v) { Set have = have _ "," _ k }
         Do $$$AssertEquals($EXTRACT(have, 2, *), names, when _ ": the fields")
         Do $$$AssertEquals(r.state _ "|" _ r.types.%Size() _ "|" _ r.%GetTypeOf("suggestedLimitMinutes") _ "|" _ r.secondAnswers.%GetTypeOf("count") _ "|" _ r.secondAnswers.%GetTypeOf("canTell"), $SELECT(when = "never": "catching_up|2|null|null|null", 1: "cant_judge|2|null|number|boolean"), when _ ": nothing invented")
-        Do $$$AssertEquals(r.types.%Get(0).type _ "|" _ r.types.%Get(0).listed _ "|" _ r.types.%Get(0).sent _ "|" _ r.types.%Get(0).%GetTypeOf("p50Seconds") _ "|" _ r.types.%Get(0).%GetTypeOf("note"), "ORM^O01|1|0|null|null", when _ ": a listed type with nothing sent")
+        Do $$$AssertEquals(r.types.%Get(0).type _ "|" _ r.types.%Get(0).listed _ "|" _ r.types.%Get(0).%GetTypeOf("sent") _ "|" _ r.types.%Get(0).%GetTypeOf("p50Seconds") _ "|" _ r.types.%Get(0).%GetTypeOf("note"), "ORM^O01|1|" _ $SELECT(when = "never": "null", 1: "number") _ "|null|null", when _ ": a listed type with nothing sent")
     }
 }
 
@@ -748,7 +773,7 @@ ClassMethod Joined(words As %DynamicArray) As %String
 /// namespace, since it may run where that is not allowed.
 Method TestTheDoctor()
 {
-    Set profile = ..Profile(), profile.receivers.%Get(0)."ack_level" = "transport"
+    Set profile = ..Profile(), profile.receivers.%Get(0)."ack_level" = "commit"
     Do profile.receivers.%Push({"name": "UT Undeclared", "watch": {"namespace": "UTNOSUCH", "item": "UT Out"}})
     Do ..Poll(0, profile), ..Poll(4000, profile)
     Set out = $CLASSMETHOD(..#INDEX, "Doctor", profile, ..At(4005))
@@ -756,6 +781,16 @@ Method TestTheDoctor()
     Set one = out.receivers.%Get(0)
     Do $$$AssertEquals(one.receiver _ "|" _ one.mode _ "|" _ one.state _ "|" _ one.feed, ..Receiver _ "|on|cant_judge|" _ ..#FEED, "and the receiver it can't judge")
     Do $$$AssertEquals($CLASSMETHOD(..#INDEX, "Doctor", {"receivers": []}, ..At(4005)).%ToJSON(), "{}", "nothing watched: nothing to say")
+}
+
+/// The service in front of the feed, by a real one: ADT In sets AckMode Never and leaves IgnoreInboundAck as stock IRIS has it, on.
+Method TestTheFeedsOwnSettings()
+{
+    Set profile = {"receivers": [(..Entry(, , , "ADT In"))]}
+    Do ..Poll(0, profile)
+    Set one = $CLASSMETHOD(..#INDEX, "Doctor", profile, ..At(5)).receivers.%Get(0)
+    Do $$$AssertEquals(one.service _ "|" _ one."ignore_inbound_ack" _ "|" _ one."ack_mode", "ADT In|1|Never", "as the engine has them")
+    Do $$$AssertEquals(one.notes.%ToJSON(), "[""IgnoreInboundAck is on at ADT In, so the engine drops the answers: turn it off""]", "and what is wrong with them")
 }
 
 /// It rolls back and starts again: a poll that fails half way repeats nothing it has done.
