@@ -223,7 +223,7 @@ describe('the messages', () => {
     await openMessages();
     expect(await screen.findByText(/Header ids are in SITE/)).toBeInTheDocument();
     const [first, second, third] = within(
-      screen.getByRole('list', { name: 'Messages 1 to 3 of 3' }),
+      await screen.findByRole('list', { name: 'Messages 1 to 3 of 3' }),
     ).getAllByRole('listitem');
     expect(first).toHaveTextContent('Control id N1 (header 4701)');
     expect(within(first).getByRole('link', { name: 'C-001001' })).toHaveAttribute('href', '/cases/C-001001');
@@ -233,6 +233,19 @@ describe('the messages', () => {
     expect(third).toHaveTextContent('Typed in by hand');
     expect(third).toHaveTextContent('by A. Smith');
     expect(within(third).queryByRole('button')).toBeNull();
+  });
+
+  it('say once what stands on many of them alike', async () => {
+    const seen = { word: 'none', since: '2024-12-27T09:00:00Z' };
+    show({
+      groups: [sampleGroup({ cause: 'patient_not_found', openCount: 3, listed: 3 })],
+      members: { '7': sampleMessages(3, { seen }) },
+    });
+    await openMessages();
+    const all = await screen.findAllByText(/which is as far back as Shutter read/);
+    expect(all).toHaveLength(1);
+    expect(all[0]).toHaveTextContent(/^3 of these messages: No A28 or other registration/);
+    expect(screen.getAllByText('No registration seen')).toHaveLength(3);
   });
 
   it('list what people did with the group', async () => {
@@ -265,7 +278,7 @@ describe('the messages', () => {
     );
     await openMessages();
     expect(await screen.findByText("The group's messages could not be read")).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });
 
@@ -320,7 +333,7 @@ describe('closing the group', () => {
     expect(posts[0].key).toBeTruthy();
     // Closed: it leaves the list, and its dialog with it
     await waitFor(() => expect(screen.queryByTestId('group')).toBeNull());
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('on a 409 reads the group again, says so, keeps the reason, and names the new version', async () => {
@@ -394,7 +407,7 @@ describe('closing its cases', () => {
     expect(posts.map((p) => p.body)).toEqual([
       { act: 'close_cases', version: 38, reason: 'table fixed, results re-entered' },
     ]);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('on a 409 reads the group again and names the new version', async () => {
@@ -413,17 +426,15 @@ describe('closing its cases', () => {
   });
 });
 
-describe('typed in at the receiving system', () => {
+describe('typed in by hand at the receiving system', () => {
   const two = () => ({
     groups: [sampleGroup({ openCount: 2, listed: 2 })],
     members: { '7': sampleMessages(2) },
   });
   const ask = async () => {
     await openMessages();
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Typed in at the receiving system: control id N2' }),
-    );
-    return within(await screen.findByRole('dialog', { name: 'Typed in at the receiving system' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Typed in by hand: control id N2' }));
+    return within(await screen.findByRole('dialog', { name: 'Typed in by hand' }));
   };
 
   it('says what Shutter does and what it cannot stop, asks what was checked and with whom, and names the message', async () => {
@@ -456,9 +467,7 @@ describe('typed in at the receiving system', () => {
     expect(posts[0].key).toBeTruthy();
     // The list is read again: the message is done, and offers it no more
     await waitFor(() =>
-      expect(
-        screen.queryByRole('button', { name: 'Typed in at the receiving system: control id N2' }),
-      ).toBeNull(),
+      expect(screen.queryByRole('button', { name: 'Typed in by hand: control id N2' })).toBeNull(),
     );
     expect(await screen.findByText('Typed in by hand')).toBeInTheDocument();
   });

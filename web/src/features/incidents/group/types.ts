@@ -39,6 +39,21 @@ export interface MessageGroup {
   acts: string[];
 }
 
+/**
+ * What Group Watch saw of the patient's registrations at this receiver (CONTRACTS 21.1, `Note`): a word, header ids and
+ * times, never an identifier. A word this page does not know says nothing.
+ */
+export interface SeenRegistration {
+  word?: 'failed' | 'accepted' | 'none' | 'not_read' | 'second_number' | string | null;
+  headerId?: string | null;
+  at?: string | null;
+  /** How far back it read. */
+  since?: string | null;
+  /** A message with the same NHS number and another hospital number. */
+  secondHeaderId?: string | null;
+  secondAt?: string | null;
+}
+
 export interface GroupMessage {
   namespace: string;
   headerId: string;
@@ -50,7 +65,7 @@ export interface GroupMessage {
   state: string;
   by?: string | null;
   stateAt?: string | null;
-  seen?: Record<string, unknown> | null;
+  seen?: SeenRegistration | null;
   acts: string[];
 }
 
@@ -72,4 +87,56 @@ export interface GroupPart {
 export interface MessageGroupList {
   items: MessageGroup[];
   parts: GroupPart[];
+}
+
+/** What a `close_cases` did, beside the group it answers: the cases asked to close, and those it left. */
+export interface Closing {
+  asked: number;
+  left: number;
+}
+
+export type GroupActAnswer = MessageGroup & { closing?: Closing | null };
+
+/** One message type's answers over the last seven days; null where nothing was measured. */
+export interface AnswerType {
+  type: string;
+  /** Whether the site profile waits for an answer to it. */
+  listed: boolean;
+  sent: number | null;
+  answered: number | null;
+  refused: number | null;
+  unanswered: number | null;
+  p50Seconds: number | null;
+  p95Seconds: number | null;
+  p99Seconds: number | null;
+  maxSeconds: number | null;
+  note?: string | null;
+}
+
+/** What one receiver's application answered (CONTRACTS 21.6), for a receiver whose `app_ack` is measure or on. */
+export interface ReceiverAnswers {
+  receiver: string;
+  namespace?: string | null;
+  item?: string | null;
+  /** The item the answers come in by. */
+  feed?: string | null;
+  mode: 'measure' | 'on' | string;
+  limitMinutes: number | null;
+  state: 'measuring' | 'judging' | 'cant_judge' | 'catching_up' | string;
+  why?: string | null;
+  since?: string | null;
+  types: AnswerType[];
+  /** Answers that named no message Shutter saw sent, fitted several, named one that is gone, or could not be read. */
+  unmatched: number | null;
+  ambiguous: number | null;
+  gone: number | null;
+  unreadable: number | null;
+  unmatchedHeaders: string[];
+  suggestedLimitMinutes: number | null;
+  /** The second answers on one connection, which the engine throws away. */
+  secondAnswers?: { count: number | null; lastAt?: string | null; canTell: boolean } | null;
+}
+
+export interface AnswersView {
+  receivers: ReceiverAnswers[];
 }

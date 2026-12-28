@@ -4,14 +4,18 @@ import { sampleGroup, sampleMessage } from '@/mocks/groupSamples';
 import {
   actRefusal,
   answerTimes,
+  closedLine,
   closingLine,
   cutCode,
   kindStatus,
   limitWords,
+  looseAnswers,
   memberStatus,
   previousLine,
   said,
   seenWords,
+  settledBy,
+  sharedSeen,
 } from './groupWords';
 
 const refusal = (status: number, error: string, detail = '') =>
@@ -60,6 +64,20 @@ describe('the last closed group', () => {
   });
 });
 
+describe('a group that closed by itself', () => {
+  it('says so, and never names the part that closed it as if it were a person', () => {
+    const closed = {
+      closedAt: '2025-01-03T10:00:00Z',
+      closedBy: 'Group Watch',
+      reason: 'Every message in it is settled',
+    };
+    expect(closedLine(closed)).toBe('Closed on 3 Jan 2025 by itself: every message in it is settled');
+    expect(previousLine(sampleGroup({ previous: { id: '3', ...closed } }))).toBe(
+      'The same cause was closed on 3 Jan 2025 by itself: every message in it is settled',
+    );
+  });
+});
+
 describe('what was seen of the patient’s registrations', () => {
   const at = '2025-01-02T14:10:00Z';
 
@@ -102,6 +120,25 @@ describe('what was seen of the patient’s registrations', () => {
   });
 });
 
+describe('a sentence that would stand on many messages alike', () => {
+  it('is counted, so the list says it once; one with a header of its own is not', () => {
+    const none = { word: 'none', since: '2024-12-27T09:00:00Z' };
+    const failed = { word: 'failed', headerId: '4711', at: '2025-01-02T14:10:00Z' };
+    const shared = sharedSeen(
+      [
+        sampleMessage(1, { seen: none }),
+        sampleMessage(2, { seen: none }),
+        sampleMessage(3, { seen: failed }),
+        sampleMessage(4, { seen: failed }),
+        sampleMessage(5, { seen: { word: 'not_read' } }),
+        sampleMessage(6),
+      ],
+      'Lab',
+    );
+    expect([...shared]).toEqual([[seenWords(none, 'Lab')[0], 2]]);
+  });
+});
+
 describe('a message’s state', () => {
   it('needs a person only while it is open', () => {
     expect(memberStatus(sampleMessage(1))).toMatchObject({ tone: 'attention', label: 'Open' });
@@ -112,6 +149,12 @@ describe('a message’s state', () => {
       ['closed', 'Closed'],
     ])
       expect(memberStatus(sampleMessage(1, { state }))).toMatchObject({ tone: 'neutral', label });
+  });
+
+  it('names the person who settled it, or the server’s own words when nobody did', () => {
+    expect(settledBy(sampleMessage(1, { by: 'A. Smith' }))).toBe('by A. Smith');
+    expect(settledBy(sampleMessage(1, { by: 'the case closed' }))).toBe('the case closed');
+    expect(settledBy(sampleMessage(1))).toBe('');
   });
 });
 
@@ -167,6 +210,24 @@ describe('times and limits in plain words', () => {
     );
     expect(answerTimes({ p50Seconds: 0, p95Seconds: null, p99Seconds: null, maxSeconds: 3 })).toBe(
       'half within 0 s, longest 3 s',
+    );
+  });
+});
+
+describe('what the week’s figures leave out', () => {
+  it('is said in one sentence, with a noun whichever comes first', () => {
+    const none = { unmatched: 0, ambiguous: 0, gone: 0, unreadable: 0 };
+    expect(looseAnswers(none)).toBe('');
+    expect(looseAnswers({ unmatched: null, ambiguous: null, gone: null, unreadable: null })).toBe('');
+    expect(looseAnswers({ ...none, unmatched: 12, ambiguous: 2, unreadable: 1 })).toBe(
+      '12 answers named no message Shutter sent, 2 fitted more than one message and 1 could not be read.',
+    );
+    expect(looseAnswers({ ...none, ambiguous: 1 })).toBe('1 answer fitted more than one message.');
+  });
+
+  it('counts a message the site deleted as neither answered nor unanswered', () => {
+    expect(looseAnswers({ unmatched: 0, ambiguous: 0, gone: 3, unreadable: 0 })).toBe(
+      '3 messages were deleted by the site before an answer was read, so not counted as unanswered.',
     );
   });
 });
