@@ -8,7 +8,8 @@
 /// namespace, the item's headers newer than the origin that are Queued, Delivered or Completed, whose body shares a key, hold
 /// the message; so does a newer body that can't be read. Only this run's own clones are left out, known by the ledger's
 /// NewHeaderId rows (Shutter.Store.ResendRecord); a hand resend's clone reads the same in the engine and counts, which is
-/// right: someone else is resending. Then Shutter's unresolved cases for the patient at this receiver: every state but
+/// right: someone else is resending. A newer message a person typed in at the receiver (Shutter.Util.HandEntry) counts too,
+/// though its header reads Error. Then Shutter's unresolved cases for the patient at this receiver: every state but
 /// resolved, since blocked, escalated and failed still need a person; the candidate's own case and the cases of the same
 /// approved set are left out.
 ///
@@ -118,7 +119,7 @@ ClassMethod PatientWide(p As %DynamicObject, ByRef info, receiver As %String, ex
             Quit
         }
         If ..Shares(p.keys, info(i, "keys"), .key) {
-            Do ..Held(p, "same_patient", "a newer message for " _ ..KeyWords(key) _ " reached the receiver at " _ info(i, "time") _ " (control id " _ info(i, "control") _ ")")
+            Do ..Held(p, "same_patient", "a newer message for " _ ..KeyWords(key) _ ..Arrived(info(i, "status"), info(i, "time")) _ " (control id " _ info(i, "control") _ ")")
             Set p.newer = {"header": (info(i, "id")), "time": (info(i, "time")), "control": (info(i, "control")), "key": (key)}
             Quit
         }
@@ -151,7 +152,7 @@ ClassMethod OrderPatient(p As %DynamicObject, ByRef info, mine As %DynamicArray,
             Set:out.older="" out.older = info(i, "control")
             Continue
         }
-        Do ..Held(p, "same_patient", lead _ " reached the receiver at " _ ..Clock(info(i, "time")) _ " (control id " _ info(i, "control") _ "), and " _ ..NotOtherWords(mine, theirs))
+        Do ..Held(p, "same_patient", lead _ ..Arrived(info(i, "status"), ..Clock(info(i, "time"))) _ " (control id " _ info(i, "control") _ "), and " _ ..NotOtherWords(mine, theirs))
         Set p.newer = {"header": (info(i, "id")), "time": (info(i, "time")), "control": (info(i, "control")), "key": (key)}
         Quit
     }
@@ -216,7 +217,7 @@ ClassMethod SameOrder(ByRef info, mine As %DynamicArray) As %DynamicObject
         Continue:m=""
         Set what = $SELECT($LIST(m, 2): "an order linked to this one (" _ $LIST(m, 1) _ ")", 1: "the same order (" _ $LIST(m, 1) _ ")")
         Set newer = {"header": (info(i, "id")), "time": (info(i, "time")), "control": (info(i, "control"))}
-        If ..Reached(info(i, "status")) Return {"rule": ($SELECT($LIST(m, 2): "linked_order", 1: "same_order")), "why": ("a newer message on " _ what _ " reached the receiver at " _ ..Clock(info(i, "time")) _ " (control id " _ info(i, "control") _ ")"), "newer": (newer)}
+        If ..Reached(info(i, "status")) Return {"rule": ($SELECT($LIST(m, 2): "linked_order", 1: "same_order")), "why": ("a newer message on " _ what _ ..Arrived(info(i, "status"), ..Clock(info(i, "time"))) _ " (control id " _ info(i, "control") _ ")"), "newer": (newer)}
         Return {"rule": ($SELECT($LIST(m, 2): "linked_order", 1: "same_order")), "why": ("a newer message on " _ what _ ", header " _ info(i, "id") _ ", reads " _ ..StatusWord(info(i, "status")) _ ": a person decides the order's messages together"), "newer": (newer)}
     }
     Quit ""
@@ -438,8 +439,9 @@ ClassMethod Shares(a As %DynamicArray, b As %DynamicArray, Output key As %Dynami
 }
 
 /// The item's headers in ns newer than the origin, oldest first, less this run's own clones and the set's members: Queued
-/// (2), Delivered (3) or Completed (9) for the patient-wide rule, every status for the order rule. Each entry is
-/// $LISTBUILD(id, status). why is set, and the list empty, when the read failed or passed CAP.
+/// (2), Delivered (3) or Completed (9) for the patient-wide rule, every status for the order rule. One that a person recorded
+/// as typed in at the receiver has the status "typed", under either rule and in the set or not: it is there already. Each entry
+/// is $LISTBUILD(id, status). why is set, and the list empty, when the read failed or passed CAP.
 ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Output why As %String, allStatuses As %Boolean = 0, members As %List = "") As %List
 {
     Set why = "", list = "", count = 0, here = $NAMESPACE
@@ -462,12 +464,17 @@ ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Out
     Set $NAMESPACE = here
     If (why = "") && (count > ..#CAP) Set why = "more than " _ ..#CAP _ " newer messages went to this receiver, more than Shutter reads, so this patient is held", list = ""
     Quit:why'="" ""
-    // This run's own clones: the ledger lives in Shutter's namespace, the headers in ns.
-    Set kept = ""
-    For i = 1:1:$LISTLENGTH(list) {
-        Set one = $LIST(list, i)
-        Continue:##class(Shutter.Store.ResendRecord).IsOwnClone(ns, $LIST(one, 1))
-        Set kept = kept _ $LISTBUILD(one)
+    // The ledger lives in Shutter's namespace, the headers in ns: this run's own clones go out, what was typed in by hand comes in.
+    Set kept = "", id = ""
+    For i = 1:1:$LISTLENGTH(list) { Set rows($LIST($LIST(list, i), 1)) = $LIST($LIST(list, i), 2) }
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT DISTINCT OriginHeaderId FROM Shutter_Store.ResendRecord WHERE Namespace = ? AND Item = ? AND State = 'handled_by_hand'", ns, item)
+    If rs.%SQLCODE < 0 Set why = "the messages recorded as typed in by hand could not be read (" _ rs.%Message _ ")" Quit ""
+    While rs.%Next() { Set:rs.%Get("OriginHeaderId")>originHeaderId rows(rs.%Get("OriginHeaderId")) = "typed" }
+    For {
+        Set id = $ORDER(rows(id), 1, status)
+        Quit:id=""
+        Continue:(status'="typed")&&##class(Shutter.Store.ResendRecord).IsOwnClone(ns, id)
+        Set kept = kept _ $LISTBUILD($LISTBUILD(id, status))
     }
     Quit kept
 }
@@ -701,10 +708,17 @@ ClassMethod Held(p As %DynamicObject, rule As %String, why As %String) [ Private
     Set p.rule = rule, p.why = why
 }
 
-/// Queued (2), Delivered (3) or Completed (9): the message reached the receiver, or the engine still has it.
+/// Queued (2), Delivered (3) or Completed (9): the message reached the receiver, or the engine still has it. "typed": a person
+/// recorded that its data was typed in there.
 ClassMethod Reached(status As %String) As %Boolean [ Private ]
 {
-    Quit (status = 2) || (status = 3) || (status = 9)
+    Quit (status = 2) || (status = 3) || (status = 9) || (status = "typed")
+}
+
+/// How a newer message came to be at the receiver, as the end of a sentence.
+ClassMethod Arrived(status As %String, time As %String) As %String [ Private ]
+{
+    Quit $SELECT(status = "typed": " was typed in at the receiver by hand", 1: " reached the receiver at " _ time)
 }
 
 ClassMethod StatusWord(status As %String) As %String [ Private ]

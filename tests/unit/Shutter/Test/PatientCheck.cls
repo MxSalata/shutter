@@ -85,6 +85,27 @@ Method TestNewerCompleted()
     Do $$$AssertNotTrue(r.hold, "nothing newer for this patient: " _ r.why)
 }
 
+/// A newer message for the patient that never got through but was typed in at the receiver by hand (a ledger row of
+/// Shutter.Util.HandEntry) holds the older one, in the set or not: sent now, the older would go over the newer. Without the row,
+/// or with one for another item, it does not.
+Method TestNewerTypedInHolds()
+{
+    Set origin = ..Header(..ORU($LISTBUILD("9990000109^^^NHS^NH")), 8), newer = ..Header(..ORU($LISTBUILD("9990000109^^^NHS^NH"), "CTL-TYPED"), 8)
+    Do $$$AssertNotTrue(##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out").hold, "both lost: the older may go first")
+    Set row = ##class(Shutter.Store.ResendRecord).%New()
+    Set row.RunId = "GUT", row.Namespace = $NAMESPACE, row.Item = ..Item _ "x", row.OriginHeaderId = newer, row.State = "handled_by_hand", row.RecordedBy = "appr1"
+    Do $$$AssertStatusOK(row.%Save(), "a record of another item")
+    Set ..Ledger(row.%Id()) = ""
+    Do $$$AssertNotTrue(##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out").hold, "says nothing here")
+    Set row.Item = ..Item
+    Do $$$AssertStatusOK(row.%Save(), "of this one")
+    For members = "", $LISTBUILD(origin, newer) {
+        Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out", "", members)
+        Do $$$AssertTrue(r.hold && (r.why [ "was typed in at the receiver by hand (control id CTL-TYPED)"), "held: " _ r.why)
+    }
+    Do $$$AssertNotTrue(##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, newer, "Results Out").hold, "the older one does not hold the newer")
+}
+
 /// This run's own clone (a ledger row names it) is not a hit; a hand resend's clone (no row) is.
 Method TestOwnCloneAndHandResend()
 {
