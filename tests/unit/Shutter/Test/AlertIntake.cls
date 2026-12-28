@@ -35,6 +35,22 @@ Method TestTakes()
     Do $$$AssertNotTrue($CLASSMETHOD(ap, "Takes", "PAS to Downstream", "Downstream Out, Records Out"), "an item outside the list is passed on only")
 }
 
+/// An alert the item that raises Shutter's notices sends, or an answer feed's process, goes to the site's own consumer and no
+/// further: read as a failed delivery, it would open a case about the notice.
+Method TestShuttersOwnItemsArePassedOnOnly()
+{
+    Set ap = "Shutter.Intake.AlertProcess"
+    Do $$$AssertTrue($CLASSMETHOD(ap, "PassedOnOnly", "Shutter Notices"), "the notice service, by its name")
+    Do $$$AssertTrue($CLASSMETHOD(ap, "PassedOnOnly", "UT Answers", "Shutter.Intake.AckProcess"), "an answer feed's process, whatever its name")
+    Do $$$AssertNotTrue($CLASSMETHOD(ap, "PassedOnOnly", "UT Lab Out", "EnsLib.HL7.Operation.TCPOperation"), "a connector's alert is read")
+    Do $$$AssertNotTrue($CLASSMETHOD(ap, "PassedOnOnly", "UT Gone", ""), "and one from an item the production does not have")
+    // The class comes from the running production's own configuration.
+    Set production = ##class(Ens.Director).GetActiveProductionName()
+    &sql(SELECT TOP 1 Name, ClassName INTO :name, :class FROM Ens_Config.Item WHERE Production = :production)
+    Do $$$AssertEquals($CLASSMETHOD(ap, "ClassOf", name), class, "the class of " _ name)
+    Do $$$AssertEquals($CLASSMETHOD(ap, "ClassOf", "UT No Such Item"), "", "none for a name it does not have")
+}
+
 Method TestClassify()
 {
     Set ap = "Shutter.Intake.AlertProcess"

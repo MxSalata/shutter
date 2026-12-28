@@ -56,6 +56,10 @@ Method OnRequest(request As %Library.Persistent, Output response As %Library.Per
         $$$TRACE("Alert from the forwarder itself: passed on only")
         Quit $$$OK
     }
+    If ..PassedOnOnly(source, ..ClassOf(source)) {
+        $$$TRACE("Alert from " _ source _ ", one of Shutter's own items: passed on only")
+        Quit $$$OK
+    }
     If '..Takes(source, ..Receivers) {
         $$$TRACE("Alert from " _ source _ ": not a receiver in " _ $SELECT(..Receivers = "": "(any)", 1: ..Receivers) _ ", passed on only")
         Quit $$$OK
@@ -126,6 +130,32 @@ Method OnError(request As %Library.Persistent, ByRef response As %Library.Persis
         $$$LOGWARNING("The alert's message (session " _ session _ ") was not handed to Shutter: " _ $SYSTEM.Status.GetErrorText(pErrorStatus))
     }
     Quit pErrorStatus
+}
+
+/// Whether an alert comes from an item of Shutter's own whose alerts are words for people: the service that raises its notices,
+/// and the process on an answer feed, by its class. Read as a failed delivery, such an alert would open a case about itself.
+ClassMethod PassedOnOnly(source As %String, class As %String = "") As %Boolean
+{
+    If source = "Shutter Notices" Quit 1
+    If class = "" Quit 0
+    Set is = 0
+    Try { Set is = $CLASSMETHOD(class, "%Extends", "Shutter.Intake.AckProcess") } Catch inner { Set is = 0 }
+    Quit is
+}
+
+/// The class of an item of this namespace's production, or "" when there is none or it cannot be read.
+ClassMethod ClassOf(item As %String) As %String
+{
+    If item = "" Quit ""
+    Set class = ""
+    Try {
+        // A name may have a second item that is switched off: the one that runs raises the alert.
+        Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP 1 ClassName FROM Ens_Config.Item WHERE Production = ? AND Name = ? ORDER BY Enabled DESC", ##class(Ens.Director).GetActiveProductionName(), item)
+        If rs.%Next() Set class = rs.%Get("ClassName")
+    } Catch ex {
+        Set class = ""
+    }
+    Quit class
 }
 
 /// Whether an alert from the item is one to hand to Shutter: receivers empty takes any; else the item must be listed.
@@ -477,6 +507,28 @@ ClassMethod MarkRefused(sessionId As %String, item As %String, headerId As %Stri
 ClassMethod Refused(sessionId As %String, item As %String, headerId As %String) As %Boolean
 {
     Quit $DATA(^Shutter.AlertIntake("handed", sessionId, item _ "|refused|" _ headerId)) > 0
+}
+
+/// Whether a later delivery's refusal has no case yet, and marks that it has: by its header, and by when the engine completed it,
+/// since a resubmit delivers the same header again. The process on an answer feed asks (Shutter.Intake.AckProcess).
+ClassMethod FirstCased(sessionId As %String, item As %String, headerId As %String, completed As %String) As %Boolean
+{
+    Set key = item _ "|cased|" _ headerId _ "|" _ completed
+    If $DATA(^Shutter.AlertIntake("handed", sessionId, key)) Quit 0
+    Set ^Shutter.AlertIntake("handed", sessionId, key) = ##class(Shutter.Util.Time).EpochSeconds()
+    Quit 1
+}
+
+/// Takes that mark back, for a forward Shutter did not take.
+ClassMethod ForgetCased(sessionId As %String, item As %String, headerId As %String)
+{
+    Set prefix = item _ "|cased|" _ headerId _ "|", key = prefix
+    // The mark of a delivery the engine never completed ends at the prefix itself.
+    Kill ^Shutter.AlertIntake("handed", sessionId, prefix)
+    For {
+        Set key = $ORDER(^Shutter.AlertIntake("handed", sessionId, key)) Quit:$EXTRACT(key,1,$LENGTH(prefix))'=prefix
+        Kill ^Shutter.AlertIntake("handed", sessionId, key)
+    }
 }
 
 /// Whether any delivery of the session at this item was handed over with its header on record: none was by a release before 1.5.3.
