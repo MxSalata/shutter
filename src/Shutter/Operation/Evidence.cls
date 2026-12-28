@@ -70,11 +70,11 @@ Method OnEvidenceRequest(request As Shutter.Msg.EvidenceRequest, Output response
         Do case.Note("note", "The message's times carry no offset; they are read as " _ read _ $SELECT(+##class(Shutter.Util.Json).Str(msgInfo, "times_with_offset") > 0: ", while others in the same message carry one", 1: ""), "system")
     }
     Do snap.AddItem("message", "message_store", now, msgInfo) Set count = count + 1
-    // 3a. Findings on an order or result case: the custody, the receiver's words by field, characters above ASCII and the
-    // OBX the words name, for a person (Shutter.Util.CaseFindings). The model view's allowlists leave them out. An ADT,
-    // SIU or MDM case's evidence is unchanged.
+    // 3a. Findings on an order or result case, and on a refused ADT, SIU or a T02 at a receiver whose refusals are grouped by
+    // cause: the custody, the receiver's words by field, characters above ASCII and the OBX the words name, for a person
+    // (Shutter.Util.CaseFindings). The model view's allowlists leave them out. Any other case's evidence is unchanged.
     Set findings = ""
-    If ##class(Shutter.Util.CaseFindings).Applies(msgInfo) {
+    If ##class(Shutter.Util.CaseFindings).Applies(msgInfo, case, ##class(Shutter.Store.SiteProfile).Receiver(case.Receiver)) {
         Set findings = ##class(Shutter.Util.CaseFindings).Build(case)
         Do snap.AddItem("findings", "message_store", now, findings) Set count = count + 1
     }
