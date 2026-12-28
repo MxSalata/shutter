@@ -434,4 +434,21 @@ Method TestALongRowOfZerosIsQuick()
     }
 }
 
+/// Nor does the text that is the worst for a number of the case: at every two of its digits an escape that may as well be those two.
+Method TestTheWorstTextForANumberIsQuick()
+{
+    Set c = ..SiteNumbers()
+    For size = 27, 49 {
+        Set number = "", text = ""
+        For i = 1:2:size - 1 { Set number = number _ "39", text = text _ "%39%39" }
+        Set c.PatientId = number _ "1"
+        Do $$$AssertStatusOK(c.%Save())
+        Do ##class(Shutter.Store.CaseEvent).Append(c, "note", "", "", text _ " and then 1", "system", "")
+        Set start = $ZHOROLOG, got = $CLASSMETHOD("Shutter.Publish.Answers", "GetEvents", ..#CASEID, 1).events.%Get(0).text, took = $ZHOROLOG - start
+        Do $$$AssertTrue(took < 1, size _ " digits, under a second: " _ $FNUMBER(took, "", 3))
+        Return:took>1
+        Do $$$AssertTrue(got [ "%39%39 and then", "and the text, where the last digit is no part of it, stays: ..." _ $EXTRACT(got, *-40, *))
+    }
+}
+
 }

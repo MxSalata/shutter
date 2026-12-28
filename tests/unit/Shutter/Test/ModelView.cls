@@ -526,4 +526,22 @@ Method TestLongTextsAndManyValuesAreQuick()
     }
 }
 
+/// A message can hold the text that is the worst for its own number, and one item reads the cases one after the other: the
+/// view of such a text takes no longer than another's, and the number is not in it.
+Method TestTheWorstTextForANumberIsQuick()
+{
+    For size = 27, 199 {
+        Set number = "", text = ""
+        For i = 1:2:size - 1 { Set number = number _ "39", text = text _ "%39%39" }
+        Set number = number _ "1", c = ..Learnt("PID:" _ number)
+        For end = " and then 1", "1 is the last" {
+            Set start = $ZHOROLOG, out = ##class(Shutter.Util.ModelView).Tokenise(c, text _ end), took = $ZHOROLOG - start
+            Do $$$AssertTrue(took < 1, size _ " digits, '..." _ end _ "': " _ $FNUMBER(took, "", 3) _ " s")
+            // The next one would take years.
+            Return:took>1
+            Do $$$AssertEquals(out [ "39", end [ "then", "and what holds the number is not in it: ..." _ $EXTRACT(out, *-40, *))
+        }
+    }
+}
+
 }
