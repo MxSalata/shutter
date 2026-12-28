@@ -153,15 +153,23 @@ ClassMethod On(profile As %DynamicObject) As %List
 }
 
 /// What is open now: {"waiting": {case id: ...}, "groups": {group id: ...}, "unjudged": {receiver: ...} or null when it was not
-/// read, "entries": {receiver: its profile entry}, "problem"}.
+/// read, "entries": {receiver: its profile entry}, "watched": {namespace: ""}, "problem"}.
 ClassMethod Open(profile As %DynamicObject, judged As %Boolean) As %DynamicObject
 {
-    Set open = {"waiting": (..Waiting()), "groups": {}, "unjudged": null, "entries": {}, "problem": ""}
+    Set open = {"waiting": (..Waiting()), "groups": {}, "unjudged": null, "entries": {}, "watched": {}, "problem": ""}, json = "Shutter.Util.Json"
     Set it = ..OpenGroups().%GetIterator()
     While it.%GetNext(, .one) { Do open.groups.%Set(one.id, one) }
+    Set wired = ..Onboarded()
+    For i = 1:1:$LISTLENGTH(wired) { Do open.watched.%Set($ZCONVERT($LIST(wired, i), "U"), "") }
     If $ISOBJECT(profile.%Get("receivers")) {
         Set it = profile.receivers.%GetIterator()
-        While it.%GetNext(, .one) { If $ISOBJECT(one) Do open.entries.%Set(##class(Shutter.Util.Json).Str(one, "name"), one) }
+        While it.%GetNext(, .one) {
+            Continue:'$ISOBJECT(one)
+            Do open.entries.%Set($CLASSMETHOD(json, "Str", one, "name"), one)
+            // The onboarding's draft names it itself, a receiver watched for outages in its watch.
+            Set watch = one.%Get("watch")
+            For ns = $CLASSMETHOD(json, "Str", one, "namespace"), $SELECT($ISOBJECT(watch): $CLASSMETHOD(json, "Str", watch, "namespace"), 1: "") { If ns '= "" Do open.watched.%Set($ZCONVERT(ns, "U"), "") }
+        }
     }
     If judged {
         Try {
@@ -175,26 +183,34 @@ ClassMethod Open(profile As %DynamicObject, judged As %Boolean) As %DynamicObjec
     Quit open
 }
 
+/// A namespace that Shutter watches, as the engine writes it, or "" for any other. A case's comes from the forwarder's request and can
+/// be any words, and a group can have it from its cases: so none is repeated, switched to or counted apart.
+ClassMethod Watched(ns As %String, open As %DynamicObject) As %String
+{
+    Set ns = $ZCONVERT(ns, "U")
+    Quit $SELECT(open.watched.%IsDefined(ns): ns, 1: "")
+}
+
 /// Everything an event is about now: [{"subject", "id", "receiver", "namespace", "since", "count", "cause"}]. receiver is empty for a
-/// case whose receiver the profile does not list, since that can be a caller's words at the intake.
+/// case whose receiver the profile does not list, since that can be a caller's words at the intake, and so is a namespace (Watched).
 ClassMethod Subjects(event As %String, open As %DynamicObject) As %DynamicArray
 {
     Set out = []
     If $EXTRACT(event, 1, 9) = "approval_" {
         Set it = open.waiting.%GetIterator()
         While it.%GetNext(.id, .one) {
-            Do out.%Push({"subject": ("case:" _ id), "id": (id), "receiver": ($SELECT(open.entries.%IsDefined(one.receiver): one.receiver, 1: "")), "namespace": (one.namespace), "since": (one.since), "count": 0, "cause": ""})
+            Do out.%Push({"subject": ("case:" _ id), "id": (id), "receiver": ($SELECT(open.entries.%IsDefined(one.receiver): one.receiver, 1: "")), "namespace": (..Watched(one.namespace, open)), "since": (one.since), "count": 0, "cause": ""})
         }
     } ElseIf event = "cant_judge" {
         Set it = $SELECT($ISOBJECT(open.unjudged): open.unjudged, 1: {}).%GetIterator()
         While it.%GetNext(.name, .one) {
             Set entry = open.entries.%Get(name), watch = $SELECT($ISOBJECT(entry): entry.%Get("watch"), 1: "")
-            Do out.%Push({"subject": ("receiver:" _ name), "id": "", "receiver": (name), "namespace": ($SELECT($ISOBJECT(watch): ##class(Shutter.Util.Json).Str(watch, "namespace"), 1: "")), "since": "", "count": 0, "cause": ""})
+            Do out.%Push({"subject": ("receiver:" _ name), "id": "", "receiver": (name), "namespace": (..Watched($SELECT($ISOBJECT(watch): ##class(Shutter.Util.Json).Str(watch, "namespace"), 1: ""), open)), "since": "", "count": 0, "cause": ""})
         }
     } Else {
         Set it = open.groups.%GetIterator()
         While it.%GetNext(.id, .one) {
-            If one.kind = event Do out.%Push({"subject": ("group:" _ id), "id": (id), "receiver": (one.receiver), "namespace": (one.namespace), "since": "", "count": (one.count), "cause": (one.cause)})
+            If one.kind = event Do out.%Push({"subject": ("group:" _ id), "id": (id), "receiver": (one.receiver), "namespace": (..Watched(one.namespace, open)), "since": "", "count": (one.count), "cause": (one.cause)})
         }
     }
     Quit out
@@ -629,6 +645,14 @@ ClassMethod OpenGroups() As %DynamicArray
 ClassMethod CantJudge() As %DynamicArray
 {
     Quit ##class(Shutter.Util.AnswerIndex).CantJudge()
+}
+
+/// The namespaces the onboarding wired, as a list.
+ClassMethod Onboarded() As %List
+{
+    Set out = "", ns = ""
+    For { Set ns = $ORDER(^Shutter.Config("onboard", ns)) Quit:ns=""  Set out = out _ $LISTBUILD(ns) }
+    Quit out
 }
 
 /// Which way a notice for a namespace goes: alert when its production has the item Shutter Notices on, and an Ens.Alert that
