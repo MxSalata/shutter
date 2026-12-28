@@ -121,12 +121,12 @@ While rs.%Next() {{ Write !,"<<<",rs.%GetData(1),"|",rs.%GetData(2),">>>",! }}""
     def spent(self):
         """Group Watch's job, and the seconds of a processor it has used. A restart starts both again."""
         job = self.jobs(self.SHUTTER)["Group Watch"]
-        return job, sum(int(x) for x in self.value("%SYS", f"##class(SYS.Process).%OpenId({job}).GetCPUTime()").split(",")) / 1000
+        return job, int(subprocess.run(["docker", "exec", self.ctr, "ps", "-o", "cputimes=", "-p", job], capture_output=True, text=True, check=True).stdout)
 
     def a_row(self):
         """Bytes the index's two globals take in the database, for each row of its table."""
         out = self.rows(self.SHUTTER, """For g="Shutter.Store.SentMessageD","Shutter.Store.SentMessageI" { Set sc=##class(%Library.GlobalEdit).GetGlobalSize($PIECE(##class(%SYS.Namespace).GetGlobalDest($NAMESPACE,"^"_g),"^",2),g,.allocated,.used,1) Write !,"<<<",allocated,">>>",! }
-&sql(SELECT COUNT(*) INTO :n FROM Shutter_Store.SentMessage) Write !,"<<<",n,">>>",!""")
+Set rs=##class(%SQL.Statement).%ExecDirect(,"SELECT COUNT(*) FROM Shutter_Store.SentMessage") Do rs.%Next() Write !,"<<<",rs.%GetData(1),">>>",!""")
         return round(sum(float(x) for x in out[:2]) * 1048576 / int(out[2]))
 
     def alerts(self):
@@ -321,7 +321,7 @@ def the_backlog(rig, a, count):
     ok = rig.wait_until(lambda: rig.states("OK-K") == {"confirmed": count}, 7200, 10)
     took, after = time.time() - began, rig.spent()
     check("all are read, and each has its answer", ok, rig.states("OK-K"))
-    print(json.dumps({"seconds": round(took), "a_second": round(count / took, 1), "watch_cpu": round(after[1] - before[1], 1) if after[0] == before[0] else None, "bytes_a_row": rig.a_row(), "load": round(os.getloadavg()[0], 2)}), flush=True)
+    print(json.dumps({"seconds": round(took), "a_second": round(count / took, 1), "watch_cpu": after[1] - before[1] if after[0] == before[0] else None, "bytes_a_row": rig.a_row(), "load": round(os.getloadavg()[0], 2)}), flush=True)
     asked = time.time()
     last = astray()
     print(f"   GET /answers over them: {time.time() - asked:.1f} s")
@@ -350,7 +350,7 @@ def the_load(rig, a, count, rounds):
                 if not rig.wait_until(lambda: rig.states(f"OK-L{n}X") == {"confirmed": count}, 7200, 10):
                     raise RigBroken("the index did not catch up: " + str(rig.states(f"OK-L{n}X")))
                 after = rig.spent()
-                runs[-1].update(caught_up=round(time.time() - began, 1), watch_cpu=round(after[1] - before[1], 1) if after[0] == before[0] else None, bytes_a_row=rig.a_row())
+                runs[-1].update(caught_up=round(time.time() - began, 1), watch_cpu=after[1] - before[1] if after[0] == before[0] else None, bytes_a_row=rig.a_row())
             print(json.dumps(runs[-1]), flush=True)
     pick = lambda mode: [x["a_second"] for x in runs if x["mode"] == mode]  # noqa: E731
     off, on = sum(pick("off")) / rounds, sum(pick("measure")) / rounds
