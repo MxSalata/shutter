@@ -21926,7 +21926,7 @@
         ]
       },
       "Answers": {
-        "description": "What each receiver's application answered (CONTRACTS 21.6), for a receiver whose app_ack is measure or on. Empty in a release that does not read answers yet.",
+        "description": "What each receiver's application answered (CONTRACTS 21.6), for a receiver whose app_ack is measure or on. Counts are of the last 7 days, and null for a receiver not read yet.",
         "type": "object",
         "properties": {
           "receivers": {
