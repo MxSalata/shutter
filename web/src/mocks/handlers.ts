@@ -52,6 +52,7 @@ import {
 } from '@/features/site-profile/setup/proposals';
 import { digest, draftEscalation, teamFor } from './escalation';
 import { receiverCheckFor, type RecordedCase } from './receiverCheck';
+import { groupHandlers, mockGroups } from './groups';
 import { freshHolds, heldView, type CaseFixture, type Hold } from './hold';
 import { onboardingHandlers, resetOnboarding } from './onboarding';
 import { siteEntryHandlers } from './siteEntries';
@@ -282,6 +283,7 @@ export function resetMock(signedInAs: keyof typeof USERS | null = 'approver') {
   resetPageQuestionIds();
   resetSetupTurns();
   resetOnboarding();
+  mockGroups(null);
 }
 
 /**
@@ -1469,13 +1471,13 @@ export const handlers = [
       { status: 501 },
     ),
   ),
-  // The groups (CONTRACTS 21) come from a live engine too.
-  http.get(`${BASE}/groups`, () =>
-    HttpResponse.json(
-      { error: 'not_in_trial', detail: 'Groups are made from a live engine, not the trial' },
-      { status: 501 },
-    ),
-  ),
+  // The groups and the answers (CONTRACTS 21) come from a live engine too: 501 here, unless a test fills them.
+  ...groupHandlers({
+    csrf: (request) => csrf(request),
+    guard: (need) => guard(need),
+    signedIn: () => (session ? null : signedOut()),
+    who: () => session?.username ?? '',
+  }),
   http.get(`${BASE}/incidents`, ({ request }) => {
     if (!session) return signedOut();
     const state = new URL(request.url).searchParams.get('state');
