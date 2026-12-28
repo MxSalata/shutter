@@ -1056,6 +1056,9 @@ its forward failed, joins a group of its own kind.
 - A message still in its queue has no clock running, and one your purge took before its answer came counts as gone, not as unanswered.
 - It reads the headers of the receiver's item and of the feed, and of each message only MSH-9 and MSH-10, or MSA-1 and MSA-2. It takes no lock and writes
   nothing in your namespace. Shutter keeps the control id and the times for seven days after the answer, never a patient's number.
+- It reads up to 1,000 messages a receiver every ten seconds, so a feed may go faster than that only for a while. Measured on 2026.2 and on 2027.1 build 109:
+  after a stop, 100,000 messages and their answers were read in under 18 minutes, with 50 seconds of processor time at most, and took about 360 bytes each in
+  Shutter's database.
 - A receiver that gives both answers on one connection loses the second in the engine, as above. For one in `measure` or `on`, Shutter counts the engine's
   warnings, every ten minutes. It cannot read those answers, and with `StayConnected` 0 there is no warning to count.
 
