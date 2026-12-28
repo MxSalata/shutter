@@ -29,7 +29,7 @@ Method OnAfterAllTests() As %Status
     Set key = ""
     For { Set key = $ORDER(^Shutter.Group("mark", "census-counted", key)) Quit:key=""  Kill:key[..#ITEM ^Shutter.Group("mark", "census-counted", key) }
     Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Shutter_Store.Notice WHERE Receiver %STARTSWITH ?", ..#ITEM)
-    Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Ens_Util.Log WHERE ConfigName %STARTSWITH ?", ..#ITEM)
+    Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Ens_Util.Log WHERE ConfigName %STARTSWITH ? OR (SourceClass = 'Shutter.Util.CensusSchedule' AND Text LIKE ?)", ..#ITEM, "% for " _ ..#ITEM _ "%")
     Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Shutter_Intake.Forward WHERE Receiver %STARTSWITH ? OR FailureText = 'SECRETNAME'", ..#ITEM)
     Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Shutter_Intake.Forwarded WHERE State = ?", ..#ITEM)
     Quit $$$OK
@@ -535,6 +535,7 @@ Method TestAFailureWithNoCaseIsInItsReceiversGroup()
     Do $$$AssertEquals(g.Namespace _ "|" _ g.Item _ "|" _ g.OpenCount, $NAMESPACE _ "|" _ item _ "|2", "the group names the namespace and the item")
     Set m = ##class(Shutter.Store.GroupMember).%OpenId(##class(Shutter.Store.GroupMember).IdOf(g.%Id(), $NAMESPACE, own))
     Do $$$AssertEquals(m.ControlId _ "|" _ m.CaseId _ "|" _ m.At, "G2||" _ $TRANSLATE(..HeaderTime(own), " ", "T") _ "Z", "a message has its control id and the delivery's own time")
+    Do $$$AssertEquals(##class(Shutter.API.Groups).Detail(g).members.items.%Get(0).%GetTypeOf("headerId"), "string", "its id is text in the answer")
     Set run = ..LastRun(item)
     Do $$$AssertEquals($ISOBJECT(run) && (run.RequestedBy = "Group Watch"), 1, "the run is kept as a report, under Group Watch's name")
     // The card says that nobody was told, until a notice about the group has gone out.
@@ -642,6 +643,25 @@ Method TestAForwardShutterRefusedIsCounted()
     Do $$$AssertEquals(..InGroup(item), want, "read twice, there once")
 }
 
+/// A message a service refused goes to the forwarder as it is. When Shutter refuses it too, it is counted under the service, as a
+/// router's refusal is; one that Shutter took has its case.
+Method TestAHeldMessageShutterRefusedIsCounted()
+{
+    Set item = ..Fresh(), service = ..Fresh()
+    For refused = 1, 0 {
+        Set s = ..Session(), held(refused) = ..Header("Shutter Forwarder", s, 9, ..Body("H" _ refused), , , , , 605), h = ##class(Ens.MessageHeader).%OpenId(held(refused)), h.SourceConfigName = service
+        Do $$$AssertStatusOK(h.%Save(), "from the service"), ..Answered(held(refused), s, refused)
+    }
+    Do ..RunNow(item)
+    Do $$$AssertEquals(..InGroup(service, 1), held(1), "the refused one, under the service")
+    // Sent on again from the message viewer, and taken: the case names the new header, of the same message.
+    Set again = ##class(Ens.MessageHeader).%OpenId(..Header("Shutter Forwarder", ##class(Ens.MessageHeader).%OpenId(held(1)).SessionId, 9, ##class(Ens.MessageHeader).%OpenId(held(1)).MessageBodyId)), again.SourceConfigName = service
+    Do $$$AssertStatusOK(again.%Save(), "sent again"), ..Case(item, again.%Id(), "FH" _ again.%Id()), ..RunNow(item)
+    Do ##class(Shutter.Store.Group).SettleAll(.closed)
+    Do $$$AssertEquals(..InGroup(service, 1), "none", "and then it has its case")
+    For id = held(0), held(1), again.%Id() { Set h = ##class(Ens.MessageHeader).%OpenId(id), h.SourceConfigName = "UT Census Source" Do h.%Save() }
+}
+
 /// A forward of the session's first header, as a process hands it over, and what came of it.
 Method Forwarded(item As %String, session As %Integer, origin As %String, kind As %String)
 {
@@ -649,9 +669,20 @@ Method Forwarded(item As %String, session As %Integer, origin As %String, kind A
     Set f.HeaderId = origin, f.Receiver = item, f.FailureKind = "rejected", f.FailureText = "SECRETNAME"
     Do $$$AssertStatusOK(f.%Save(), "a forward")
     Set h = ..Header("Shutter Forwarder", session, $SELECT(kind = "error": 8, 1: 9), f.%Id(), "Shutter.Intake.Forward", (kind = "error"), , , 605)
-    Quit:kind="error"
+    If kind = "error" {
+        // It was kept and tried again for hours before it ended: the window it counts in is the one it ended in.
+        Set sent = ##class(Ens.MessageHeader).%OpenId(h), sent.TimeCreated = ..Ago(9000)
+        Do $$$AssertStatusOK(sent.%Save(), "sent long before")
+        Quit
+    }
+    Do ..Answered(h, session, (kind = "refused"))
+}
+
+/// The forwarder's answer to one header.
+Method Answered(h As %String, session As %Integer, refused As %Boolean)
+{
     Set r = ##class(Shutter.Intake.Forwarded).%New()
-    Set r.State = ..#ITEM, r.Error = $SELECT(kind = "refused": "HTTP 400 SECRETNAME", 1: ""), r.CaseId = $SELECT(kind = "refused": "", 1: "C-UT")
+    Set r.State = ..#ITEM, r.Error = $SELECT(refused: "HTTP 400 SECRETNAME", 1: ""), r.CaseId = $SELECT(refused: "", 1: "C-UT")
     Do $$$AssertStatusOK(r.%Save(), "its answer")
     Set reply = ##class(Ens.MessageHeader).%OpenId(..Header("UT Router", session, 9, r.%Id(), "Shutter.Intake.Forwarded", , , 2, 604))
     Set reply.CorrespondingMessageId = h

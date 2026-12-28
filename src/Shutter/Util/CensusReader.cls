@@ -250,13 +250,13 @@ ClassMethod Headers(ns As %String, ids As %DynamicArray) As %DynamicObject
     Quit out
 }
 
-/// What Shutter's forwarder in ns could not hand over: the forwards answered with an error in [fromOdbc, toOdbc), as
-/// Shutter.Util.Onboard counts them, and those since sinceOdbc that ended in an error themselves. {"readable", "error",
-/// "truncated", "forwards": [{"origin", "item", "source", "held", "refused", "time"}]}: origin is the header the forward named, item the
+/// What Shutter's forwarder in ns could not hand over in [fromOdbc, toOdbc): the forwards answered with an error then, as
+/// Shutter.Util.Onboard counts them, and those that ended in an error themselves then, however long ago they were sent. {"readable",
+/// "error", "truncated", "forwards": [{"origin", "item", "source", "held", "refused", "time"}]}: origin is the header the forward named, item the
 /// receiver's item. held is 1 for a message a service or a router refused and sent to the forwarder as its bad-message
 /// handler: source is that item, item the forwarder's HeldReceiver, origin the header it went on, and refused the header it had
 /// come to a router on.
-ClassMethod Forwards(ns As %String, fromOdbc As %String, toOdbc As %String, sinceOdbc As %String, max As %Integer) As %DynamicObject
+ClassMethod Forwards(ns As %String, fromOdbc As %String, toOdbc As %String, max As %Integer) As %DynamicObject
 {
     #define Check(%rs) If %rs.%SQLCODE < 0 { Throw ##class(%Exception.SQL).CreateFromSQLCODE(%rs.%SQLCODE, %rs.%Message) }
     Set out = {"error": "", "forwards": []}
@@ -272,8 +272,9 @@ ClassMethod Forwards(ns As %String, fromOdbc As %String, toOdbc As %String, sinc
             $$$Check(rs)
             While rs.%Next() { Set:rs.%Get("Request")'="" requests(rs.%Get("Request")) = "" }
             $$$Check(rs)
-            // The forwarders, whatever the site named them: what took a forward, and the items of the class.
-            Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT DISTINCT %EXACT(TargetConfigName) AS Name FROM Ens.MessageHeader WHERE MessageBodyClassName = 'Shutter.Intake.Forward' AND TimeCreated >= ? AND TimeCreated < ?", sinceOdbc, toOdbc)
+            // The forwarders, whatever the site named them: what took a forward, and the items of the class. The engine sets
+            // TimeProcessed with every change of a header's status.
+            Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT DISTINCT %EXACT(TargetConfigName) AS Name FROM Ens.MessageHeader WHERE MessageBodyClassName = 'Shutter.Intake.Forward' AND TimeProcessed >= ? AND TimeProcessed < ?", fromOdbc, toOdbc)
             $$$Check(rs)
             While rs.%Next() { Set:rs.%Get("Name")'="" forwarders(rs.%Get("Name")) = "" }
             Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Name FROM Ens_Config.Item WHERE ClassName = 'Shutter.Intake.Forwarder'")
@@ -282,7 +283,7 @@ ClassMethod Forwards(ns As %String, fromOdbc As %String, toOdbc As %String, sinc
             Set name = ""
             For {
                 Set name = $ORDER(forwarders(name)) Quit:name=""
-                Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT ID, TargetConfigName FROM Ens.MessageHeader WHERE Type = 1 AND TargetConfigName = ? AND Status IN (4, 5, 7, 8) AND TimeCreated >= ? AND TimeCreated < ?", name, sinceOdbc, toOdbc)
+                Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT ID, TargetConfigName FROM Ens.MessageHeader WHERE Type = 1 AND TargetConfigName = ? AND Status IN (4, 5, 7, 8) AND TimeProcessed >= ? AND TimeProcessed < ?", name, fromOdbc, toOdbc)
                 $$$Check(rs)
                 While rs.%Next() { Set:rs.%Get("TargetConfigName")=name requests(rs.%Get("ID")) = "" }
                 $$$Check(rs)

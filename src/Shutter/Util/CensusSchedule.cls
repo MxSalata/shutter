@@ -8,7 +8,7 @@
 /// not finished when its window was read is kept by its header and looked at again with the next, since no later window holds it.
 ///
 /// The marks, under ^Shutter.Group("mark", part, name), the part census with the receiver's name or census-ns with the namespace:
-/// how far it has read; "since" from when; "of" the item it read; "out" the run that is out, $LB(from, to, sent); "cut" the rest of
+/// how far it has read; "of" the item it read; "out" the run that is out, $LB(from, to, sent); "cut" the rest of
 /// a window with too many deliveries for one run, $LB(to, the last header read); "later" each header to look at again; "missed"
 /// how many there was no room to keep; "left" what a long stop left out, $LB(from, to); "last" the last run, $LB(run, ended,
 /// completeness, how many had no case, the reasons as JSON); "problem" why it could not read, $LB(words, since, tried, run).
@@ -119,7 +119,6 @@ ClassMethod NextOf(part As %String, name As %String, of As %String, now As %Stri
         Set from = readTo, to = $LIST(cut, 1)
     } Else {
         Set due = ..Due(readTo, now, settings)
-        If readTo = "" Set ^Shutter.Group("mark", part, name, "since") = due.readTo
         Set ^Shutter.Group("mark", part, name) = due.readTo
         Quit:'due.due ""
         Set from = due.from, to = due.to, ^Shutter.Group("mark", part, name) = from
@@ -183,7 +182,7 @@ ClassMethod RunOne(request As Shutter.Msg.ScheduledCensus, now As %String = "", 
 /// A receiver's window: the census of it, and what an earlier one left to look at again.
 ClassMethod OfReceiver(request As Shutter.Msg.ScheduledCensus, now As %String, settings As %DynamicObject, found As %DynamicObject) As %Status [ Private ]
 {
-    Set receiver = request.Receiver, ns = request.Namespace, item = request.Item, census = "Shutter.Util.FailureCensus"
+    Set receiver = request.Receiver, ns = request.Namespace, item = request.Item
     Do ##class(Shutter.Store.CensusRun).PurgeOlder(settings."retention_days")
     Set after = +$LISTGET($GET(^Shutter.Group("mark", "census", receiver, "cut")), 2)
     Set sc = ##class(Shutter.Util.FailureCensus).RunScope(receiver, ns, item, request.FromUTC, request.ToUTC, ..#BY, settings, .run, after, .data, .out)
@@ -240,8 +239,7 @@ ClassMethod Take(problem As %DynamicObject, items As %DynamicArray, unfinished A
             Continue
         }
         Continue:o.eligibility'="in_scope"
-        Set found.noCase = found.noCase + 1
-        Set sc = ..Add(problem, o.deliveryHeaderId, o.controlId, o.timeCreated)
+        Set sc = ..Add(problem, o.deliveryHeaderId, o.controlId, o.timeCreated, found)
         Quit:$$$ISERR(sc)
     }
     Quit:$$$ISERR(sc) sc
@@ -256,14 +254,6 @@ ClassMethod OfNamespace(request As Shutter.Msg.ScheduledCensus, now As %String, 
 {
     Set ns = request.Namespace, refusals = []
     Set from = ##class(Shutter.Util.FailureCensus).Odbc(request.FromUTC), to = ##class(Shutter.Util.FailureCensus).Odbc(request.ToUTC)
-    // A forward that ends in an error may do so long after it was sent, so every run looks back to where the census began.
-    Set since = $GET(^Shutter.Group("mark", "census-ns", ns, "since"), request.FromUTC), furthest = ..Shift(now, -..#FURTHEST)
-    If furthest ]] since Set since = furthest
-    Set read = ##class(Shutter.Util.CensusReader).Forwards(ns, from, to, ##class(Shutter.Util.FailureCensus).Odbc(since), settings."max_headers")
-    If 'read.readable Quit $$$ERROR($$$GeneralError, read.error)
-    If read.truncated Do found.reasons.%Push("forward_cap_hit")
-    Set sc = ..TakeForwards(ns, read.forwards, now, settings, found)
-    Quit:$$$ISERR(sc) sc
     If settings.%Get("routers") {
         Set read = ##class(Shutter.Util.CensusReader).Refusals(ns, from, to, settings."max_headers")
         If 'read.readable Quit $$$ERROR($$$GeneralError, read.error)
@@ -271,33 +261,39 @@ ClassMethod OfNamespace(request As Shutter.Msg.ScheduledCensus, now As %String, 
         If ..LogShort(read.logFrom, read.firstHeader) Do found.reasons.%Push("log_shorter_than_messages")
         Set refusals = read.refusals
     }
+    Set read = ##class(Shutter.Util.CensusReader).Forwards(ns, from, to, settings."max_headers")
+    If 'read.readable Quit $$$ERROR($$$GeneralError, read.error)
+    If read.truncated Do found.reasons.%Push("forward_cap_hit")
+    Set sc = ..TakeForwards(ns, read.forwards, refusals, now, settings, found)
+    Quit:$$$ISERR(sc) sc
     If found.reasons.%Size() > 0 Set found.completeness = "incomplete"
-    // Also with routers off: a group outlives its switch, and a service's or a router's refusal can come by its handler's forward.
+    // Also with routers off: a group outlives its switch, and a refusal can come by its handler's forward.
     Quit ..TakeRefusals(ns, refusals, now, settings, found)
 }
 
 /// Each refused forward into its receiver's group, by the delivery's own header, unless the message has a case after all: a second
-/// forward of it may have been taken.
-ClassMethod TakeForwards(ns As %String, forwards As %DynamicArray, now As %String, settings As %DynamicObject, found As %DynamicObject) As %Status [ Private ]
+/// forward of it may have been taken. One of a message that a service or a router refused, with no receiver to it, joins the
+/// refusals.
+ClassMethod TakeForwards(ns As %String, forwards As %DynamicArray, refusals As %DynamicArray, now As %String, settings As %DynamicObject, found As %DynamicObject) As %Status [ Private ]
 {
     Set iter = ##class(Shutter.Util.FailureCensus).Scopes().%GetIterator()
     While iter.%GetNext(.i, .s) { Set:$ZCONVERT(s.namespace,"U")=ns named(s.item) = s.receiver }
-    Set iter = forwards.%GetIterator(), sc = $$$OK
+    Set iter = forwards.%GetIterator(), sc = $$$OK, oldest = ""
     While iter.%GetNext(.i, .f) {
         If f.held {
             // A message a router refused is the router's own part when that is on.
             Continue:(f.refused'="")&&settings.%Get("routers")
-            Set item = "", header = $SELECT(f.refused = "": f.origin, 1: f.refused)
-            Set name = $SELECT(f.item = "": $LISTBUILD(f.source, ..RouterRule(ns)), 1: $LISTBUILD(f.item, ""))
+            Set header = $SELECT(f.refused = "": f.origin, 1: f.refused), name = f.item, item = f.item
+            If name = "" Do refusals.%Push({"router": (f.source), "header": (header), "time": (f.time)}) Continue
         } Else {
             // Its header is gone, and with it what would say which receiver it was for.
             If f.item = "" Set gone = 1 Continue
-            Set item = f.item, name = $LISTBUILD($GET(named(item), item), "")
+            Set item = f.item, name = $GET(named(item), item)
             Set d = ##class(Shutter.Util.EngineRead).DeliveryHeader(ns, f.origin, item)
             Set header = $SELECT(d.answer = "found": d.headerId, 1: f.origin)
         }
         Set receivers(name) = item, receivers(name, header) = f.origin
-        If ($GET(oldest) = "") || (oldest ]] f.time) Set oldest = f.time
+        If (oldest = "") || (oldest ]] f.time) Set oldest = f.time
     }
     If $DATA(gone) Do found.reasons.%Push("forward_without_receiver")
     Set name = ""
@@ -305,19 +301,18 @@ ClassMethod TakeForwards(ns As %String, forwards As %DynamicArray, now As %Strin
         Set name = $ORDER(receivers(name), 1, item) Quit:name=""
         Kill covered
         // The forward came after the failure, so a case for it can be older than the forward by as long as it waited: a day is ample.
-        Set sc = ..Covered(ns, $SELECT(item = "": "", 1: $LIST(name, 1)), item, ..Shift(##class(Shutter.Util.FailureCensus).Iso(oldest), -86400), now, settings."max_headers", .covered)
+        Set sc = ..Covered(ns, name, item, ..Shift(##class(Shutter.Util.FailureCensus).Iso(oldest), -86400), now, settings."max_headers", .covered)
         Quit:$$$ISERR(sc)
         Set header = "", ids = []
         For { Set header = $ORDER(receivers(name, header), 1, origin) Quit:header=""  If '$DATA(covered(header)) && '$DATA(covered(origin)) Do ids.%Push(header) }
         Continue:ids.%Size()=0
         Set seen = ##class(Shutter.Util.CensusReader).Headers(ns, ids)
         If 'seen.readable Set sc = $$$ERROR($$$GeneralError, seen.error) Quit
-        Set problem = ..Problem($LIST(name, 1), ns, $SELECT(item = "": $LIST(name, 1), 1: item), $LIST(name, 2))
+        Set problem = ..Problem(name, ns, item)
         Set iter = ids.%GetIterator()
         While iter.%GetNext(.i, .header) {
             Set h = seen.headers.%Get(header)
-            Set found.noCase = found.noCase + 1
-            Set sc = ..Add(problem, header, h.controlId, h.time)
+            Set sc = ..Add(problem, header, h.controlId, h.time, found)
             Quit:$$$ISERR(sc)
         }
         Quit:$$$ISERR(sc)
@@ -325,8 +320,8 @@ ClassMethod TakeForwards(ns As %String, forwards As %DynamicArray, now As %Strin
     Quit sc
 }
 
-/// Each message a router refused into the router's group, unless it has a case: a router whose bad-message handler is Shutter's
-/// forwarder sent it on, and the case names that header. The messages already there are compared in the same way.
+/// Each message a router's validation refused into the router's group, unless it has a case: a router whose bad-message handler is
+/// Shutter's forwarder sent it on, and the case names that header. The messages already there are compared in the same way.
 ClassMethod TakeRefusals(ns As %String, refusals As %DynamicArray, now As %String, settings As %DynamicObject, found As %DynamicObject) As %Status [ Private ]
 {
     Set rule = ..RouterRule(ns), oldest = ""
@@ -364,8 +359,7 @@ ClassMethod TakeRefusals(ns As %String, refusals As %DynamicArray, now As %Strin
                 If state = "open" {
                     If caseId '= "" Set sc = ##class(Shutter.Store.Group).Settle(group, ns, header, "closed", "a case opened", caseId, .moved)
                 } ElseIf caseId = "" {
-                    Set found.noCase = found.noCase + 1
-                    Set sc = ..Add(problem, header, "", routers(router, "new", header))
+                    Set sc = ..Add(problem, header, "", routers(router, "new", header), found)
                 }
                 Quit:$$$ISERR(sc)
             }
@@ -398,23 +392,27 @@ ClassMethod Problem(receiver As %String, ns As %String, item As %String, rule As
     Quit p
 }
 
-/// One message into its group, once. It adds nothing when a group of the same problem has it or had it, closed ones too, when
-/// it was counted in a full one, or when Shutter's own ledger has it: a clone of its own, or a message a person closed or a
-/// resend delivered.
-ClassMethod Add(problem As %DynamicObject, header As %String, controlId As %String, time As %String) As %Status [ Private ]
+/// One message with no case into its group, once. A case that names it counts whatever receiver it was opened for, as in
+/// Shutter.Store.Group.SettleAll, and so does Shutter's own ledger: a clone of its own, or a message a person closed or a resend
+/// delivered. It is there already when a group of the problem has it or had it, closed ones too, or counted it when it was full.
+ClassMethod Add(problem As %DynamicObject, header As %String, controlId As %String, time As %String, found As %DynamicObject) As %Status [ Private ]
 {
-    Set key = ##class(Shutter.Store.Group).Key("no_case", problem.receiver, problem.ruleId), ns = problem.namespace
-    Quit:$DATA(^Shutter.Group("mark","census-counted",key,ns,header)) $$$OK
-    Set n = 0
-    &sql(SELECT COUNT(*) INTO :n FROM Shutter_Store.GroupMember m, Shutter_Store.ProblemGroup g
-         WHERE m.Namespace = :ns AND m.HeaderId = :header AND g.ID = m.GroupId AND g.ProblemKey = :key)
-    If SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "The groups could not be read: SQLCODE " _ SQLCODE)
+    Set key = ##class(Shutter.Store.Group).Key("no_case", problem.receiver, problem.ruleId), ns = problem.namespace, n = 0
+    &sql(SELECT COUNT(*) INTO :n FROM Shutter_Store."Case" WHERE SourceNamespace = :ns AND OriginHeaderId = :header)
+    If SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "The cases could not be read: SQLCODE " _ SQLCODE)
     Quit:n>0 $$$OK
     &sql(SELECT COUNT(*) INTO :n FROM Shutter_Store.ResendRecord
          WHERE Namespace = :ns AND (NewHeaderId = :header OR (OriginHeaderId = :header AND State IN ('completed', 'closed_as_present', 'handled_by_hand'))))
     If SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "The resend ledger could not be read: SQLCODE " _ SQLCODE)
     Quit:n>0 $$$OK
-    Set message = {"namespace": (ns), "headerId": (header), "controlId": (controlId), "at": (##class(Shutter.Util.FailureCensus).Iso(time))}
+    Set found.noCase = found.noCase + 1
+    Quit:$DATA(^Shutter.Group("mark","census-counted",key,ns,header)) $$$OK
+    &sql(SELECT COUNT(*) INTO :n FROM Shutter_Store.GroupMember m, Shutter_Store.ProblemGroup g
+         WHERE m.Namespace = :ns AND m.HeaderId = :header AND g.ID = m.GroupId AND g.ProblemKey = :key)
+    If SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "The groups could not be read: SQLCODE " _ SQLCODE)
+    Quit:n>0 $$$OK
+    // Ids are text wherever they are shown, though they look like numbers.
+    Set message = {"namespace": (ns), "headerId": (header _ ""), "controlId": (controlId _ ""), "at": (##class(Shutter.Util.FailureCensus).Iso(time))}
     Set sc = ##class(Shutter.Store.Group).Put(problem, message, .group, .opened, .added)
     Quit:$$$ISERR(sc) sc
     If added && (##class(Shutter.Store.GroupMember).IdOf(group.%Id(), ns, header) = "") Set ^Shutter.Group("mark", "census-counted", key, ns, header) = ""
