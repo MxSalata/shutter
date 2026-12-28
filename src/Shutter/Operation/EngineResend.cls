@@ -377,23 +377,12 @@ ClassMethod ReplyText(ns As %String, newId As %String) As %String [ Private ]
     Quit $EXTRACT("the receiver answered " _ reply.msa1 _ $SELECT(reply.msa3 '= "": ": " _ reply.msa3, 1: ""), 1, 300)
 }
 
-/// The match itself, pure: the reply's words against the declaration {"code", "phrase"}. MSA-1 must be AE or AR; then
-/// an ERR-3 equal to the code, or MSA-3 (trimmed) equal to the phrase, or starting with it where the next character is
-/// neither a letter nor a digit ("ALREADY HELD, entered by hand"). Case is kept.
+/// The match itself, pure: the reply's words against the declaration {"code", "phrase"}, by the comparison the causes of refusals use
+/// too (Shutter.Util.RefusalCause). MSA-1 must be AE or AR; then an ERR-3 equal to the code, or MSA-3 (trimmed) equal to the phrase, or
+/// starting with it where the next character is neither a letter nor a digit ("ALREADY HELD, entered by hand"). Case is kept.
 ClassMethod Declared(reply As %DynamicObject, d As %DynamicObject) As %Boolean
 {
-    Set code = d.%Get("code"), phrase = d.%Get("phrase")
-    Set ack = $ZCONVERT($ZSTRIP(reply.msa1, "<>W"), "U")
-    Quit:(ack'="AE")&&(ack'="AR") 0
-    Set said = $ZSTRIP(reply.msa3, "<>W")
-    If phrase '= "" {
-        If said = phrase Quit 1
-        If ($EXTRACT(said, 1, $LENGTH(phrase)) = phrase) && '$MATCH($EXTRACT(said, $LENGTH(phrase) + 1), "[\p{L}\p{N}]") Quit 1
-    }
-    Quit:code="" 0
-    Set iter = reply.errors.%GetIterator()
-    While iter.%GetNext(, .e) { Return:e.code=code 1 }
-    Quit 0
+    Quit ##class(Shutter.Util.RefusalCause).Fits(reply, d, 0)
 }
 
 /// The stock resend, in the watched namespace: the stored body, the same target. The new header's id, or "" with sc.

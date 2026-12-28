@@ -39,7 +39,7 @@ Method TestWords()
     Do ..Sentence({"word": "not_read"}, "Shutter could not read whether one was sent.")
     Do ..Sentence({"word": "second_number", "secondHeaderId": "4650", "secondAt": "2026-11-01T11:20:00.000Z"}, "The NHS number in this message was also sent with another hospital number on 1 Nov 11:20 (header 4650). The receiver may have tried to merge the two records by itself and failed because their details differ. Shutter does not merge or correct either. The PAS team decides which record is right.")
     Do ..Sentence({"word": "second_number", "since": (since)}, "Another hospital number under this NHS number was not seen since 27 Oct 09:00, which is as far back as Shutter read.")
-    Do ..Sentence({"word": "second_number", "why": "no_nhs"}, "Shutter could not look for another hospital number under this NHS number: the message has no NHS number.")
+    Do ..Sentence({"word": "second_number", "why": "no_nhs"}, "Shutter could not look for another hospital number: the message has no NHS number.")
     Do ..Sentence({"word": "something new"}, "")
     Do $$$AssertEquals($CLASSMETHOD(..#SEEN, "Words", "", "Lab").%Size(), 0, "nothing seen, nothing said")
     Do $$$AssertTrue(..Says({"word": "failed", "headerId": "1", "at": (at), "event": "A28"}, "result") [ ", before this result.", "a result is called a result")
@@ -151,7 +151,7 @@ Method TestHowFarBack()
     Do ..Poll(710)
     Set g = ..Group("no-patient")
     Do ##class(Shutter.Store.GroupMember).Note(..MemberOf(r).%Id(), "")
-    Do $CLASSMETHOD(..#SEEN, "Pass", ..Entry(), ..At(2000), 10)
+    Do $CLASSMETHOD(..#SEEN, "Pass", $CLASSMETHOD(..#CAUSES, "ReceiverOf", ..Entry()), ..At(2000), 10)
     Do $$$AssertEquals(..SeenOf(r).%ToJSON(), {"word": "none", "since": (..At(103))}.%ToJSON(), "with ten messages read, back to the tenth")
 }
 
@@ -204,7 +204,7 @@ Method TestNoSecondNumber()
     Do ..Poll(60)
     Set unseen = {"word": "second_number", "since": (..At(-3600))}.%ToJSON()
     Do $$$AssertEquals(..SeenOf(clinic).%ToJSON(), unseen, "another authority's number is not another patient")
-    Do $$$AssertEquals(..SeenOf(merge).%ToJSON(), unseen, "the number the merge itself names")
+    Do $$$AssertEquals(..SeenOf(merge).%ToJSON(), {"word": "second_number", "since": (..At(-3600)), "of": "message"}.%ToJSON(), "the number the merge itself names")
     For one = placeholder, without { Do $$$AssertEquals(..SeenOf(one).%ToJSON(), {"word": "second_number", "why": "no_nhs"}.%ToJSON(), "no NHS number to look by, " _ one.SourceMessageId) }
 }
 

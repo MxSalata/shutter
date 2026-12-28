@@ -56,7 +56,7 @@ Method TestFindingsOfAnAdmission()
 Method TestRestrictedDocument()
 {
     For status = "V", "R", "U", "" {
-        Set header = ..Delivery(..Body("MDM^T02^MDM_T02", "D" _ status, "UT100^^^HOSP^MR", "TXA|1|CN|TX|20261105||||||||D1||||||AU|" _ status), 8, 0)
+        Set header = ..Delivery(..Body("MDM^T02^MDM_T02", "D" _ status, "UT100^^^HOSP^MR", "TXA|1|CN|TX|20261105||||||||D1|||||AU|" _ status), 8, 0)
         Do ..LogRow(header, "MSA|AE|D|No such patient UTNAME ALPHA ERR||PID^1^3|204^Unknown UTNAME^HL70357|E|||UTNAME unknown|ask UTNAME")
         Set f = ##class(Shutter.Util.CaseFindings).Build(..NewCase(header, "D" _ status, 0)), restricted = (status = "V") || (status = "R")
         Do $$$AssertEquals(f.%ToJSON() [ "UTNAME", 'restricted, "TXA-18 '" _ status _ "': " _ $SELECT(restricted: "no words", 1: "the words"))

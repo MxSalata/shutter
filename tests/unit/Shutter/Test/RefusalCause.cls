@@ -64,8 +64,6 @@ Method TestMatch()
         $LISTBUILD("a phrase is never a pattern", "", ae _ "|Bad value"),
         $LISTBUILD("but is compared as it stands", "plain", ae _ "|Bad .*(value)"),
         $LISTBUILD("words with accents", "accent", ae _ "|Patient inconnu " _ $CHAR(224) _ " l'h" _ $CHAR(244) _ "pital."),
-        $LISTBUILD("another alphabet", "cyrillic", ae _ ..Err("", patient)),
-        $LISTBUILD("another alphabet, ending inside a word", "", ae _ "|" _ patient _ $CHAR(1072)),
         $LISTBUILD("10,000 characters after it", "phrase", ae _ "|Patient not found " _ long),
         $LISTBUILD("10,000 characters before it", "", ae _ "|" _ long _ " Patient not found"),
         $LISTBUILD("10,000 characters in ERR-7, the code beside them", "code", ae _ ..Err("103", long)),
@@ -76,6 +74,10 @@ Method TestMatch()
         $LISTBUILD("no MSA", "", "NTE|1||Patient not found"),
         $LISTBUILD("an MSA with nothing beside its code", "", ae))
     For i = 1:1:$LISTLENGTH(rows) { Set r = $LIST(rows, i) Do $$$AssertEquals(..Fit($LIST(r, 3)), $LIST(r, 2), $LIST(r, 1)) }
+    // Another alphabet, as the engine's log has it.
+    For row = "cyrillic|" _ patient _ ", T1", "|" _ patient _ $CHAR(1072), "cyrillic| ERR|||100^x|E|||" _ patient, "|x" _ patient {
+        Do $$$AssertEquals(..Fit(##class(Shutter.Util.ReplyWords).FromLog("NACK MSA|AE|T1|" _ $PIECE(row, "|", 2, *))), $PIECE(row, "|"), "another alphabet: " _ row)
+    }
     Do $$$AssertEquals(..Fit(ae _ ..Err("103"), []), "", "no rule, no cause")
     Do $$$AssertEquals($CLASSMETHOD(..#CAUSES, "Match", "", ..Table()), "", "no reply, no cause")
 }
@@ -233,7 +235,7 @@ Method TestDeliveryNotFound()
     Do ..Poll(60), ..Poll(200)
     Do $$$AssertEquals(..Members(..Group("lab-code")), next.CaseId _ "|103", "only the one whose delivery is known")
     Set doctor = $CLASSMETHOD(..#CAUSES, "Doctor", ..Profile())
-    Do $$$AssertTrue(doctor.%ToJSON() [ """notPlaced"":1", "counted: " _ doctor.%ToJSON())
+    Do $$$AssertTrue(doctor.%ToJSON() [ """not_placed"":1", "counted: " _ doctor.%ToJSON())
 }
 
 /// Design 5.2: after a close the next refusal with the cause opens a new group, which names the closed one.

@@ -4,17 +4,23 @@
 /// router's input. The evidence adds them as the snapshot's "findings" item; the model view's allowlists leave them out,
 /// so they never reach a model, and the escalation draft takes only the parts with no free text in them.
 ///
-/// Only a message whose type starts with "O" (ORM, ORU, OML, OUL and the rest of the order and result family) gets
-/// findings: an ADT, SIU or MDM case's evidence is unchanged.
+/// A message whose type starts with "O" (ORM, ORU, OML, OUL and the rest of the order and result family) gets findings. At a
+/// receiver whose refusals are grouped by cause (refusal_causes in the site profile), so do a refused ADT or SIU and an
+/// MDM^T02, without the OBX part. Any other ADT, SIU or MDM case's evidence is unchanged.
 Class Shutter.Util.CaseFindings [ Abstract ]
 {
 
-/// Whether the case's message is an order or a result, by MSH-9.1 as the evidence read it.
-ClassMethod Applies(msgInfo As %DynamicObject) As %Boolean
+/// Whether the case gets findings: its message is an order or a result, by MSH-9.1 as the evidence read it; or, where entry (the
+/// receiver's in the site profile) has its refusals grouped by cause, a refused ADT or SIU, or an MDM^T02.
+ClassMethod Applies(msgInfo As %DynamicObject, case As Shutter.Store.Case = "", entry As %DynamicObject = "") As %Boolean
 {
     Quit:'$ISOBJECT(msgInfo) 0
-    Set type = $ZCONVERT($PIECE(##class(Shutter.Util.Json).Str(msgInfo, "message_type"), "^", 1), "U")
-    Quit ($EXTRACT(type) = "O") && ($LENGTH(type) = 3)
+    Set message = $ZCONVERT(##class(Shutter.Util.Json).Str(msgInfo, "message_type"), "U"), type = $PIECE(message, "^", 1)
+    If ($EXTRACT(type) = "O") && ($LENGTH(type) = 3) Quit 1
+    Quit:'$ISOBJECT(case) 0
+    Quit:'##class(Shutter.Util.GroupSettings).Causes(entry).enabled 0
+    If (type = "ADT") || (type = "SIU") Quit case.FailureOutcome = "rejected"
+    Quit $PIECE(message, "^", 1, 2) = "MDM^T02"
 }
 
 /// The findings for the case: {"namespace", "item", "header_id", "custody": {"attempts", "state", "words"},
@@ -42,15 +48,25 @@ ClassMethod Build(case As Shutter.Store.Case) As %DynamicObject
         Set attempts = $SELECT(rows.answer = "ok": ##class(Shutter.Util.EngineWords).Attempts(rows.rows), 1: "unknown")
         Set custody = ##class(Shutter.Util.EngineRead).Custody(ns, item, hid)
         Set out.custody = {"attempts": (attempts), "state": (custody.answer), "words": (..CustodyWords(attempts, custody.answer))}
-        // The receiver's words: the saved reply, else the newest row's flat text.
-        Set text = ""
+        // The receiver's words: the newest row's flat text; for a refusal on a feed of its own, the answer itself, since the
+        // log has only the transport's acceptance.
+        Set text = "", reply = ""
         If rows.answer = "ok" {
             Set iter = rows.rows.%GetIterator()
             While iter.%GetNext(, .row) { Set:row.text["MSA|" text = row.text }
         }
-        Set out.reply = ##class(Shutter.Util.ReplyWords).Read(text)
+        If ##class(Shutter.Util.RefusalCause).RefusedOnFeed(case) Set reply = ##class(Shutter.Util.RefusalCause).Answer(ns, hid)
+        Set:'$ISOBJECT(reply) reply = ##class(Shutter.Util.ReplyWords).Read(text)
+        Set body = ..Body(ns, hid)
+        If ..IsRestricted(body) {
+            // Everyone who works on cases may read this evidence, and the words can hold a name.
+            Set reply = ..CodesOnly(reply), out.custody.words = out.custody.words _ " This document is restricted, so the receiver's words are not copied here: they are in the engine's Message Viewer."
+        }
+        Set out.reply = reply
         Set out.character = ##class(Shutter.Util.CharacterFinding).Find(ns, item, hid)
-        Set out.obx = ##class(Shutter.Util.ObxFinding).Find(..Body(ns, hid), ..WordsToMatch(out.reply))
+        // Which test code the words name is a question for an order or a result.
+        Set type = ..FieldOf(body, "MSH", 9)
+        If (type = "") || ($ZCONVERT($EXTRACT(type), "U") = "O") Set out.obx = ##class(Shutter.Util.ObxFinding).Find(body, ..WordsToMatch(out.reply))
     } Catch err {
         Set out.why = "the findings stopped: " _ err.DisplayString()
     }
@@ -111,6 +127,41 @@ ClassMethod ObxLine(obx As %DynamicObject) As %String [ Private ]
 {
     Quit:obx.kind="schema" "The message does not fit its structure, so the receiver may not have read it as sent."
     Quit obx.sentence
+}
+
+/// Whether a message is a document with a restricted TXA-18, as Shutter.Util.DocumentCase judges it.
+ClassMethod IsRestricted(msg As EnsLib.HL7.Message) As %Boolean [ Private ]
+{
+    Quit:$ZCONVERT($EXTRACT(..FieldOf(msg,"MSH",9),1,3),"U")'="MDM" 0
+    Quit ##class(Shutter.Util.DocumentCase).IsRestricted($ZSTRIP(..FieldOf(msg, "TXA", 18), "<>W"))
+}
+
+/// A field of a message's first segment of that name, or "".
+ClassMethod FieldOf(msg As EnsLib.HL7.Message, name As %String, field As %Integer) As %String [ Private ]
+{
+    Quit:'$ISOBJECT(msg) ""
+    For i = 1:1:msg.SegCount {
+        Set seg = msg.GetSegmentAt(i)
+        Continue:'$ISOBJECT(seg)
+        If seg.Name = name Return seg.GetValueAt(field)
+    }
+    Quit ""
+}
+
+/// A reply with its codes and places alone. One that doesn't look like a code or a place is the receiver's free text.
+ClassMethod CodesOnly(reply As %DynamicObject) As %DynamicObject [ Private ]
+{
+    Set out = {"source": (reply.source), "msa1": "", "msa2": (reply.msa2), "msa3": "", "errors": [], "kind": "no_words", "quote": ""}
+    If $LISTFIND($LISTBUILD("AE", "AR", "CE", "CR", "AA", "CA"), $ZSTRIP(reply.msa1, "<>W")) Set out.msa1 = $ZSTRIP(reply.msa1, "<>W")
+    Set iter = reply.errors.%GetIterator()
+    While iter.%GetNext(, .e) {
+        Set code = $SELECT(##class(Shutter.Util.RefusalCause).IsCode($ZSTRIP(e.code, "<>W")): $ZSTRIP(e.code, "<>W"), 1: "")
+        Set place = $SELECT($MATCH(e.location, "[A-Z][A-Z0-9]{2}([\^&~0-9]{0,20})"): e.location, 1: "")
+        Do out.errors.%Push({"location": (place), "code": (code), "code_text": "", "table": ($SELECT($MATCH(e.table, "[A-Za-z0-9]{1,20}"): e.table, 1: "")), "diagnostic": "", "user_message": ""})
+        Set one = $SELECT(code = "": "", 1: "code " _ code) _ $SELECT(place = "": "", 1: $SELECT(code = "": "", 1: "; ") _ "at " _ place)
+        If one '= "" Set out.kind = "code_only", out.quote = $EXTRACT(out.quote _ $SELECT(out.quote = "": "", 1: "; ") _ one, 1, 300)
+    }
+    Quit out
 }
 
 /// The stored body of a header in ns, copied here (Shutter.Util.MessageCopy), or "".
