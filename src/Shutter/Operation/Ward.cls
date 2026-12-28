@@ -41,6 +41,11 @@ Method OnWardOperation(request As Shutter.Msg.WardOperation, Output response As 
             $$$TRACE("Resend " _ request.OperationKey _ ": " _ response.Error)
             Quit $$$OK
         }
+        // The same when it comes round again after its answer was recorded: it is answered from the record (CONTRACTS 18).
+        If ##class(Shutter.Util.RecoveryControl).AnsweredBefore(request.CaseId, request.OperationKey, response) {
+            $$$TRACE("The write of case " _ request.CaseId _ ": " _ response.Error)
+            Quit $$$OK
+        }
     }
     // The failsafe at the point of the resend (v1.29): a recovery write goes only when no newer message of the encounter is
     // pending in Shutter (received after the case's own, not yet delivered here). The gate blocks it earlier on the
