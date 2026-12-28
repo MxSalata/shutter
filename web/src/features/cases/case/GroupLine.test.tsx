@@ -12,7 +12,7 @@ import { resetMock } from '@/mocks/handlers';
 import { server } from '@/mocks/node';
 import { theme } from '@/theme';
 import CasePage from '../CasePage';
-import { groupLineWords } from './GroupLine';
+import { groupLineWords } from './groupLineWords';
 
 const group = (changes: Partial<CaseGroup> = {}): CaseGroup => ({
   id: '7',
@@ -202,13 +202,14 @@ describe('the tick on a hand close', () => {
   });
 
   it('is replaced by the reason where the server does not offer it', async () => {
-    open({ handEntry: { offered: false, why: 'The case’s findings name no delivery' } });
+    // The server's own sentence, as it wrote it: no full stop, and with its capital
+    const why =
+      "Shutter can't tell which delivery this case is about, so a record would not keep the message from being sent again";
+    open({ handEntry: { offered: false, why } });
     const dialog = await openDialog();
     expect(dialog.queryByRole('checkbox')).toBeNull();
     expect(
-      dialog.getByText(
-        "This close can't record that the data was typed in at the receiving system: the case’s findings name no delivery.",
-      ),
+      dialog.getByText(`This close can't record that the data was typed in at the receiving system. ${why}.`),
     ).toBeInTheDocument();
   });
 

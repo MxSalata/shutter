@@ -40,11 +40,12 @@ import { ErrorAlert } from '@/components/ErrorAlert';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Timestamp } from '@/components/Timestamp';
 import type { Tone } from '@/lib/tone';
-import { describeError, isApiError } from '@/lib/errors';
+import { answerLost, describeError, isApiError } from '@/lib/errors';
 import { addressesProblem, closeNeedsApprover, controlProblem } from '../../site-profile/profile';
 import { formatZoned, humanize } from '@/lib/format';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { closableByHand } from './caseAction';
+import { TypedInTick } from './Closure';
 import { automaticTeam, mailOutcome, neverSent, sendConsequence, sentNotice } from './escalationWords';
 import { notModelled } from './derive';
 import { ReceiverCheckCard } from './ReceiverCheckCard';
@@ -303,24 +304,33 @@ function MarkHandled({ c }: { c: CaseDetail }) {
   const close = useCloseCase(c.caseId);
   const [opened, setOpened] = useState(false);
   const [reason, setReason] = useState('');
+  const [typedIn, setTypedIn] = useState(false);
   const [key, setKey] = useState('');
   const open = () => {
     setReason('');
+    setTypedIn(false);
     setKey(newIdempotencyKey());
     close.reset();
     setOpened(true);
   };
   const submit = () =>
     close.mutate(
-      { reason: reason.trim(), expectedVersion: c.version, idempotencyKey: key },
+      { reason: reason.trim(), expectedVersion: c.version, typedIn, idempotencyKey: key },
       {
         onSuccess: () => {
           setOpened(false);
           notifications.show({
             color: 'blue',
             title: `${c.caseId} marked as handled`,
-            message: 'Closed as handled by hand; any email of the case not yet sent is cancelled.',
+            message: `Closed as handled by hand; any email of the case not yet sent is cancelled.${
+              typedIn ? ' Recorded as typed in: Shutter will not send the message.' : ''
+            }`,
           });
+        },
+        // Another try after a refusal is another request (the tick may be off by then); one whose answer was lost keeps its
+        // key, so the server answers it again rather than taking it twice
+        onError: (e) => {
+          if (!answerLost(e)) setKey(newIdempotencyKey());
         },
       },
     );
@@ -347,6 +357,7 @@ function MarkHandled({ c }: { c: CaseDetail }) {
             minRows={2}
             data-autofocus
           />
+          <TypedInTick offer={c.handEntry} checked={typedIn} onChange={setTypedIn} />
           {close.error ? (
             <Text size="sm" c="red">
               {describeError(close.error)}

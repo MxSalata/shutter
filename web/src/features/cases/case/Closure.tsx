@@ -1,8 +1,8 @@
-import { Button, Group, List, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Checkbox, Group, List, Stack, Text, Textarea } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useState } from 'react';
 import { newIdempotencyKey } from '@/api/client';
-import { useClosure, useMe, useReinvestigate } from '@/api/hooks';
+import { useCan, useClosure, useMe, useReinvestigate } from '@/api/hooks';
 import type { CaseDetail } from '@/api/types';
 import { TRIAL } from '@/env/mode';
 import { NOT_IN_TRIAL } from '@/env/copy';
@@ -12,6 +12,7 @@ import { Timestamp } from '@/components/Timestamp';
 import { asArray } from '@/lib/json';
 import { humanize } from '@/lib/format';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { fullStop, STILL_RESENDABLE } from '@/features/incidents/group/groupWords';
 import { NotCheckedWords } from './NotCheckedWords';
 import { AT_THE_RECEIVER, type NotChecked } from './receiver';
 import { Section } from './Section';
@@ -102,6 +103,40 @@ export function Reinvestigate({ c }: { c: CaseDetail }) {
         </Stack>
       </ConfirmModal>
     </>
+  );
+}
+
+/**
+ * The tick on a hand close that the data was typed in at the receiving system (CONTRACTS 21.9): Shutter then never offers the
+ * message in an outage's resend. Only for a holder of the approver role, as the server checks; where the server does not offer
+ * it (the case names no delivery, or one is recorded already), its reason stands in the tick's place.
+ */
+export function TypedInTick({
+  offer,
+  checked,
+  onChange,
+}: {
+  offer: CaseDetail['handEntry'];
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const can = useCan();
+  if (!can.approve || !offer) return null;
+  if (!offer.offered)
+    return offer.why ? (
+      <Text size="sm" c="dimmed">
+        This close can&apos;t record that the data was typed in at the receiving system. {fullStop(offer.why)}
+      </Text>
+    ) : null;
+  return (
+    <Stack gap={4}>
+      <Checkbox
+        label="The data was typed in at the receiving system"
+        checked={checked}
+        onChange={(e) => onChange(e.currentTarget.checked)}
+      />
+      {checked ? <Text size="sm">{STILL_RESENDABLE}</Text> : null}
+    </Stack>
   );
 }
 

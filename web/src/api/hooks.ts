@@ -469,7 +469,8 @@ export function useConveneBoard(caseId: string) {
 
 /**
  * Close a case the team corrected by hand (a withheld merge or cancel, an escalation acted on): it resolves as
- * handled_by_hand and a draft or queued email is cancelled (CONTRACTS 5.3, v1.14).
+ * handled_by_hand and a draft or queued email is cancelled (CONTRACTS 5.3, v1.14). With `typedIn` it is first recorded that
+ * the data was typed in at the receiving system, so no outage resend offers the message again (21.9).
  */
 export function useCloseCase(caseId: string) {
   const client = useQueryClient();
@@ -477,15 +478,21 @@ export function useCloseCase(caseId: string) {
     mutationFn: ({
       reason,
       expectedVersion,
+      typedIn,
       idempotencyKey,
     }: {
       reason: string;
       expectedVersion?: number;
+      typedIn?: boolean;
       idempotencyKey: string;
     }) =>
       api.post<{ caseId: string; state: string; requestedBy: string; reason: string }>(
         `/cases/${seg(caseId)}/close`,
-        { reason, ...(expectedVersion !== undefined ? { expectedVersion } : {}) },
+        {
+          reason,
+          ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+          ...(typedIn ? { typedIn } : {}),
+        },
         { idempotencyKey },
       ),
     onSettled: async () => {
