@@ -280,7 +280,7 @@ ClassMethod OfNamespace(request As Shutter.Msg.ScheduledCensus, now As %String, 
     // Also with routers off: a group outlives its switch, and a refusal can come by its handler's forward.
     Set sc = ..TakeRefusals(ns, refusals, now, settings, found)
     Quit:$$$ISERR(sc) sc
-    Quit ..SentAgain(ns)
+    Quit ..SettleTaken(ns)
 }
 
 /// Each refused forward into its receiver's group, by the delivery's own header, unless the message has a case after all: a second
@@ -349,7 +349,7 @@ ClassMethod Seconds(from As %String, to As %String) As %Numeric [ Private ]
 /// The messages of the receivers' open groups that the receiver has taken since: a copy that somebody sent from the engine's own
 /// pages, or the delivery itself, run again by a person or by the engine. One that read completed as it failed needs a copy. Not a
 /// router's: a message sent to it again reads completed whether it sent it on or not.
-ClassMethod SentAgain(ns As %String) As %Status [ Private ]
+ClassMethod SettleTaken(ns As %String) As %Status [ Private ]
 {
     Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT g.ID, g.Item, g.RuleId, g.ProblemKey, m.HeaderId FROM Shutter_Store.ProblemGroup g, Shutter_Store.GroupMember m WHERE g.Kind = 'no_case' AND g.State = 'open' AND m.GroupId = g.ID AND m.Namespace = ? AND m.State = 'open' ORDER BY m.ID", ns)
     If rs.%SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "The groups' messages could not be read: SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message)

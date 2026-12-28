@@ -282,6 +282,20 @@ def doctor_census():
     return {x["receiver"]: x for x in d["census"]["receivers"]}, {x["namespace"]: x for x in d["census"]["namespaces"]}
 
 
+def listen(*ports):
+    """A receiver on each of these ports, once it takes a connection."""
+    for port in ports:
+        subprocess.Popen(["docker", "exec", CTR, "python3", "/tmp/cen_site/ack_listener.py", str(port), "/tmp/cen_site/again.log", "3000"])
+    knock = "import socket, sys\nfor p in sys.argv[1:]: socket.create_connection(('127.0.0.1', int(p)), 2).close()"
+    return until(lambda: subprocess.run(["docker", "exec", CTR, "python3", "-c", knock, *map(str, ports)], capture_output=True).returncode == 0, 60)
+
+
+def run_again(header):
+    """The same delivery once more, as the engine's own pages do it."""
+    out = session("CENSUS", f'Set sc=##class(Ens.MessageHeader).ResubmitMessage({header}) Write !,"[again] ",sc,"|",!')
+    return "[again] 1|" in out
+
+
 def hand_over(header, receiver):
     """A forward from a process of the site's own: the answer it got from the forwarder."""
     out = session("CENSUS", f'''Set sc=##class(Ens.Director).CreateBusinessService("Cen Hand",.s),s.Target="Shutter Forwarder"
@@ -533,16 +547,19 @@ check("to the engine all four are the same: completed", [x[2] for x in strict] =
 sent = wait_deliveries("Cen Out", n["Cen Out"] + 1)
 check("and one of them reached the receiver", len(sent) == n["Cen Out"] + 1 and sent[-1][2] == 9, sent)
 # With Shutter stopped its intake takes nothing, so the forwarder gives up what it is handed: one by a process of the site's own, for a
-# delivery the engine shows as completed, and one by the alert of a delivery that failed.
+# delivery the engine shows as completed, and two by the alerts of deliveries that failed.
 said = hand_over(sent[-1][0], "Cen Out")
 check("Shutter does not take the forward", "HTTP 503" in said, said)
-send(a01("TWO", "REFUSED-2"), "refused2")
-two = wait_deliveries("Cen Two", n["Cen Two"] + 1)
-check("nor the alert's, for a delivery that failed", two[-1][2] in (5, 8) and until(lambda: int(sql_rows("CENSUS", given_up, ["N"])[0][0]) >= 2), (two, sql_rows("CENSUS", given_up, ["N"])))
+for name in ("REFUSED-2", "REFUSED-3"):
+    send(a01("TWO", name), name.lower())
+two = wait_deliveries("Cen Two", n["Cen Two"] + 2)[-2:]
+check("nor the alerts', for two deliveries that failed", all(x[2] in (5, 8) for x in two) and until(lambda: int(sql_rows("CENSUS", given_up, ["N"])[0][0]) >= 3), (two, sql_rows("CENSUS", given_up, ["N"])))
+# The receiver is back, and somebody runs the second one again before Shutter is.
+check("the second is run again meanwhile, and taken", listen(7412) and run_again(two[1][0]) and until(lambda: deliveries("Cen Two")[-1][2] == 9), deliveries("Cen Two"))
 same = [x for x in deliveries("Cen Three") if x[0] not in (EARLY[0], MIDDLE[0])]
 EXPECTED = {
     "Cen Out": [("CENSUS", UNFORWARDED), ("CENSUS", sent[-1][0])],
-    "Cen Two": [("CENSUS", two[-1][0])],
+    "Cen Two": [("CENSUS", two[0][0])],
     "Cen Three": [("CENSUS", x[0]) for x in same + [EARLY, MIDDLE]],
     "Ward Monitor": [("CENWARD", WARD1[0][0])],
     "Cen Strict": [("CENSUS", strict[-1][0])],
@@ -562,7 +579,7 @@ for receiver in RECEIVERS:
     check(f"{receiver}: three windows, each from where the last one ended", len(w) == 3 and w[0][0] == STOPPED and all(a[1] == b[0] for a, b in zip(w, w[1:])) and all(x[2] == "ok" for x in w), w)
 got = in_groups()
 check("what has no case is in its group, and nothing else: the four sources, each message once", got == EXPECTED, (got, EXPECTED))
-check("not the ambiguous one, nor one with a case, nor what a rule dropped", not {("CENSUS", x) for x in (DOUBLE, ONE1, ONE2, strict[1][0], strict[2][0])} & {k for v in got.values() for k in v}, got)
+check("not the ambiguous one, nor one with a case, nor one taken since, nor what a rule dropped", not {("CENSUS", x) for x in (DOUBLE, ONE1, ONE2, two[1][0], strict[1][0], strict[2][0])} & {k for v in got.values() for k in v}, got)
 g = groups()
 text = " ".join(g["Cen Out"]["words"])
 check("the card says how many, and that nobody was told", text.startswith("2 messages to Cen Out failed and have no case in Shutter. Nobody has been told by Shutter.") and "CENSUS" in text, text)
@@ -584,20 +601,17 @@ check("it reads them again", until(lambda: caught_up() if len(scheduled_runs("Ce
 check("and every message is there once", in_groups() == EXPECTED, in_groups())
 
 step("Sent again from the engine's own pages, and taken this time")
-for port in (7412, 7414):
-    subprocess.Popen(["docker", "exec", CTR, "python3", "/tmp/cen_site/ack_listener.py", str(port), "/tmp/cen_site/again.log", "3000"])
-time.sleep(2)
+check("the ward's receiver is back too", listen(7414))
 # The Message Viewer's two ways: a copy of the message, and the same delivery run again.
 out = session("CENWARD", f'Set sc=##class(Ens.MessageHeader).ResendDuplicatedMessage({WARD1[0][0]},.new) Write !,"[again] ",sc,"|",$GET(new),"|",!')
 copy = (re.findall(r"\[again\] 1\|(\d+)\|", out) or [""])[-1]
-out = session("CENSUS", f'Set sc=##class(Ens.MessageHeader).ResubmitMessage({two[-1][0]}) Write !,"[again] ",sc,"|",!')
-check("one is copied, one runs again", copy != "" and "[again] 1|" in out, (copy, out[-300:]))
-done = lambda: [copy, 9] in [[x[0], x[2]] for x in deliveries("Ward Out", "CENWARD")] and [two[-1][0], 9] in [[x[0], x[2]] for x in deliveries("Cen Two")]
+check("one is copied, one runs again", copy != "" and run_again(two[0][0]), (copy, out[-300:]))
+done = lambda: [copy, 9] in [[x[0], x[2]] for x in deliveries("Ward Out", "CENWARD")] and [two[0][0], 9] in [[x[0], x[2]] for x in deliveries("Cen Two")]
 check("both receivers took it", until(done), (deliveries("Ward Out", "CENWARD"), deliveries("Cen Two")))
 hours_pass(1)
 check("with the next run both leave their group, and the group closes", until(lambda: not {"Ward Monitor", "Cen Two"} & set(in_groups())), in_groups())
 g = groups("all")
-check("and it says that a resend did it", [g[x]["of"][k]["by"] for x, k in (("Ward Monitor", ("CENWARD", WARD1[0][0])), ("Cen Two", ("CENSUS", two[-1][0])))] == ["a resend", "a resend"], g)
+check("and it says which did it, the copy or the later try", [g[x]["of"][k]["by"] for x, k in (("Ward Monitor", ("CENWARD", WARD1[0][0])), ("Cen Two", ("CENSUS", two[0][0])))] == ["a resend", "a later try"], g)
 
 step("A case that opens later")
 first = sql_rows("CENSUS", f"SELECT TOP 1 ID FROM Ens.MessageHeader WHERE SessionId = {MIDDLE[1]} ORDER BY ID", ["ID"])[0][0]
