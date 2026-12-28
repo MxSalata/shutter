@@ -303,10 +303,11 @@ ClassMethod CutOff(caseId As %String, operationKey As %String) As %String
 
 /// When the case's current plan already has this write on record with its answer, 1 with the response the connector gives
 /// instead of sending; else 0. The connector asks right after CutOff: IRIS can stop once Finish has saved the answer and before
-/// the engine has marked the message as done, and the message comes round again. A refusal is given again, with its HTTP
-/// status. Any other answer is uncertain, since the permit holds neither the receiver's version nor its receipt: the case
-/// reads the receiver back. One of those counts before any refusal, because a receiver that has applied a write can refuse the
-/// same one afterwards. The call's end is known, so this stops nothing. A record that can't be read throws, as in CutOff.
+/// the engine has handed it to the case, and the message comes round again, even one whose header already reads completed. A
+/// refusal is given again, with its HTTP status. Any other answer is uncertain, since the permit holds neither the receiver's
+/// version nor its receipt: the case reads the receiver back. One of those counts before any refusal, because a receiver that
+/// has applied a write can refuse the same one afterwards. The call's end is known, so this stops nothing. A record that can't
+/// be read throws, as in CutOff.
 ClassMethod AnsweredBefore(caseId As %String, operationKey As %String, response As Shutter.Msg.WardResult) As %Boolean
 {
     If caseId = "" Quit 0

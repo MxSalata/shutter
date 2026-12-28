@@ -216,7 +216,7 @@ def answered(play):
     play.send()
     out = play.terminal.run(f'Lock +{queue}:30 Write !,"HELD=",$TEST,!')
     if "HELD=1" not in (out or "") or play.calls() != ["admitted"]:
-        raise SystemExit(f"the answer came before it could be held back; give the receiver more --seconds: {play.calls()} {(out or '')[-300:]}")
+        raise SystemExit(f"the answer could not be held back in time, so this play shows nothing: {play.calls()} {(out or '')[-300:]}")
     wait("the answer on record", lambda: play.calls() == ["answered applied"], 60)
     _, attempts = play.operator.call("GET", play.path + "/attempts")
     check("the case does not have it yet", not attempts, str(attempts)[:300])

@@ -884,8 +884,8 @@ Method Ended(job As %String, seconds As %Integer = 60) As %Boolean
     Quit '$DATA(^$JOB(job))
 }
 
-/// IRIS stops after the answer is recorded and before the engine has marked the message as done, and the same write comes
-/// round again. The receiver applied it, so nothing is sent a second time. The permit holds neither the receiver's version
+/// IRIS stops after the answer is recorded and before the engine has handed it to the case, and the same write comes round
+/// again. The receiver applied it, so nothing is sent a second time. The permit holds neither the receiver's version
 /// nor its receipt: the case is told uncertain and reads the receiver back. The call's end is known, so recovery goes on.
 Method TestAnAppliedWriteIsNotSentAgain()
 {
