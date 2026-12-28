@@ -677,6 +677,31 @@ ClassMethod AnswerFeeds(read As %DynamicObject, Output problems As %DynamicArray
     Quit out
 }
 
+/// Where one receiver's answers on a feed are followed (app_ack in the site profile), the others that answer there and are not: their
+/// answers fit no message Shutter follows, and with too many of those it judges nobody on that feed (docs/INSTALL.md 9.9). One line
+/// a feed. feeds is AnswerFeeds's; the profile names a feed by its service or by the process that reads it.
+ClassMethod NotFollowed(ns As %String, feeds As %DynamicArray, profile As %DynamicObject) As %DynamicArray
+{
+    Set settings = "Shutter.Util.GroupSettings", json = "Shutter.Util.Json", out = []
+    Set it = $CLASSMETHOD(settings, "ReceiversWith", "answers", profile).%GetIterator()
+    While it.%GetNext(, .entry) {
+        Set watch = entry.%Get("watch"), feed = $CLASSMETHOD(settings, "AppAck", entry).feed
+        Continue:'$ISOBJECT(watch)||(feed="")
+        Set item = $CLASSMETHOD(json, "Str", watch, "item")
+        If (item '= "") && ($ZCONVERT($CLASSMETHOD(json, "Str", watch, "namespace"), "U") = ns) Set followed(feed, item) = ""
+    }
+    Set it = feeds.%GetIterator()
+    While it.%GetNext(, .one) {
+        Kill on
+        For feed = one.service, one.item { If feed '= "" Merge on = followed(feed) }
+        Continue:'$DATA(on)
+        Set names = ..Names(one.receivers), missing = ""
+        For i = 1:1:$LISTLENGTH(names) { If '$DATA(on($LIST(names, i))) Set missing = missing _ $LISTBUILD($LIST(names, i)) }
+        If missing '= "" Do out.%Push("No app_ack in the site profile for " _ $LISTTOSTRING(missing, ", ") _ ", which answer" _ $SELECT($LISTLENGTH(missing) = 1: "s", 1: "") _ " on " _ $SELECT(one.service = "": one.item, 1: one.service) _ " beside a receiver that has it. Those answers fit no message Shutter follows, and past one in ten it judges nobody on that feed. Give each at least measure (docs/INSTALL.md 9.9)")
+    }
+    Quit out
+}
+
 /// The option document_receivers: both switches of a document profile (CONTRACTS 11.2) for the chosen items, the forwarder's
 /// DocumentReceivers and the site profile's documents.enabled, as actions. What is on already needs none.
 ClassMethod PlanDocuments(plan As %DynamicObject, names As %String, listed As %List, prefix As %String, forwarder As %DynamicObject, forwarderName As %String, production As %String) [ Private ]
@@ -1473,7 +1498,7 @@ ClassMethod IntakeProblems(onboarded As %Boolean, production As %String, forward
 /// problems, ok}. notices is there while the site profile has them on: {route: "alert" or "mail", why}, either being a way and no fault.
 ClassMethod Watched() As %DynamicArray
 {
-    Set out = [], notices = ##class(Shutter.Util.GroupSettings).Notices().enabled
+    Set out = [], profile = ##class(Shutter.Store.SiteProfile).Current(), notices = ##class(Shutter.Util.GroupSettings).Notices(profile).enabled
     Set ns = ""
     For { Set ns = $ORDER(^Shutter.Config("onboard", ns)) Quit:ns=""  Set seen(ns) = 1 }
     Try {
@@ -1541,6 +1566,8 @@ ClassMethod Watched() As %DynamicArray
             Set di = w."documents_mismatch".%GetIterator()
             While di.%GetNext(, .said) { Do w.problems.%Push(said) }
             Set di = feedProblems.%GetIterator()
+            While di.%GetNext(, .said) { Do w.problems.%Push(said) }
+            Set di = ..NotFollowed(ns, w."answer_feeds", profile).%GetIterator()
             While di.%GetNext(, .said) { Do w.problems.%Push(said) }
             If unwatched.%Size() > 0 Do w.problems.%Push("HL7 operations the alert intake does not hear, so their failures open no case: " _ unwatched.%ToJSON() _ ". Run the plan and the apply again")
         }
