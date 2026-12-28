@@ -129,16 +129,19 @@ ClassMethod Place(ns As %String, h As %DynamicObject, row As %DynamicObject) As 
         Set row.reason = "its copies could not be read: " _ sib.why
         Quit "refused"
     }
-    Set candidate = row.headerId, note = ""
+    // A run reads the rules again for the header it is to send, which can be Shutter's own copy in its message's place: the header
+    // that copy was made from is no copy, and ended in Error, or the copy would not be there. An older copy never takes its place.
+    Set candidate = row.headerId, note = "", first = ##class(Shutter.Util.HandEntry).First(ns, row.headerId)
     Set iter = sib.rows.%GetIterator()
     While iter.%GetNext(, .s) {
+        Continue:(s.headerId=first)&&(s.status="Error")
         Set at = ..Clock(s.at)
         Set row.sibling = {"headerId": (s.headerId), "status": (s.status), "at": (s.at)}
         If ##class(Shutter.Store.ResendRecord).IsOwnClone(ns, s.headerId) {
             // A never-opened clone of an earlier run, sent in the origin's place, closes the origin as its own row would.
             If ..Closed(ns, s.headerId, row) Return "closed"
             If (s.status = "Error") && (..AttemptsOf(ns, s.headerId) = "never_opened") {
-                Set candidate = s.headerId, note = "Shutter tried at " _ at _ "; the connection never opened"
+                Set:s.headerId>candidate candidate = s.headerId, note = "Shutter tried at " _ at _ "; the connection never opened"
                 Continue
             }
             Set row.reason = "Shutter resent it at " _ at _ " and that copy reads " _ s.status
@@ -275,7 +278,8 @@ ClassMethod CasesOf(ns As %String, rows As %DynamicArray) As %List
     Quit ids
 }
 
-/// Shutter's cases on one header of ns, oldest first: [{"id", "caseId", "state"}]. A case from another production names
+/// Shutter's cases on one header of ns, oldest first: [{"id", "caseId", "state"}]. A copy of Shutter's own has the cases of its
+/// message's first header, which are the ones that name it. A case from another production names
 /// its header there by SourceNamespace and OriginHeaderId; its SourceHeaderId is Shutter's own stored copy, a header of
 /// Shutter's namespace, whose id can equal any header id of another namespace, so it is never matched against ns. A case
 /// of Shutter's own feed (no SourceNamespace) names a header of Shutter's namespace, so it counts only when ns is the one
@@ -285,8 +289,8 @@ ClassMethod CaseRows(ns As %String, headerId As %String, Output failed As %Boole
 {
     Set out = [], failed = 0
     Quit:(ns="")||(headerId="") out
-    Set local = ($ZCONVERT(ns, "U") = $ZCONVERT($NAMESPACE, "U"))
-    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT ID, CaseId, State FROM Shutter_Store.""Case"" WHERE (SourceNamespace = ? AND OriginHeaderId = ?) OR (? = 1 AND (SourceNamespace IS NULL OR SourceNamespace = '') AND (OriginHeaderId = ? OR SourceHeaderId = ?)) ORDER BY ID", ns, headerId, local, headerId, headerId)
+    Set local = ($ZCONVERT(ns, "U") = $ZCONVERT($NAMESPACE, "U")), first = ##class(Shutter.Util.HandEntry).First(ns, headerId)
+    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT ID, CaseId, State FROM Shutter_Store.""Case"" WHERE (SourceNamespace = ? AND OriginHeaderId IN (?, ?)) OR (? = 1 AND (SourceNamespace IS NULL OR SourceNamespace = '') AND (OriginHeaderId IN (?, ?) OR SourceHeaderId IN (?, ?))) ORDER BY ID", ns, headerId, first, local, headerId, first, headerId, first)
     If rs.%SQLCODE < 0 Set failed = 1 Quit out
     Set rsc = $$$OK
     Try {

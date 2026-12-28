@@ -119,6 +119,35 @@ Method TestOwnClone()
     Do $$$AssertTrue(..Controls(out.lists.refused) [ "OB", "a completed clone of Shutter's refuses")
 }
 
+/// Shutter's own copy in its message's place, though the message has a case, as nearly every one does: that case names the first
+/// header, and is no reason to hold the copy. The run that is to send it reads the rules again for the copy: the header it was made
+/// from is not "someone else's resend", nor does an older copy take its place. A person's resend still stops it, and so does a
+/// record on the message.
+Method TestACopyIsReadAgain()
+{
+    Set a = ..Failed("9990000323^^^NHS^NH", 8, ..#NEVER, "OC"), copy = a, resend = "Shutter.Operation.EngineResend"
+    Set case = ##class(Shutter.Store.Case).%OpenId(..Case("RS-COPY-1", $NAMESPACE, a, ""))
+    Set case.Receiver = "Results Out", case.PatientId = "9990000323", case.PatientIdAuthority = "NHS"
+    Do $$$AssertStatusOK(case.%Save(), "the message's own case, open")
+    For i = 1:1:2 {
+        Set copy = ..Copy(copy, 8, 1, ..#NEVER), lists = ..Run().lists, one = lists.offered.%Get(0)
+        Do $$$AssertEquals($SELECT($ISOBJECT(one): one.headerId, 1: ""), copy, "copy " _ i _ " is offered in its message's place: " _ lists.refused.%ToJSON())
+        Set row = ##class(Shutter.Store.ResendRecord).%New()
+        Set row.RunId = "RUN-COPY-" _ i, row.Position = 1, row.Namespace = $NAMESPACE, row.Item = ..Item, row.OriginHeaderId = copy, row.State = "approved"
+        Do $$$AssertStatusOK(row.%Save(), "a run that is to send it")
+        Set ..Made("Shutter.Store.ResendRecord", row.%Id()) = ""
+        Set check = $CLASSMETHOD(resend, "Recheck", $NAMESPACE, ..Item, copy, "Results Out", $CLASSMETHOD(resend, "RunCases", row.RunId), $CLASSMETHOD(resend, "RunHeaders", row.RunId))
+        Do $$$AssertEquals(check.verdict _ " " _ check.headerId, "go " _ copy, "and it goes: " _ check.%ToJSON())
+    }
+    Set hand = ..Copy(a, 9, 0)
+    Set check = $CLASSMETHOD(resend, "Recheck", $NAMESPACE, ..Item, copy, "Results Out", $LISTBUILD(case.CaseId), $LISTBUILD(copy))
+    Do $$$AssertTrue((check.verdict = "stop") && (check.why [ "resent by hand"), "a person's resend stops it: " _ check.%ToJSON())
+    Do ##class(Ens.MessageHeader).%DeleteId(hand)
+    Do ..Ledger(a, "handled_by_hand", "appr1", "", "Typed in.")
+    Set check = $CLASSMETHOD(resend, "Recheck", $NAMESPACE, ..Item, copy, "Results Out", $LISTBUILD(case.CaseId), $LISTBUILD(copy))
+    Do $$$AssertTrue((check.verdict = "stop") && (check.why [ "handled by hand"), "so does a record on its message: " _ check.%ToJSON())
+}
+
 /// Two failed messages for one patient: both offered, no self-hit; a blank PID-3.4 holds that patient.
 Method TestPatientCheck()
 {
