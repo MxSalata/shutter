@@ -96,7 +96,7 @@ export function sampleAnswers(changes: Partial<ReceiverAnswers> = {}): ReceiverA
         type: 'ORM^O01',
         listed: false,
         sent: 1240,
-        answered: 1231,
+        answered: 1237,
         refused: 6,
         unanswered: 3,
         p50Seconds: 95,

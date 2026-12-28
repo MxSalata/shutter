@@ -1,11 +1,12 @@
 import { Stack, Text, Title } from '@mantine/core';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { StatusNotice } from '@/components/StatusBadge';
 import { Answers, CantJudge } from './Answers';
+import { ActOutcome } from './GroupAct';
 import { GroupCard } from './GroupCard';
-import { useAnswers, useGroups, useLinkedGroup } from './hooks';
+import { TellOutcome, useAnswers, useGroups, useLinkedGroup, type Outcome } from './hooks';
 import type { GroupPart } from './types';
 
 /** What each part of Group Watch does, for the lines about it. */
@@ -32,6 +33,16 @@ function useLanding(id: string, ready: boolean) {
  * link to one group (`#group-7`, from a case) lands on its card, and shows it when it is closed by now.
  */
 export function GroupSection() {
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  return (
+    <TellOutcome.Provider value={setOutcome}>
+      <Groups />
+      {outcome ? <ActOutcome outcome={outcome} onClose={() => setOutcome(null)} /> : null}
+    </TellOutcome.Provider>
+  );
+}
+
+function Groups() {
   const groups = useGroups();
   const data = groups.data;
   const answers = useAnswers(!!data?.parts.some((p) => p.name === 'answers' && p.on));

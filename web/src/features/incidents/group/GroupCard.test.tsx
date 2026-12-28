@@ -31,7 +31,7 @@ beforeEach(() => {
 function show(state: Partial<GroupsMock> & Pick<GroupsMock, 'groups'>, at = '/incidents') {
   mockGroups({ parts: sampleParts(['causes']), ...state });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const drawn = render(
     <MantineProvider theme={theme}>
       <Notifications />
       <QueryClientProvider client={client}>
@@ -41,6 +41,7 @@ function show(state: Partial<GroupsMock> & Pick<GroupsMock, 'groups'>, at = '/in
       </QueryClientProvider>
     </MantineProvider>,
   );
+  return { ...drawn, client };
 }
 
 /** Every request the section makes: what it read, and each change with its body and the two headers the contract asks for. */
@@ -346,7 +347,7 @@ describe('closing the group', () => {
     const before = gets.length;
     await userEvent.click(dialog.getByRole('button', { name: 'Close the group' }));
     expect(await dialog.findByRole('alert')).toHaveTextContent(
-      'Nothing was changed: the group moved on since you read it. It has been read again',
+      'Nothing was changed. The group moved on since you read it. It has been read again',
     );
     expect(await screen.findByText('Lab refused 38 messages for one cause.')).toBeInTheDocument();
     expect(gets.length).toBeGreaterThan(before);
@@ -368,7 +369,23 @@ describe('closing the group', () => {
     moveGroupOn('7', { state: 'closed', acts: [] });
     await userEvent.click(dialog.getByRole('button', { name: 'Close the group' }));
     await waitFor(() => expect(screen.queryByTestId('group')).toBeNull());
-    expect(await screen.findByText('Nothing was changed: Group 7 is closed.')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing was changed. Group 7 is closed.')).toBeInTheDocument();
+  });
+
+  it('does not say again a refusal that was read, when the card goes later', async () => {
+    const { client } = show({ groups: [sampleGroup()] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Close the group…' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Close the group' }));
+    await userEvent.type(dialog.getByLabelText('Why it is closed'), 'table fixed');
+    moveGroupOn('7');
+    await userEvent.click(dialog.getByRole('button', { name: 'Close the group' }));
+    await dialog.findByRole('alert');
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    moveGroupOn('7', { state: 'closed', acts: [] });
+    await client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByTestId('group')).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('never calls an answer that was lost a refusal, and does not let it be sent twice', async () => {
@@ -472,17 +489,105 @@ describe('typed in by hand at the receiving system', () => {
     expect(await screen.findByText('Typed in by hand')).toBeInTheDocument();
   });
 
-  it('on a 409 reads the group again and names the new version', async () => {
+  it('says what did not follow the record where it was asked, and announces it', async () => {
+    show({ ...two(), heldCases: [sampleMessage(2).caseId!] });
+    const dialog = await ask();
+    await userEvent.type(dialog.getByLabelText('What was checked, and with whom'), 'Seen on the lab screen');
+    await userEvent.click(dialog.getByRole('button', { name: 'Record it' }));
+    expect(await screen.findByText('Recorded, with something left to do')).toBeInTheDocument();
+    const left = within(screen.getByRole('dialog', { name: 'Typed in by hand' }));
+    expect(left.getByRole('alert')).toHaveTextContent(
+      'Shutter will not send control id N2.Case C-001002 is not closed: it is waiting for an approval, so its plan has to be decided first.',
+    );
+    expect(left.queryByRole('textbox')).toBeNull();
+    await userEvent.click(left.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByText(/^by approver/)).toBeInTheDocument();
+  });
+
+  it('keeps saying it when that was the last open message and the group has left the page', async () => {
+    show(two());
+    server.use(
+      http.post('*/api/shutter/groups/7/acts', () => {
+        moveGroupOn('7', { state: 'closed', closedBy: 'Group Watch', openCount: 0, acts: [] });
+        return HttpResponse.json({
+          ...sampleGroup({ state: 'closed', acts: [] }),
+          notDone: ['Case C-001002 is not closed: the workflow could not be reached.'],
+        });
+      }),
+    );
+    const dialog = await ask();
+    await userEvent.type(dialog.getByLabelText('What was checked, and with whom'), 'Seen on the lab screen');
+    await userEvent.click(dialog.getByRole('button', { name: 'Record it' }));
+    await waitFor(() => expect(screen.queryByTestId('group')).toBeNull());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Case C-001002 is not closed: the workflow could not be reached.',
+    );
+  });
+
+  it('is recorded although another message joined the group meanwhile: sent once more with the new version', async () => {
     const { posts } = recordRequests();
     show(two());
     const dialog = await ask();
     await userEvent.type(dialog.getByLabelText('What was checked, and with whom'), 'Seen on the lab screen');
     moveGroupOn('7', { words: ['Lab refused 3 messages.'] });
     await userEvent.click(dialog.getByRole('button', { name: 'Record it' }));
-    expect(await dialog.findByRole('alert')).toHaveTextContent('It has been read again');
+    expect(await screen.findByText('Recorded. Shutter will not send it.')).toBeInTheDocument();
+    expect(posts.map((p) => p.body.version)).toEqual([38, 39]);
+    // The key of the refused try would only bring the refusal back
+    expect(posts[0].key).not.toBe(posts[1].key);
     expect(await screen.findByText('Lab refused 3 messages.')).toBeInTheDocument();
+  });
+
+  it('shows who recorded it when somebody else did meanwhile, and tries no more than once more', async () => {
+    const { posts } = recordRequests();
+    show(two());
+    const dialog = await ask();
+    await userEvent.type(dialog.getByLabelText('What was checked, and with whom'), 'Seen on the lab screen');
+    moveGroupOn(
+      '7',
+      { openCount: 1 },
+      {
+        headerId: '4702',
+        state: 'handled_by_hand',
+        by: 'A. Smith',
+        stateAt: '2026-12-27T14:05:00Z',
+        acts: [],
+      },
+    );
     await userEvent.click(dialog.getByRole('button', { name: 'Record it' }));
-    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(
+      await screen.findByText(
+        'Nothing was changed. Already recorded by A. Smith on 2026-12-27 at 14:05 UTC.',
+      ),
+    ).toBeInTheDocument();
+    expect(posts.map((p) => p.body.version)).toEqual([38, 39]);
+    // The group as it is now: the message is done, by whom, and offers the act no more
+    expect(await screen.findByText(/^by A\. Smith/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Typed in by hand: control id N2', hidden: true }),
+    ).toBeNull();
+  });
+
+  it('on a second 409 reads the group again, says so and keeps the words', async () => {
+    const { posts } = recordRequests();
+    show(two());
+    let version = 38;
+    server.use(
+      http.post('*/api/shutter/groups/7/acts', () => {
+        version += 1;
+        return HttpResponse.json(
+          { error: 'version_changed', detail: 'The group has moved on', currentVersion: version },
+          { status: 409 },
+        );
+      }),
+    );
+    const dialog = await ask();
+    const field = dialog.getByLabelText('What was checked, and with whom');
+    await userEvent.type(field, 'Seen on the lab screen');
+    await userEvent.click(dialog.getByRole('button', { name: 'Record it' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('It has been read again');
+    expect(field).toHaveValue('Seen on the lab screen');
     expect(posts.map((p) => p.body.version)).toEqual([38, 39]);
   });
 
@@ -500,7 +605,7 @@ describe('typed in by hand at the receiving system', () => {
     await userEvent.type(dialog.getByLabelText('What was checked, and with whom'), 'Seen on the lab screen');
     await userEvent.click(dialog.getByRole('button', { name: 'Record it' }));
     expect(await dialog.findByRole('alert')).toHaveTextContent(
-      'Nothing was changed: A. Smith recorded this message on 3 Jan at 10:12.',
+      'Nothing was changed. A. Smith recorded this message on 3 Jan at 10:12.',
     );
   });
 });

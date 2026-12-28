@@ -1,15 +1,17 @@
 import { Button, Group, Stack, Text, Textarea } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { newIdempotencyKey } from '@/api/client';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { StatusNotice } from '@/components/StatusBadge';
 import { answerLost } from '@/lib/errors';
 import { actRefusal, type ActWords } from './groupWords';
-import { useGroupAct, useIsListed, type GroupActBody } from './hooks';
+import { TellOutcome, useGroupAct, type GroupActBody, type Outcome } from './hooks';
 import type { GroupActAnswer, MessageGroup } from './types';
 
 const NOTE_MAX = 1000;
+
+const refusalHeading = (e: unknown) => (answerLost(e) ? 'No answer came back' : 'Not taken');
 
 /**
  * One act on a group or on one of its messages (CONTRACTS 21.4): its button, and the dialog that says what it does, asks for
@@ -36,17 +38,25 @@ export function GroupAct({
   onDone?: (answer: GroupActAnswer) => void;
 }) {
   const act = useGroupAct(g.id);
-  const isListed = useIsListed(g.id);
+  const tell = useContext(TellOutcome);
   const [opened, setOpened] = useState(false);
   const [text, setText] = useState('');
   const [key, setKey] = useState('');
+  // The refusal this dialog shows. Its button goes when the message has ended or the group was closed meanwhile, and the
+  // dialog with it: the section then says it in one of its own
+  const refused = useRef<Outcome | null>(null);
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
     return () => {
       here.current = false;
+      if (refused.current) tell(refused.current);
     };
-  }, []);
+  }, [tell]);
+  const close = () => {
+    refused.current = null;
+    setOpened(false);
+  };
   const open = () => {
     setText('');
     setKey(newIdempotencyKey());
@@ -55,6 +65,7 @@ export function GroupAct({
   };
   const submit = async () => {
     const own = text.trim();
+    refused.current = null;
     try {
       const answer = await act.mutateAsync({
         act: name,
@@ -64,14 +75,16 @@ export function GroupAct({
         idempotencyKey: key,
       });
       setOpened(false);
-      if (words.done) notifications.show({ color: 'blue', ...words.done });
+      const said = words.done?.(answer);
+      if (said?.left) tell({ title: words.title, ...said.left });
+      else if (said) notifications.show({ color: 'blue', title: said.title, message: said.message });
       onDone?.(answer);
     } catch (e) {
       // Another try is another act: the key of a refused one would only replay the refusal
       setKey(newIdempotencyKey());
-      // The group left the page while it was asked (somebody closed it), and the dialog goes with it: say it all the same
-      if (!here.current || !isListed())
-        notifications.show({ color: 'yellow', title: `${words.title}: not taken`, message: actRefusal(e) });
+      const said = { title: words.title, heading: refusalHeading(e), lines: [actRefusal(e)] };
+      if (here.current) refused.current = said;
+      else tell(said);
     }
   };
   const lost = answerLost(act.error);
@@ -80,11 +93,7 @@ export function GroupAct({
       <Button size={compact ? 'compact-xs' : 'xs'} variant="default" onClick={open} aria-label={buttonName}>
         {words.button}…
       </Button>
-      <ConfirmModal
-        opened={opened}
-        onClose={() => (act.isPending ? undefined : setOpened(false))}
-        title={words.title}
-      >
+      <ConfirmModal opened={opened} onClose={() => (act.isPending ? undefined : close())} title={words.title}>
         <Stack gap="sm">
           <Text size="sm" fw={600} data-testid="confirm-consequence">
             {words.consequence}
@@ -103,14 +112,14 @@ export function GroupAct({
           {act.isError ? (
             <StatusNotice
               tone={lost ? 'attention' : 'blocking'}
-              title={lost ? 'No answer came back' : 'Not taken'}
+              title={refusalHeading(act.error)}
               role="alert"
             >
               <Text size="sm">{actRefusal(act.error)}</Text>
             </StatusNotice>
           ) : null}
           <Group justify="flex-end" gap="sm">
-            <Button variant="default" onClick={() => setOpened(false)} disabled={act.isPending}>
+            <Button variant="default" onClick={close} disabled={act.isPending}>
               Cancel
             </Button>
             {/* After an answer that never came the act may be recorded: the words say to look first, so no second press */}
@@ -121,5 +130,29 @@ export function GroupAct({
         </Stack>
       </ConfirmModal>
     </>
+  );
+}
+
+/** How an act ended when something is left to read: open until it is closed, whatever became of the group meanwhile. */
+export function ActOutcome({ outcome: o, onClose }: { outcome: Outcome; onClose: () => void }) {
+  return (
+    <ConfirmModal opened onClose={onClose} title={o.title}>
+      <Stack gap="sm">
+        <StatusNotice tone="attention" title={o.heading} role="alert">
+          <Stack gap={4}>
+            {o.lines.map((line, i) => (
+              <Text size="sm" key={i}>
+                {line}
+              </Text>
+            ))}
+          </Stack>
+        </StatusNotice>
+        <Group justify="flex-end">
+          <Button onClick={onClose} data-autofocus>
+            Done
+          </Button>
+        </Group>
+      </Stack>
+    </ConfirmModal>
   );
 }

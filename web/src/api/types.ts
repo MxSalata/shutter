@@ -398,6 +398,21 @@ export interface CaseDetail extends CaseSummary {
   handEntry?: { offered: boolean; why?: string };
 }
 
+/**
+ * What Group Watch saw of the patient's registrations at a receiver (CONTRACTS 21.1, `Note`): a word, header ids and times,
+ * never an identifier. A word this page does not know says nothing.
+ */
+export interface SeenRegistration {
+  word?: 'failed' | 'accepted' | 'none' | 'not_read' | 'second_number' | string | null;
+  headerId?: string | null;
+  at?: string | null;
+  /** How far back it read. */
+  since?: string | null;
+  /** A message with the same NHS number and another hospital number. */
+  secondHeaderId?: string | null;
+  secondAt?: string | null;
+}
+
 /** One group a case's message is in (CONTRACTS 21.4). */
 export interface CaseGroup {
   id: string;
@@ -407,6 +422,9 @@ export interface CaseGroup {
   label?: string | null;
   openCount: number;
   listed: number;
+  /** The cause of the rule, and what was seen of the patient's registrations: shown from a server that sends them. */
+  cause?: string | null;
+  seen?: SeenRegistration | null;
 }
 
 /**

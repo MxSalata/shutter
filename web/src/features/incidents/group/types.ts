@@ -1,5 +1,7 @@
 /** The groups as the routes give them (CONTRACTS 21.4): messages that share a problem. Null where nothing has filled a field. */
 
+import type { SeenRegistration } from '@/api/types';
+
 export type GroupKind = 'cause' | 'no_answer' | 'no_case';
 
 export interface MessageGroup {
@@ -39,21 +41,6 @@ export interface MessageGroup {
   acts: string[];
 }
 
-/**
- * What Group Watch saw of the patient's registrations at this receiver (CONTRACTS 21.1, `Note`): a word, header ids and
- * times, never an identifier. A word this page does not know says nothing.
- */
-export interface SeenRegistration {
-  word?: 'failed' | 'accepted' | 'none' | 'not_read' | 'second_number' | string | null;
-  headerId?: string | null;
-  at?: string | null;
-  /** How far back it read. */
-  since?: string | null;
-  /** A message with the same NHS number and another hospital number. */
-  secondHeaderId?: string | null;
-  secondAt?: string | null;
-}
-
 export interface GroupMessage {
   namespace: string;
   headerId: string;
@@ -89,13 +76,17 @@ export interface MessageGroupList {
   parts: GroupPart[];
 }
 
-/** What a `close_cases` did, beside the group it answers: the cases asked to close, and those it left. */
+/** What a `close_cases` did, beside the group it answers: the linked cases asked to close, and the unfinished ones not asked. */
 export interface Closing {
   asked: number;
   left: number;
 }
 
-export type GroupActAnswer = MessageGroup & { closing?: Closing | null };
+/**
+ * The group after an act, with what the act did beside it: `closing` for `close_cases`; `notDone` for `handled_by_hand`, a
+ * sentence for each thing that did not follow the record, which stands all the same.
+ */
+export type GroupActAnswer = MessageGroup & { closing?: Closing | null; notDone?: string[] | null };
 
 /** One message type's answers over the last seven days; null where nothing was measured. */
 export interface AnswerType {
@@ -103,6 +94,7 @@ export interface AnswerType {
   /** Whether the site profile waits for an answer to it. */
   listed: boolean;
   sent: number | null;
+  /** Every answer, the refusals too. */
   answered: number | null;
   refused: number | null;
   unanswered: number | null;
@@ -134,7 +126,7 @@ export interface ReceiverAnswers {
   unmatchedHeaders: string[];
   suggestedLimitMinutes: number | null;
   /** The second answers on one connection, which the engine throws away. */
-  secondAnswers?: { count: number | null; lastAt?: string | null; canTell: boolean } | null;
+  secondAnswers?: { count: number | null; lastAt?: string | null; canTell: boolean | null } | null;
 }
 
 export interface AnswersView {

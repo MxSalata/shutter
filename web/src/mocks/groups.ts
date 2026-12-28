@@ -25,8 +25,10 @@ export interface GroupsMock {
   members?: Record<string, GroupMessage[]>;
   events?: Record<string, MessageGroupDetail['events']>;
   answers?: AnswersView;
-  /** Cases a person or the workflow still holds (waiting for an approval, moving): `close_cases` leaves them. */
+  /** Cases a person or the workflow still holds (waiting for an approval, moving): no act closes them. */
   heldCases?: string[];
+  /** Cases asked to close: the workflow closes them a moment later, and their messages settle with them. */
+  askedCases?: string[];
 }
 
 let state: GroupsMock | null = null;
@@ -36,10 +38,19 @@ export function mockGroups(next: GroupsMock | null) {
   state = next ? structuredClone(next) : null;
 }
 
-/** For tests: the group moved on under the reader (another message, another person), so its version is one later. */
-export function moveGroupOn(id: string, changes: Partial<MessageGroup> = {}) {
+/**
+ * For tests: the group moved on under the reader (another message, another person), so its version is one later; with
+ * `message`, what became of the one it names by its header.
+ */
+export function moveGroupOn(
+  id: string,
+  changes: Partial<MessageGroup> = {},
+  message?: Partial<GroupMessage> & { headerId: string },
+) {
   const g = state?.groups.find((x) => x.id === id);
   if (g) Object.assign(g, changes, { version: g.version + 1 });
+  const m = message && state?.members?.[id]?.find((x) => x.headerId === message.headerId);
+  if (m) Object.assign(m, message);
 }
 
 const refuse = (status: number, code: string, detail: string, more: object = {}) =>
@@ -128,25 +139,44 @@ export function groupHandlers({
         return HttpResponse.json(g);
       }
       if (body.act === 'close_cases') {
-        const linked = members.filter((m) => m.state === 'open' && m.caseId);
-        const asked = linked.filter((m) => !state!.heldCases?.includes(m.caseId!)).slice(0, CASES_A_CALL);
-        for (const m of asked) Object.assign(m, { state: 'closed', by: who(), stateAt: stamp(), acts: [] });
-        g.openCount -= asked.length;
-        g.version += 1;
-        note(g.id, 'close_cases', `${asked.length} cases asked to close: ${words}`);
-        return HttpResponse.json({
-          ...g,
-          closing: { asked: asked.length, left: linked.length - asked.length },
-        });
+        // The cases of the messages that are open or were typed in, less those asked before; nothing is written about a message
+        const linked = members
+          .filter((m) => m.caseId && ['open', 'handled_by_hand'].includes(m.state))
+          .map((m) => m.caseId!)
+          .filter((id) => !state!.askedCases?.includes(id));
+        const asked = linked.filter((id) => !state!.heldCases?.includes(id)).slice(0, CASES_A_CALL);
+        const left = linked.length - asked.length;
+        state.askedCases = [...(state.askedCases ?? []), ...asked];
+        const cases = `${asked.length} case${asked.length === 1 ? '' : 's'}`;
+        if (asked.length) note(g.id, 'close_cases', `${cases} asked to close, ${left} left: ${words}`);
+        return HttpResponse.json({ ...g, closing: { asked: asked.length, left } });
       }
       const m = members.find((x) => x.namespace === body.namespace && x.headerId === body.headerId);
-      if (!m) return refuse(404, 'not_found', `No message ${String(body.headerId)} in group ${g.id}`);
-      if (m.state !== 'open') return refuse(409, 'wrong_state', `Message ${m.headerId} is ${m.state}`);
+      if (!m) return refuse(400, 'bad_request', 'namespace and headerId must name a message of this group');
+      if (m.state === 'handled_by_hand') {
+        const [day, time] = (m.stateAt ?? stamp()).split('T');
+        const when = `${day} at ${time.slice(0, 5)} UTC`;
+        return refuse(409, 'wrong_state', `Already recorded by ${m.by} on ${when}`);
+      }
+      if (m.state !== 'open') {
+        const ended = `This message has ended in the group already: ${m.state.replace(/_/g, ' ')}`;
+        return refuse(409, 'wrong_state', ended);
+      }
       Object.assign(m, { state: 'handled_by_hand', by: who(), stateAt: stamp(), acts: [] });
       g.openCount -= 1;
       g.version += 1;
-      note(g.id, 'handled_by_hand', `Header ${m.headerId}: ${words}`);
-      return HttpResponse.json(g);
+      const control = m.controlId ? `, control id ${m.controlId}` : '';
+      note(g.id, 'handled_by_hand', `header ${m.headerId}${control}: ${words}`);
+      // The record stands; a case that waits for an approval stays open, and the answer says so
+      const held = m.caseId && state.heldCases?.includes(m.caseId);
+      return HttpResponse.json({
+        ...g,
+        notDone: held
+          ? [
+              `Case ${m.caseId} is not closed: it is waiting for an approval, so its plan has to be decided first.`,
+            ]
+          : [],
+      });
     }),
     http.get(`${BASE}/answers`, () => {
       if (!state) return notInTrial('Answers are read');

@@ -1,13 +1,14 @@
+import type { SeenRegistration } from '@/api/types';
 import { answerLost, describeError, isApiError } from '@/lib/errors';
 import { formatDay, formatInt, formatZonedTime, plural } from '@/lib/format';
 import type { Status } from '@/lib/tone';
 import type {
   AnswerType,
   Closing,
+  GroupActAnswer,
   GroupMessage,
   MessageGroup,
   ReceiverAnswers,
-  SeenRegistration,
 } from './types';
 
 /*
@@ -30,7 +31,8 @@ export function moment(iso: string | null | undefined): string {
 /** Text that starts lower case after a colon, unless it opens with a name or a code (two capitals, a digit). */
 const afterColon = (t: string) => (/^[A-Z][a-z]/.test(t) ? `${t[0].toLowerCase()}${t.slice(1)}` : t);
 
-const fullStop = (t: string) => (/[.!?…]$/.test(t) ? t : `${t}.`);
+/** The server's own sentence with its full stop, which some come without. */
+export const fullStop = (t: string) => (/[.!?…]$/.test(t) ? t : `${t}.`);
 
 const KIND_LABEL: Record<string, string> = {
   cause: 'One cause',
@@ -178,7 +180,7 @@ export function closingLine({ asked, left }: Closing): string {
     asked > 0
       ? `${plural(asked, 'case')} ${asked === 1 ? 'is' : 'are'} being closed as handled by hand.`
       : 'No case could be closed now.';
-  if (left <= 0) return done;
+  if (left <= 0) return asked > 0 ? `${done} None is left.` : done;
   const rest = `${formatInt(left)} ${left === 1 ? 'is' : 'are'} left`;
   return left > 1 && asked > 0
     ? `${done} ${rest}: close again for the next ones. One that ${HELD} is never closed from here.`
@@ -205,7 +207,14 @@ export interface ActWords {
   hint: string;
   go: string;
   /** What is said once it went through, on a card that may be gone by then; null where the card itself says it. */
-  done: { title: string; message: string } | null;
+  done: ((answer: GroupActAnswer) => Said) | null;
+}
+
+export interface Said {
+  title: string;
+  message: string;
+  /** What did not follow, for a person to do: said where the act was asked, and until it is closed. */
+  left?: { heading: string; lines: string[] };
 }
 
 export function closeWords(g: MessageGroup): ActWords {
@@ -220,7 +229,10 @@ export function closeWords(g: MessageGroup): ActWords {
     field: 'Why it is closed',
     hint: 'Recorded on the group under your name, and shown on the next one',
     go: 'Close the group',
-    done: { title: 'Group closed', message: `${g.receiver}: nothing was sent, and no case was closed.` },
+    done: () => ({
+      title: 'Group closed',
+      message: `${g.receiver}: nothing was sent, and no case was closed.`,
+    }),
   };
 }
 
@@ -254,10 +266,19 @@ export function typedInWords(m: GroupMessage): ActWords {
     field: 'What was checked, and with whom',
     hint: 'Recorded on the group and the message under your name',
     go: 'Record it',
-    done: {
+    // The record stands whatever failed after it (a case that waits for an approval, say), so both are said
+    done: ({ notDone }) => ({
       title: `${capital(controlOf(m))}: typed in by hand`,
       message: 'Recorded. Shutter will not send it.',
-    },
+      ...(notDone?.length
+        ? {
+            left: {
+              heading: 'Recorded, with something left to do',
+              lines: [`Shutter will not send ${controlOf(m)}.`, ...notDone.map(fullStop)],
+            },
+          }
+        : {}),
+    }),
   };
 }
 
@@ -265,10 +286,10 @@ export function typedInWords(m: GroupMessage): ActWords {
 export function actRefusal(e: unknown): string {
   if (answerLost(e))
     return `No answer came back (${describeError(e)}), so this page can't tell whether it was recorded. Close this and look at the group once it is read again: it shows what was recorded.`;
-  if (!isApiError(e)) return 'Nothing was changed: the server could not be reached.';
+  if (!isApiError(e)) return 'Nothing was changed. The server could not be reached.';
   if (e.code === 'version_changed')
-    return 'Nothing was changed: the group moved on since you read it. It has been read again: check what it shows now, then try again.';
-  return `Nothing was changed: ${fullStop(e.detail || describeError(e))}`;
+    return 'Nothing was changed. The group moved on since you read it. It has been read again: check what it shows now, then try again.';
+  return `Nothing was changed. ${fullStop(e.detail || describeError(e))}`;
 }
 
 // ---- the answers ----
@@ -368,7 +389,8 @@ export function secondAnswersLine(a: Pick<ReceiverAnswers, 'secondAnswers'>): st
     return `This receiver sends a second answer that the engine throws away. Shutter cannot read it. ${formatInt(s.count)} so far${
       s.lastAt ? `, the last on ${moment(s.lastAt)}` : ''
     }.`;
-  if (s && !s.canTell)
+  // Null: nothing has looked yet, which is no answer either way
+  if (s?.canTell === false)
     return "Shutter can't tell whether this receiver sends a second answer on the connection.";
   return '';
 }

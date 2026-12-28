@@ -87,7 +87,14 @@ function ReceiverCard({ answers: a }: { answers: ReceiverAnswers }) {
   );
 }
 
-const COLUMNS = ['Message type', 'Sent', 'Answered', 'Refused', 'No answer yet', 'How long answers took'];
+const COLUMNS = [
+  'Message type',
+  'Sent',
+  'Answered',
+  'Of them refused',
+  'No answer yet',
+  'How long answers took',
+];
 
 function Types({ types, waiting }: { types: AnswerType[]; waiting: boolean }) {
   return (
@@ -115,7 +122,7 @@ function Types({ types, waiting }: { types: AnswerType[]; waiting: boolean }) {
               </StackTable.Th>
               <StackTable.Td data-label="Sent">{countOf(t.sent)}</StackTable.Td>
               <StackTable.Td data-label="Answered">{countOf(t.answered)}</StackTable.Td>
-              <StackTable.Td data-label="Refused">{countOf(t.refused)}</StackTable.Td>
+              <StackTable.Td data-label="Of them refused">{countOf(t.refused)}</StackTable.Td>
               <StackTable.Td data-label="No answer yet">{countOf(t.unanswered)}</StackTable.Td>
               <StackTable.Td data-label="How long answers took">{answerTimes(t)}</StackTable.Td>
             </StackTable.Tr>

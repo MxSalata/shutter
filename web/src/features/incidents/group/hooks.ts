@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, seg } from '@/api/client';
+import { createContext } from 'react';
+import { api, newIdempotencyKey, seg } from '@/api/client';
 import { isApiError } from '@/lib/errors';
 import type { AnswersView, GroupActAnswer, MessageGroupDetail, MessageGroupList } from './types';
 
@@ -58,12 +59,6 @@ export function useLinkedGroup(id: string) {
   });
 }
 
-/** Asks whether a group is still among the open ones, as the list was last read. */
-export function useIsListed(id: string) {
-  const client = useQueryClient();
-  return () => !!client.getQueryData<MessageGroupList | null>(KEY)?.items.some((g) => g.id === id);
-}
-
 export interface GroupActBody {
   act: 'close' | 'close_cases' | 'handled_by_hand';
   /** The version of the group as it was read. */
@@ -74,16 +69,43 @@ export interface GroupActBody {
   headerId?: string;
 }
 
+/** How an act ended, where a person still has something to read: `lines` are the server's sentences or this page's. */
+export interface Outcome {
+  title: string;
+  heading: string;
+  lines: string[];
+}
+
+/** Says an outcome in a dialog of the section's own, which stays although the row or the card it was asked on has gone. */
+export const TellOutcome = createContext<(outcome: Outcome) => void>(() => {});
+
+/** The version a refusal says the group has moved on to; undefined for every other error. */
+const movedTo = (e: unknown) =>
+  isApiError(e) && e.code === 'version_changed'
+    ? (e.body as { currentVersion?: number }).currentVersion
+    : undefined;
+
 /**
  * An act on a group (CONTRACTS 21.4). A refusal because the group moved on ends only once the group has been read again, so
- * the page can say that it was, and the next try names the version the reader now sees.
+ * the page can say that it was, and the next try names the version the reader now sees. What is recorded of one message holds
+ * whatever joined its group meanwhile, and a busy group moves with each one, so that is sent once more by itself: the server
+ * still refuses a message that has ended.
  */
 export function useGroupAct(id: string) {
   const client = useQueryClient();
   const readAgain = () => client.invalidateQueries({ queryKey: KEY });
   return useMutation({
-    mutationFn: ({ idempotencyKey, ...body }: GroupActBody & { idempotencyKey: string }) =>
-      api.post<GroupActAnswer>(`/groups/${seg(id)}/acts`, body, { idempotencyKey }),
+    mutationFn: async ({ idempotencyKey, ...body }: GroupActBody & { idempotencyKey: string }) => {
+      const send = (act: GroupActBody, key: string) =>
+        api.post<GroupActAnswer>(`/groups/${seg(id)}/acts`, act, { idempotencyKey: key });
+      try {
+        return await send(body, idempotencyKey);
+      } catch (e) {
+        const version = body.act === 'handled_by_hand' ? movedTo(e) : undefined;
+        if (version === undefined) throw e;
+        return await send({ ...body, version }, newIdempotencyKey());
+      }
+    },
     onSuccess: async (_answer, { act }) => {
       // The cases it closes move on their own page and list
       if (act !== 'close')

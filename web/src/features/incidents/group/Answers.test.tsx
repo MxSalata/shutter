@@ -52,7 +52,7 @@ describe('the answers of a receiver', () => {
         .map((c) => c.textContent),
     ).toEqual([
       '1,240',
-      '1,231',
+      '1,237',
       '6',
       '3',
       'half within 1 min 35 s, 95% within 40 min, 99% within 1 h 54 min, longest 4 h 12 min',
@@ -119,6 +119,20 @@ describe('the answers of a receiver', () => {
     expect(await of('Lab')).toHaveTextContent(
       'This receiver sends a second answer that the engine throws away. Shutter cannot read it. 14 so far, the last on 2 Jan 2025 14:10.',
     );
+  });
+
+  it('say when a second answer could not be seen, and nothing about one before Shutter has looked', async () => {
+    const second = (canTell: boolean | null) => ({ count: null, lastAt: null, canTell });
+    show({
+      answers: answersOf(
+        sampleAnswers({ secondAnswers: second(false) }),
+        sampleAnswers({ receiver: 'Imaging', secondAnswers: second(null) }),
+      ),
+    });
+    expect(await of('Lab')).toHaveTextContent(
+      "Shutter can't tell whether this receiver sends a second answer on the connection.",
+    );
+    expect(await of('Imaging')).not.toHaveTextContent('second answer');
   });
 
   it('name the headers of the answers that matched nothing, one click away', async () => {

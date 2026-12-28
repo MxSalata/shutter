@@ -160,7 +160,9 @@ describe('a message’s state', () => {
 
 describe('after closing cases', () => {
   it('says how many were asked for and how many are left, and what those wait for', () => {
-    expect(closingLine({ asked: 200, left: 0 })).toBe('200 cases are being closed as handled by hand.');
+    expect(closingLine({ asked: 200, left: 0 })).toBe(
+      '200 cases are being closed as handled by hand. None is left.',
+    );
     expect(closingLine({ asked: 1, left: 1 })).toBe(
       '1 case is being closed as handled by hand. 1 is left: one that waits for an approval or is still moving is never closed from here.',
     );
@@ -176,16 +178,16 @@ describe('after closing cases', () => {
 describe('a refused act, in words', () => {
   it('says that the group moved on and was read again', () => {
     expect(actRefusal(refusal(409, 'version_changed'))).toBe(
-      'Nothing was changed: the group moved on since you read it. It has been read again: check what it shows now, then try again.',
+      'Nothing was changed. The group moved on since you read it. It has been read again: check what it shows now, then try again.',
     );
   });
 
   it('keeps the server’s words for the rest, and never calls a lost answer a refusal', () => {
     expect(actRefusal(refusal(409, 'wrong_state', 'Group 7 is closed'))).toBe(
-      'Nothing was changed: Group 7 is closed.',
+      'Nothing was changed. Group 7 is closed.',
     );
     expect(actRefusal(refusal(409, 'not_offered', 'Recorded already by A. Smith on 3 Jan'))).toBe(
-      'Nothing was changed: Recorded already by A. Smith on 3 Jan.',
+      'Nothing was changed. Recorded already by A. Smith on 3 Jan.',
     );
     expect(actRefusal(new ApiError({ status: 0, method: 'POST', path: '/x', body: 'offline' }))).toMatch(
       /^No answer came back .*can't tell whether it was recorded/,
