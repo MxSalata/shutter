@@ -46,8 +46,15 @@ ClassMethod DueFor(ns As %String) As %DynamicArray
     Quit ##super($SELECT(ns = $NAMESPACE: "UNITNS", 1: ns))
 }
 
+/// The namespaces the onboarding wired.
+ClassMethod Onboarded() As %List
+{
+    Quit $GET(^||Notices("onboarded"))
+}
+
 ClassMethod Route(ns As %String, Output why As %String) As %String
 {
+    Set ^||Notices("asked") = $GET(^||Notices("asked")) _ $LISTBUILD(ns)
     Set why = $GET(^||Notices("why"))
     Quit:ns="" "mail"
     Quit $GET(^||Notices("route", ns), "alert")
