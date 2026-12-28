@@ -29,6 +29,17 @@ Method TestOptionsAreChecked()
     Set o = $CLASSMETHOD(api, "CleanOptions", {"document_receivers": "Results Out"}, .problem)
     Do $$$AssertEquals(problem, "", "the document receivers are one of the options the plan reads")
     Do $$$AssertEquals(o."document_receivers", "Results Out", "and are kept")
+    Set o = $CLASSMETHOD(api, "CleanOptions", {"answer_feeds": {"Lab Answers": "Lab Out,Lab Two Out", "Path Answers": "Path Out"}}, .problem)
+    Do $$$AssertEquals(problem, "", "the answer feeds are the one option that is an object")
+    Do $$$AssertEquals($SELECT($ISOBJECT(o."answer_feeds"): o."answer_feeds".%ToJSON(), 1: ""), {"Lab Answers": "Lab Out,Lab Two Out", "Path Answers": "Path Out"}.%ToJSON(), "and are kept")
+    Set o = $CLASSMETHOD(api, "CleanOptions", {"answer_feeds": {}}, .problem)
+    Do $$$AssertTrue((problem = "") && 'o.%IsDefined("answer_feeds"), "none named is as if not given")
+    For feeds = {"Lab Answers": {"receiver": "Lab Out"}}, {"Lab Answers": ["Lab Out"]}, {"Lab Answers": 5}, {"Lab Answers": true}, ["Lab Answers"], "Lab Answers" {
+        Do $CLASSMETHOD(api, "CleanOptions", {"answer_feeds": (feeds)}, .problem)
+        Do $$$AssertTrue(problem [ "answer_feeds", "any other shape is refused: " _ problem)
+    }
+    Do $CLASSMETHOD(api, "CleanOptions", {"receivers": {"Lab Out": "x"}}, .problem)
+    Do $$$AssertTrue(problem [ "receivers", "and an object for another option still is: " _ problem)
     Do $CLASSMETHOD(api, "CleanOptions", {"recievers": "LIMS Out"}, .problem)
     Do $$$AssertTrue(problem [ "recievers", "a misspelt one is named: " _ problem)
     Do $CLASSMETHOD(api, "CleanOptions", [1], .problem)
@@ -50,6 +61,9 @@ Method TestDigestFollowsThePlanAndItsOptions()
     Do $$$AssertNotEquals($CLASSMETHOD(api, "Digest", other, {"receivers": "A", "credential": "C"}), one, "an action more does")
     Set warned = {"production": "P", "actions": [{"do": "add_forwarder", "says": "Add"}], "warnings": ["New"], "todo": ["Credential"]}
     Do $$$AssertNotEquals($CLASSMETHOD(api, "Digest", warned, {"receivers": "A", "credential": "C"}), one, "a warning more does")
+    Set fed = $CLASSMETHOD(api, "Digest", plan, {"answer_feeds": {"A In": "A Out", "B In": "B Out"}})
+    Do $$$AssertEquals($CLASSMETHOD(api, "Digest", plan, {"answer_feeds": {"B In": "B Out", "A In": "A Out"}}), fed, "the feeds' order does not matter")
+    Do $$$AssertNotEquals($CLASSMETHOD(api, "Digest", plan, {"answer_feeds": {"A In": "B Out", "B In": "A Out"}}), fed, "which feed answers for which receiver does")
 }
 
 /// The list takes off Shutter's own namespace, the instance's and those already watched.

@@ -233,4 +233,140 @@ Method TestAReceiverItemNeedsAnApi()
     Do $$$AssertEquals($DATA(^Shutter.Config("receiverItems", "Nobody Out")), 0, "and nothing was recorded")
 }
 
+/// What Read gives of a production with two lab connectors and a feed of answers, with the settings a stock service has.
+ClassMethod Lab(feed As %DynamicObject = "") As %DynamicObject
+{
+    Set service = {"name": "Lab Answers", "class": "EnsLib.HL7.Service.TCPService", "kind": "hl7_service", "enabled": true, "targets": "Lab Rule", "ignore_inbound_ack": true, "ack_mode": "Immed"}
+    If $ISOBJECT(feed) { Set it = feed.%GetIterator() While it.%GetNext(.k, .v) { Do service.%Set(k, v, feed.%GetTypeOf(k)) } }
+    Set read = {"production": "Lab.Production", "items": [
+        {"name": "Lab Out", "class": "EnsLib.HL7.Operation.TCPOperation", "kind": "hl7_operation", "enabled": true},
+        {"name": "Lab Two Out", "class": "EnsLib.HL7.Operation.TCPOperation", "kind": "hl7_operation", "enabled": true},
+        {"name": "Lab Rule", "class": "EnsLib.HL7.MsgRouter.RoutingEngine", "kind": "router", "enabled": true}]}
+    Do read.items.%Push(service)
+    Quit read
+}
+
+/// The plan's three lists for one step, as Plan starts them.
+ClassMethod Empty() As %DynamicObject
+{
+    Quit {"production": "Lab.Production", "actions": [], "todo": [], "warnings": [], "error": ""}
+}
+
+/// The item that raises the notices: planned where the site has notices on and the production has none, and never twice.
+Method TestTheNoticeServiceIsPlanned()
+{
+    Set onb = "Shutter.Util.Onboard", read = ..Lab(), plan = ..Empty()
+    Do $CLASSMETHOD(onb, "PlanNotices", plan, read, 0, "Site Alerts")
+    Do $$$AssertEquals(plan.%ToJSON(), ..Empty().%ToJSON(), "notices off: nothing at all")
+    Do $CLASSMETHOD(onb, "PlanNotices", plan, read, 1, "Site Alerts")
+    Do $$$AssertEquals(plan.actions.%Size() _ "|" _ plan.todo.%Size() _ "|" _ plan.warnings.%Size(), "1|0|0", "one action")
+    Set a = plan.actions.%Get(0)
+    Do $$$AssertEquals(a.do _ "|" _ a.item _ "|" _ a.shutter, "add_notice_service|Shutter Notices|" _ $NAMESPACE, "the item, and the namespace it reads")
+    Do $$$AssertTrue((a.says [ "Shutter Notices") && (a.says [ "Lab.Production") && (a.says [ $NAMESPACE), a.says)
+    // Nobody hears Ens.Alert there: the notices take the other route, and the plan says so.
+    Set plan = ..Empty()
+    Do $CLASSMETHOD(onb, "PlanNotices", plan, read, 1, "")
+    Do $$$AssertTrue((plan.actions.%Size() = 1) && (plan.todo.%Size() = 1) && (plan.todo.%Get(0) [ "PassTo") && (plan.todo.%Get(0) [ "mail.to"), "nobody hears the alerts: " _ plan.todo.%ToJSON())
+    // The item is there, under whatever name.
+    Do read.items.%Push({"name": "Our Notices", "class": "Shutter.Intake.NoticeService", "kind": "other", "enabled": true})
+    Set plan = ..Empty()
+    Do $CLASSMETHOD(onb, "PlanNotices", plan, read, 1, "Site Alerts")
+    Do $$$AssertTrue(plan.actions.%Size() = 0, "there already: nothing to add")
+    // Another item has the name.
+    Set read = ..Lab(), plan = ..Empty()
+    Do read.items.%Push({"name": "Shutter Notices", "class": "EnsLib.HL7.Operation.FileOperation", "kind": "hl7_operation", "enabled": true})
+    Do $CLASSMETHOD(onb, "PlanNotices", plan, read, 1, "Site Alerts")
+    Do $$$AssertTrue((plan.actions.%Size() = 0) && (plan.warnings.%Get(0) [ "EnsLib.HL7.Operation.FileOperation"), "the name is taken: " _ plan.warnings.%ToJSON())
+}
+
+/// The process on a feed of answers: planned with what a person sets on the site's own service, and nothing when all is so.
+Method TestTheAnswerProcessIsPlanned()
+{
+    Set onb = "Shutter.Util.Onboard", plan = ..Empty()
+    Do $CLASSMETHOD(onb, "PlanAnswerFeeds", plan, ..Lab(), {"Lab Answers": " Lab Out, Lab Two Out "}, "Shutter Forwarder")
+    Do $$$AssertEquals(plan.actions.%Size() _ "|" _ plan.warnings.%Size(), "1|0", "one action: " _ plan.%ToJSON())
+    Set a = plan.actions.%Get(0)
+    Do $$$AssertEquals(a.do _ "|" _ a.item _ "|" _ a.service _ "|" _ a.receivers _ "|" _ a.target _ "|" _ a.lookback, "add_answer_process|Shutter Lab Answers|Lab Answers|Lab Out,Lab Two Out|Shutter Forwarder|5000", "the item and its settings")
+    Do $$$AssertTrue((a.says [ "Shutter Lab Answers") && (a.says [ "Lab Out, Lab Two Out"), a.says)
+    Set todo = plan.todo.%ToJSON()
+    Do $$$AssertTrue((todo [ "TargetConfigNames") && (todo [ "Shutter Lab Answers"), "by hand: the service's target: " _ todo)
+    Do $$$AssertTrue(todo [ "IgnoreInboundAck", "by hand: IgnoreInboundAck off")
+    Do $$$AssertTrue((todo [ "AckMode") && (todo [ "not tried"), "another AckMode is said, not called a fault")
+    // Applied, and the service set: nothing left.
+    Set read = ..Lab({"targets": "Lab Rule, Shutter Lab Answers", "ignore_inbound_ack": false, "ack_mode": "Never"})
+    Do read.items.%Push({"name": "Shutter Lab Answers", "class": "Shutter.Intake.AckProcess", "kind": "process", "enabled": true, "receiver": "Lab Out,Lab Two Out"})
+    Set plan = ..Empty()
+    Do $CLASSMETHOD(onb, "PlanAnswerFeeds", plan, read, {"Lab Answers": "Lab Out,Lab Two Out"}, "Shutter Forwarder")
+    Do $$$AssertEquals(plan.%ToJSON(), ..Empty().%ToJSON(), "a second time: nothing")
+    // Applied, and the service not touched yet: no second item, and the todo stays.
+    Set read = ..Lab(), plan = ..Empty()
+    Do read.items.%Push({"name": "Shutter Lab Answers", "class": "Shutter.Intake.AckProcess", "kind": "process", "enabled": true, "receiver": "Lab Out,Lab Two Out"})
+    Do $CLASSMETHOD(onb, "PlanAnswerFeeds", plan, read, {"Lab Answers": "Lab Out,Lab Two Out"}, "Shutter Forwarder")
+    Do $$$AssertTrue((plan.actions.%Size() = 0) && (plan.todo.%ToJSON() [ "IgnoreInboundAck"), "a second time before the hand work: " _ plan.%ToJSON())
+    // Other receivers than the item has are the item's setting to change.
+    Set plan = ..Empty()
+    Do $CLASSMETHOD(onb, "PlanAnswerFeeds", plan, read, {"Lab Answers": "Lab Out"}, "Shutter Forwarder")
+    Do $$$AssertTrue((plan.actions.%Size() = 0) && (plan.warnings.%ToJSON() [ "Receiver"), "other receivers: " _ plan.warnings.%ToJSON())
+}
+
+/// A production with an answer process of its own is left alone, and the plan says so.
+Method TestAnAnswerProcessOfTheSitesOwn()
+{
+    Set read = ..Lab({"targets": "Lab ACK Match", "ignore_inbound_ack": false, "ack_mode": "Never"}), plan = ..Empty()
+    Do read.items.%Push({"name": "Lab ACK Match", "class": "LabSite.AckProcess", "kind": "process", "enabled": true})
+    Do ##class(Shutter.Util.Onboard).PlanAnswerFeeds(plan, read, {"Lab Answers": "Lab Out"}, "Shutter Forwarder")
+    Do $$$AssertEquals(plan.actions.%Size() _ "|" _ plan.todo.%Size(), "0|0", "nothing is added and nothing asked")
+    Set said = plan.warnings.%Get(0)
+    Do $$$AssertTrue((said [ "Lab ACK Match") && (said [ "LabSite.AckProcess") && (said [ "left"), said)
+}
+
+/// What the option names has to be there, and a slip adds nothing.
+Method TestAnAnswerFeedThatIsNotThere()
+{
+    Set onb = "Shutter.Util.Onboard"
+    For row = "Lab Anwsers|Lab Out|Lab Anwsers", "Lab Answers|Lab Owt|Lab Owt", "Lab Answers|Lab Out,Lab Rule|Lab Rule", "Lab Answers| , |Lab Answers", "Lab Out|Lab Two Out|Lab Out" {
+        Set plan = ..Empty(), feeds = {}
+        Do feeds.%Set($PIECE(row, "|", 1), $PIECE(row, "|", 2))
+        Do $CLASSMETHOD(onb, "PlanAnswerFeeds", plan, ..Lab(), feeds, "Shutter Forwarder")
+        Do $$$AssertTrue((plan.actions.%Size() = 0) && (plan.warnings.%Size() = 1) && (plan.warnings.%Get(0) [ $PIECE(row, "|", 3)), row _ ": " _ plan.warnings.%ToJSON())
+    }
+    Set plan = ..Empty()
+    Do $CLASSMETHOD(onb, "PlanAnswerFeeds", plan, ..Lab(), {"Lab Answers": "Lab Out"}, "")
+    Do $$$AssertTrue((plan.actions.%Size() = 0) && (plan.warnings.%Get(0) [ "forwarder"), "no forwarder to hand a refusal to: " _ plan.warnings.%ToJSON())
+    // Not an object of words: the whole plan is refused, as any option that is no option.
+    For feeds = "Lab Answers", ["Lab Answers"], {"Lab Answers": ["Lab Out"]}, {"Lab Answers": 1}, {"Lab Answers": null} {
+        Do $$$AssertTrue($CLASSMETHOD(onb, "FeedsProblem", {"answer_feeds": (feeds)}) [ "answer_feeds", "refused: " _ $SELECT($ISOBJECT(feeds): feeds.%ToJSON(), 1: feeds))
+    }
+    Do $$$AssertEquals($CLASSMETHOD(onb, "FeedsProblem", {}) _ $CLASSMETHOD(onb, "FeedsProblem", {"answer_feeds": {}}) _ $CLASSMETHOD(onb, "FeedsProblem", {"answer_feeds": {"Lab Answers": "Lab Out"}}), "", "none, an empty one and a good one are not")
+}
+
+/// The Doctor checks afterwards what the plan asked for: the faults, and an AckMode nobody tried as a word and no fault.
+Method TestTheAnswerFeedsAreChecked()
+{
+    Set onb = "Shutter.Util.Onboard", item = {"name": "Shutter Lab Answers", "class": "Shutter.Intake.AckProcess", "kind": "process", "enabled": true, "receiver": "Lab Out"}
+    Set feeds = $CLASSMETHOD(onb, "AnswerFeeds", ..Lab(), .problems)
+    Do $$$AssertEquals(feeds.%Size() _ "|" _ problems.%Size(), "0|0", "a production with none")
+    Set read = ..Lab({"targets": "Shutter Lab Answers", "ignore_inbound_ack": false, "ack_mode": "Never"})
+    Do read.items.%Push(item)
+    Set feeds = $CLASSMETHOD(onb, "AnswerFeeds", read, .problems)
+    Do $$$AssertEquals(problems.%Size(), 0, "as the plan asked: no problem")
+    Do $$$AssertEquals(feeds.%Get(0).item _ "|" _ feeds.%Get(0).service _ "|" _ feeds.%Get(0).receivers _ "|" _ feeds.%Get(0).note, "Shutter Lab Answers|Lab Answers|Lab Out|", "and the feed is listed")
+    Set read = ..Lab({"targets": "Shutter Lab Answers", "ignore_inbound_ack": false, "ack_mode": "App"})
+    Do read.items.%Push(item)
+    Set feeds = $CLASSMETHOD(onb, "AnswerFeeds", read, .problems)
+    Do $$$AssertTrue((problems.%Size() = 0) && (feeds.%Get(0).note [ "not tried"), "another AckMode: " _ feeds.%ToJSON())
+    Set read = ..Lab({"targets": "Shutter Lab Answers"})
+    Do read.items.%Push(item)
+    Do $CLASSMETHOD(onb, "AnswerFeeds", read, .problems)
+    Do $$$AssertTrue((problems.%Size() = 1) && (problems.%Get(0) [ "IgnoreInboundAck"), "the engine drops the answers: " _ problems.%ToJSON())
+    Set read = ..Lab()
+    Do read.items.%Push(item)
+    Do $CLASSMETHOD(onb, "AnswerFeeds", read, .problems)
+    Do $$$AssertTrue((problems.%Size() = 1) && (problems.%Get(0) [ "TargetConfigNames"), "no service sends to it: " _ problems.%ToJSON())
+    Set read = ..Lab({"targets": "Shutter Lab Answers", "ignore_inbound_ack": false}), off = {}.%FromJSON(item.%ToJSON())
+    Do off.%Set("enabled", 0, "boolean"), read.items.%Push(off)
+    Do $CLASSMETHOD(onb, "AnswerFeeds", read, .problems)
+    Do $$$AssertTrue((problems.%Size() = 1) && (problems.%Get(0) [ "disabled"), "the item is off: " _ problems.%ToJSON())
+}
+
 }
