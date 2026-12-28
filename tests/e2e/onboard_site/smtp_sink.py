@@ -1,5 +1,5 @@
-"""A mail server for the rig: it takes every email and keeps each as a line of JSON. usage: smtp_sink.py PORT FILE. Run inside
-the container."""
+"""A mail server for the rig: it keeps every email as a line of JSON, and refuses any address that begins with "nobody".
+usage: smtp_sink.py PORT FILE. Run inside the container."""
 import email
 import email.policy
 import json
@@ -20,8 +20,12 @@ class Sink(socketserver.StreamRequestHandler):
                 return
             word = line.strip().upper()
             if word.startswith(b"RCPT"):
-                to.append(line.decode(errors="replace").split(":", 1)[1].strip().strip("<>"))
-                self.say("250 ok")
+                one = line.decode(errors="replace").split(":", 1)[1].strip().strip("<>")
+                if one.startswith("nobody"):
+                    self.say("550 no such mailbox here")
+                else:
+                    to.append(one)
+                    self.say("250 ok")
             elif word == b"DATA":
                 self.say("354 go on")
                 data = b""

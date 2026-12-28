@@ -210,7 +210,7 @@ def mails():
 
 
 def mail_of(number):
-    return until(lambda: [m for m in mails() if f"(notice {number})" in m["body"]], 60)
+    return [m for m in mails() if f"(notice {number})" in m["body"]]
 
 
 def edit(ns, production, lines):
@@ -374,6 +374,15 @@ if got:
     check("to the receiver's own address, with the text", got[0]["rcpt"] == ["bed.systems@example.nhs.uk"] and got[0]["body"].startswith(f"Shutter: 4 failed messages for Bed Mgmt Out have no case. See group {g} on the Incidents page. Sign in: {SIGN_IN} (notice {n['Num']})"), got)
     check("and why it came by email", "PAS has no item Shutter Notices that is on" in got[0]["body"] and "failures with no case" in got[0]["subject"], got)
 
+step("The mail server refuses the address: nobody is told, and it says so")
+profile_edit(lambda b: receiver(b, "Bed Mgmt Out")["mail"].update(to=["nobody@example.nhs.uk"]))
+g = group("cause", "Bed Mgmt Out", "PAS", 2, "r4", "duplicate")
+n = told("cause", "group:" + g, "mailed", "not_sent")
+check("not sent, by the server's word", n["State"] == "not_sent" and "The mail server refused" in n["Problem"] and mail_of(n["Num"]) == [], (n, mails()))
+error = until(lambda: "The mail server refused" in part().get("error", "") and part()["error"])
+check("the Incidents page says it", bool(error), part())
+profile_edit(lambda b: receiver(b, "Bed Mgmt Out")["mail"].update(to=["bed.systems@example.nhs.uk"]))
+
 step("Planned and applied again with notices on: one item more, and nothing the second time")
 for ns, reaches in (("PATHOLOGY", True), ("PAS", False)):
     p = onboard("Plan", ns)
@@ -439,7 +448,7 @@ check("enabled again: what opened meanwhile is noted, not told", n["State"] == "
 step("The approval is about to expire: told at half of its ten minutes, by the route PAS had by then")
 until(lambda: (notice("approval_expiring", "case:" + CASE) or {}).get("State") in ("raised", "mailed", "not_sent"), 420, 5)
 n = told("approval_expiring", "case:" + CASE, "raised", "mailed", "not_sent")
-check("one alert or one email", (n["State"], len(alerts("PAS", n.get("Num"))), len([m for m in mails() if f"(notice {n.get('Num')})" in m["body"]])) in (("raised", 1, 0), ("mailed", 0, 1)), (n, alerts("PAS"), mails()))
+check("one alert or one email", (n["State"], len(alerts("PAS", n.get("Num"))), len(mail_of(n.get("Num")))) in (("raised", 1, 0), ("mailed", 0, 1)), (n, alerts("PAS"), mails()))
 check("with the time it ends", bool(re.match(rf"Shutter: 1 approval for Bed Mgmt Out expires at \d\d:\d\d\. After that nothing is sent until a person acts\. {CASE}\. ", n["Words"])), n)
 
 # ---- an account the site has cut down ----
