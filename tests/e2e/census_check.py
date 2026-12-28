@@ -257,7 +257,10 @@ def marks():
 
 
 def hours_pass(hours):
-    """Every mark so many hours back, in place of the time going by."""
+    """Every mark so many hours back, in place of the time going by. A window ends ten seconds before now, so first the last thing
+    that happened has to be older than that, or it waits for the next window."""
+    last = max(sql_rows(ns, "SELECT MAX(TimeProcessed) AS T FROM Ens.MessageHeader", ["T"])[0][0] for ns in ("CENSUS", "CENWARD"))
+    until(lambda: iso(-20)[:19].replace("T", " ") > last[:19])
     at = iso(-3600 * hours - 20)
     session("SHUTTER", f'''For part="census","census-ns" {{ Set n="" For {{ Set n=$ORDER(^Shutter.Group("mark",part,n)) Quit:n=""  Set ^Shutter.Group("mark",part,n)="{at}" }} }}''')
     return at
