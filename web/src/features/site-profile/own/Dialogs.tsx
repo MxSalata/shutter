@@ -13,6 +13,8 @@ import { useTechnical } from '@/stores/appearance';
 import {
   changedWords,
   inForce,
+  isUnread,
+  UNREAD_WORDS,
   useDecide,
   usePropose,
   useProve,
@@ -22,6 +24,8 @@ import {
   type Action,
 } from './api';
 import { ProofTable } from './ProofTable';
+import { useResumeRead } from './resume';
+import { ResumeRead } from './ResumeRead';
 import { ACTION_WORDS, chipLabel, displacesWords, entryYaml } from './words';
 
 /**
@@ -103,7 +107,7 @@ function Summary({
 /**
  * Send an action for a second person's approval: activate the draft, retire or resume the active version. A passing
  * proof of the version's digest is needed first (the core refuses otherwise); a retirement's or a resumption's proof
- * is run here.
+ * is run here. A resumption also waits until the person has read which receivers changed kind since the suspension.
  */
 export function SendDialog({
   entry,
@@ -124,6 +128,7 @@ export function SendDialog({
   );
   const [proof, setProof] = useState<SiteEntryProofResult | null>(stored?.result ?? null);
   const [problem, setProblem] = useState('');
+  const read = useResumeRead(entry, action);
   const prove = useProve(entry.id);
   const propose = usePropose(entry.id);
   const busy = prove.isPending || propose.isPending;
@@ -160,6 +165,7 @@ export function SendDialog({
         ) : (
           <Text size="sm">No version to {action}.</Text>
         )}
+        <ResumeRead changes={read.changes} ticked={read.ticked} onTick={read.tick} offerTick={!locked} />
         {proof ? (
           <ProofTable proof={proof} />
         ) : (
@@ -201,11 +207,11 @@ export function SendDialog({
               </Button>
               <Button
                 loading={propose.isPending}
-                disabled={busy || !proof?.passed || !v}
+                disabled={busy || !proof?.passed || !v || !read.done}
                 onClick={() =>
                   v &&
                   propose.mutate(
-                    { action, version: v.version, digest: v.digest },
+                    { action, version: v.version, digest: v.digest, ...read.names },
                     {
                       onSuccess: () => {
                         notifications.show({
@@ -214,7 +220,8 @@ export function SendDialog({
                         });
                         onClose();
                       },
-                      onError: (e) => setProblem(changedWords(e, describeError(e))),
+                      onError: (e) =>
+                        setProblem(isUnread(e) ? UNREAD_WORDS : changedWords(e, describeError(e))),
                     },
                   )
                 }
@@ -232,8 +239,9 @@ export function SendDialog({
 /**
  * A second person's review of a waiting proposal, in the review dialog's shape: the summary, the proof it was made on,
  * the impact, the plans that will not complete under the old version, a reason, the optional safety reference, and
- * Approve and Reject. The author reads why they cannot approve their own; the core refuses it anyway (409
- * same_person), unless an IRIS administrator lifted the two-person rule, which the dialog then says.
+ * Approve and Reject. Approving a resumption waits for the approver's own tick on what changed at the receivers. The
+ * author reads why they cannot approve their own; the core refuses it anyway (409 same_person), unless an IRIS
+ * administrator lifted the two-person rule, which the dialog then says.
  */
 export function ApprovalDialog({
   entry,
@@ -253,6 +261,7 @@ export function ApprovalDialog({
   const [problem, setProblem] = useState('');
   const p = entry.proposal!;
   const action = p.action;
+  const read = useResumeRead(entry, action);
   const v = entry.versions.find((x) => x.version === p.version);
   const content = versionOf(entry, action)?.content;
   // The proof the approval stands on (the core's StandsOn): the one proposed on, or a newer one when that one went stale
@@ -292,6 +301,7 @@ export function ApprovalDialog({
         decision,
         reason: reason.trim(),
         ...(reference.trim() ? { safetyReference: reference.trim() } : {}),
+        ...(decision === 'approve' ? read.names : {}),
       },
       {
         onSuccess: (r) => {
@@ -312,7 +322,7 @@ export function ApprovalDialog({
             setProblem(`${describeError(e)}. Reject it, prove it again and send it again.`);
             return;
           }
-          setProblem(describeError(e));
+          setProblem(isUnread(e) ? UNREAD_WORDS : describeError(e));
         },
       },
     );
@@ -335,6 +345,7 @@ export function ApprovalDialog({
         </Text>
         <Text size="sm">{`Proposed by ${p.by}.`}</Text>
         <Summary entry={entry} action={action} version={p.version} digest={p.digest} content={content} />
+        <ResumeRead changes={read.changes} ticked={read.ticked} onTick={read.tick} offerTick={!locked} />
         {standsOn === '' ? (
           <Alert color="yellow" variant="light" data-testid="own-approval-stale">
             The proof it was proposed on is out of date, and no newer proof of this version passes: an
@@ -400,7 +411,7 @@ export function ApprovalDialog({
           {locked ? (
             <LockedSaveButton label="Approve" noteId={lockedId} />
           ) : (
-            <Button loading={decide.isPending} onClick={() => send('approve')}>
+            <Button loading={decide.isPending} disabled={!read.done} onClick={() => send('approve')}>
               Approve
             </Button>
           )}

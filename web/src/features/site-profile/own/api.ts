@@ -119,6 +119,8 @@ export interface Read {
   action: Action;
   version: number;
   digest: string;
+  /** For a resumption: the receivers whose changed kind the person read about (CONTRACTS 21.11). */
+  resumeChangesRead?: string[];
 }
 
 /** Sends an action for approval, naming the version and digest the dialog showed (409 digest_mismatch otherwise). */
@@ -127,6 +129,8 @@ export function usePropose(id: string) {
   return useMutation({
     mutationFn: (read: Read) => api.post<SiteEntryDetail>(`/site-entries/${seg(id)}/propose`, read),
     onSuccess: () => refresh(id),
+    // A receiver changed since the list was read: the entry is read again first, so the dialog then shows today's list
+    onError: (e) => (isUnread(e) ? refresh(id) : undefined),
   });
 }
 
@@ -137,6 +141,8 @@ export interface Decision {
   decision: 'approve' | 'reject';
   reason: string;
   safetyReference?: string;
+  /** For the approval of a resumption: the receivers whose changed kind the approver read about (CONTRACTS 21.11). */
+  resumeChangesRead?: string[];
 }
 
 /** The answer to an approval: the entry, with the new catalogue version and how many waiting plans it stopped. */
@@ -164,6 +170,13 @@ export function useSuspend(id: string) {
     onSettled: () => refresh(id),
   });
 }
+
+/** Whether a resumption was refused because its list of changed receivers is not the one that was read (21.11). */
+export const isUnread = (e: unknown) => isApiError(e) && e.code === 'resume_change_unread';
+
+/** What the dialogs then say, over today's list. */
+export const UNREAD_WORDS =
+  'What changed at the receivers has changed again since you opened this: read the list as it is now, then tick it.';
 
 /** The words for a refusal of a change made on what the person read: someone changed the entry since. */
 export function changedWords(e: unknown, fallback: string): string {

@@ -40,6 +40,11 @@ export interface SiteEntryDeps {
   /** The site profile's receivers and team ids, for R4. */
   receivers: () => string[];
   teams: () => string[];
+  /**
+   * The kind of each receiver the site profile names, by its name (current_state when it says none), for what changed
+   * while an entry was suspended (CONTRACTS 21.11). Without it nothing is ever listed.
+   */
+  kinds?: () => Record<string, string>;
 }
 
 interface Version {
@@ -82,6 +87,8 @@ interface Entry {
     proofId: string;
   };
   suspended?: { by: string; at: string; reason: string };
+  /** The receivers' kinds when it was suspended. */
+  kindsThen?: Record<string, string>;
   versions: Version[];
   proofs: Proof[];
   events: SiteEntryDetail['events'];
@@ -553,6 +560,62 @@ export function siteEntryHandlers(deps: SiteEntryDeps) {
     };
   }
 
+  /**
+   * As SiteEntry.ResumeChanges: each receiver whose kind is not what it was when the entry was suspended, or that was
+   * added or removed since, with what that does to the entry's pattern. The matcher reads a receiver the profile does
+   * not name as current_state.
+   */
+  function resumeChanges(e: Entry) {
+    const then = e.kindsThen;
+    const now = deps.kinds?.();
+    if (!then || !now) return [];
+    const { pattern, scope } = e.versions.find((v) => v.version === e.activeVersion)!.content;
+    return [...new Set([...Object.keys(now), ...Object.keys(then)])]
+      .filter((name) => then[name] !== now[name])
+      .map((receiver) => {
+        const stops = (kind = 'current_state') => (pattern.receiver_category ?? [kind]).includes(kind);
+        const was = stops(then[receiver]);
+        const outside = scope.receiver && !scope.receiver.includes(receiver);
+        return {
+          receiver,
+          from: then[receiver] ?? '',
+          to: now[receiver] ?? '',
+          change: outside || was === stops(now[receiver]) ? 'none' : was ? 'leaves' : 'enters',
+        };
+      });
+  }
+
+  /** As SiteEntry.ResumeRead: the refusal of a resumption whose changes were not all read, or what the history says was. */
+  function resumeRead(e: Entry, body: Record<string, unknown> | null): { refusal?: Response; words: string } {
+    const changes = resumeChanges(e);
+    const read = body?.resumeChangesRead;
+    const inWords = (list: typeof changes) =>
+      list
+        .map((c) => {
+          const kinds = !c.from
+            ? `added, ${c.to}`
+            : !c.to
+              ? `removed, was ${c.from}`
+              : `${c.from} to ${c.to}`;
+          return `${c.receiver} (${kinds})`;
+        })
+        .join('; ');
+    const unread = changes.filter((c) => !Array.isArray(read) || !read.includes(c.receiver));
+    if (unread.length)
+      return {
+        refusal: fail(
+          409,
+          'resume_change_unread',
+          `The site profile changed since ${e.id} was suspended, and a person has not read: ${inWords(unread)}. Send resumeChangesRead with the name of each receiver once a person has read this (CONTRACTS 21.11)`,
+          { resumeChanges: changes },
+        ),
+        words: '',
+      };
+    return {
+      words: changes.length ? `. Read what changed since the suspension: ${inWords(changes)}` : '',
+    };
+  }
+
   const shownState = (e: Entry): SiteEntryState => (e.state === 'draft' && e.proposal ? 'proposed' : e.state);
 
   function describe(e: Entry, full = false): SiteEntryItem | SiteEntryDetail {
@@ -590,7 +653,9 @@ export function siteEntryHandlers(deps: SiteEntryDeps) {
         ? { proposal: { ...e.proposal, standsOn: e.proposal.proofId ?? '', proofCurrent: true } }
         : {}),
       needsReview: false,
-      ...(e.state === 'suspended' && e.suspended ? { suspended: e.suspended } : {}),
+      ...(e.state === 'suspended' && e.suspended
+        ? { suspended: e.suspended, resumeChanges: resumeChanges(e) }
+        : {}),
       casesSent: sent,
       casesSent30: sent,
       createdBy: e.createdBy,
@@ -634,8 +699,12 @@ export function siteEntryHandlers(deps: SiteEntryDeps) {
     };
   }
 
-  const record = (e: Entry, kind: string, text: string, version?: number) => {
+  const note = (e: Entry, kind: string, text: string, version?: number) =>
     e.events.push({ at: stamp(), actor: deps.who(), kind, text, source: 'api', version });
+
+  /** An event of a change of the entry itself, which raises its revision as the core's Touch does. */
+  const record = (e: Entry, kind: string, text: string, version?: number) => {
+    note(e, kind, text, version);
     e.revision += 1;
     e.updatedAt = stamp();
   };
@@ -980,7 +1049,8 @@ export function siteEntryHandlers(deps: SiteEntryDeps) {
           );
         const result = run(e.id, v.version, v.content, action);
         const proofId = keep(e, v.version, v.digest, action, result);
-        record(e, 'proved', `Proof for ${action}: ${result.passed ? 'passed' : 'did not pass'}`, v.version);
+        // As the core: a proof is kept beside the entry and leaves it at its revision
+        note(e, 'proved', `Proof for ${action}: ${result.passed ? 'passed' : 'did not pass'}`, v.version);
         return HttpResponse.json({ ...result, proofId });
       }),
       http.post(`${BASE}/site-entries/:id/propose`, async ({ request, params }) => {
@@ -1020,6 +1090,8 @@ export function siteEntryHandlers(deps: SiteEntryDeps) {
             `No proof of this version's digest for ${action}: run the proof first`,
           );
         if (!proof.passed) return fail(409, 'no_proof', 'The latest proof of this digest did not pass');
+        const read = action === 'resume' ? resumeRead(e, body) : { words: '' };
+        if (read.refusal) return read.refusal;
         e.proposal = {
           action: action as 'activate',
           version: v.version,
@@ -1028,7 +1100,7 @@ export function siteEntryHandlers(deps: SiteEntryDeps) {
           at: stamp(),
           proofId: proof.id,
         };
-        record(e, 'proposed', `Proposed: ${action} version ${v.version}`, v.version);
+        record(e, 'proposed', `Proposed: ${action} version ${v.version}${read.words}`, v.version);
         return HttpResponse.json(describe(e, true));
       }),
       http.post(`${BASE}/site-entries/:id/approvals`, async ({ request, params }) => {
@@ -1084,6 +1156,8 @@ export function siteEntryHandlers(deps: SiteEntryDeps) {
             "The proof run again at approval did not answer as the proposal's did",
             { proof: again },
           );
+        const read = p.action === 'resume' ? resumeRead(e, body) : { words: '' };
+        if (read.refusal) return read.refusal;
         if (p.action === 'activate') {
           Object.assign(v, {
             status: 'approved',
@@ -1097,10 +1171,11 @@ export function siteEntryHandlers(deps: SiteEntryDeps) {
           e.state = 'active';
         } else e.state = p.action === 'retire' ? 'retired' : 'active';
         e.suspended = undefined;
+        e.kindsThen = undefined;
         e.proposal = undefined;
         generation += 1;
         keep(e, v.version, v.digest, p.action, again, 'approval');
-        record(e, 'approved', `Approved (${p.action}): ${reason}`, v.version);
+        record(e, 'approved', `Approved (${p.action}): ${reason}${read.words}`, v.version);
         return HttpResponse.json({
           ...describe(e, true),
           catalogueVersion: '',
@@ -1125,6 +1200,7 @@ export function siteEntryHandlers(deps: SiteEntryDeps) {
           });
         e.state = 'suspended';
         e.suspended = { by: deps.who(), at: stamp(), reason };
+        e.kindsThen = deps.kinds && { ...deps.kinds() };
         generation += 1;
         record(e, 'suspended', `Suspended: ${reason}`, e.activeVersion);
         return HttpResponse.json(describe(e, true));
