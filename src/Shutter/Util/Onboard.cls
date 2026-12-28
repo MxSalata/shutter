@@ -1113,6 +1113,8 @@ ClassMethod Remove(ns As %String, options As %DynamicObject = "") As %DynamicObj
         If $$$ISERR(sc) Set out.error = $SYSTEM.Status.GetErrorText(sc) Quit
         Set di = items.%GetIterator()
         While di.%GetNext(, .name) { Do out.removed.%Push("The item " _ name _ " of " _ production) }
+        Set di = ..StillNamed(..Read(ns, production).items, items).%GetIterator()
+        While di.%GetNext(, .line) { Do out.kept.%Push(line) }
         If renamed '= "" Do out.removed.%Push("The name " _ renamed _ ": the site's item is Ens.Alert again")
         Set di = alerts.%GetIterator()
         While di.%GetNext(, .name) { Do out.removed.%Push("AlertOnError on " _ name) }
@@ -1171,6 +1173,19 @@ ClassMethod Remove(ns As %String, options As %DynamicObject = "") As %DynamicObj
         Do out.%Set("ok", 1, "boolean")
     } Catch ex {
         Set out.error = ex.DisplayString()
+    }
+    Quit out
+}
+
+/// What still names an item that was taken off, one line each. A service's targets are the site's own setting, so they stay, and
+/// what the service takes in next has nowhere to go there until a person takes the name out.
+ClassMethod StillNamed(items As %DynamicArray, taken As %DynamicArray) As %DynamicArray
+{
+    Set out = [], it = items.%GetIterator()
+    While it.%GetNext(, .one) {
+        Continue:one.kind'="hl7_service"
+        Set targets = ..Names(one.targets), ti = taken.%GetIterator()
+        While ti.%GetNext(, .name) { If $LISTFIND(targets, name) Do out.%Push("The service " _ one.name _ " is yours and still names " _ name _ ", which is gone, in its TargetConfigNames: take that name out, or what the service takes in fails there") }
     }
     Quit out
 }
