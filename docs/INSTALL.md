@@ -1160,7 +1160,7 @@ From 1.6.0 Shutter can tell the alert process you already have that something wa
 Then plan and apply each watched namespace again (9.1, 9.2). The plan adds one item, `Shutter Notices`. Every 30 seconds it reads, in Shutter's namespace, what is due for
 its own, and raises each as an ordinary alert of your production, which goes where your alerts go. Its source is `Shutter Notices`, if your rules sort alerts by source:
 
-> Shutter: 2 cases for Lab wait for an approval. The first expires at 16:40. C-1042, C-1043. Sign in: https://shutter.example/shutter/ (notice 12)
+> Shutter: 2 cases for Lab wait for an approval. The first expires at 16:40. C-001042, C-001043. Sign in: https://shutter.example/shutter/ (notice 12)
 
 > Shutter: 9 failed messages for Lab have no case (4 when last told). See group 17 on the Incidents page. (notice 13)
 

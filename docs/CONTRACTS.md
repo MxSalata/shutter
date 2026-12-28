@@ -3922,7 +3922,7 @@ One notice covers what is due for one event, receiver **and namespace**, at most
 groups and the receivers that cannot be judged, and tells of them only after a day; an approval that waits is told. An open group is told again after 24 hours, only if it has grown. An incident's
 own `awaiting_approval` is not covered, nor an outage's, which has an email of its own.
 
-`Shutter.Store.Notice` holds one row per event and subject (`case:<id>`, `group:<id>`, `receiver:<name>`): `Receiver` (empty for a name the profile does not list), `Namespace`, `Number` (shared by the rows
+`Shutter.Store.Notice` holds one row per event and subject (`case:<id>`, `group:<id>`, `receiver:<name>`): `Receiver` (empty for a name the profile does not list), `Namespace` (empty for one that neither the profile nor the onboarding watches: a case's is the forwarder's word), `Number` (shared by the rows
 told together; a reset starts it again, so it is always read with `DueAt`), `Route`, `Text`, `DueAt`, `SentAt`, `Since` (when that wait for an approval began), `CountThen`, `Problem`, and `State`:
 
 | State | Means |

@@ -4,6 +4,84 @@ Versions follow `major.minor.patch`: a minor release for new features, a patch r
 updates. The version in both `module.xml` files (the one the package manager publishes) is always the version of the
 GitHub tag on the same commit; `scripts/check-versions.py` checks every place the version is written.
 
+## 1.6.0 (28 December 2026)
+
+Failures nobody sees, brought together: messages an application never answered, refusals with one cause, and failures
+with no case each become one group on the Incidents page, with who to call, and Shutter can tell the site's own alert
+process. **Everything in the first list is off until your site profile turns it on.** The gate and its policy version
+stay as they were. New tables (groups, their messages, what was sent, notices); two of the existing ones get
+an index, built at the upgrade, and a question's row one field. CONTRACTS 1.76.
+
+**Before you upgrade,** read "Upgrading to 1.6.0" in the install guide, section 8: it also says what to do first if you
+ever go back.
+
+**New, and off by default**
+
+- **Waiting for the application's answer.** Some receivers take a message at once, and their application answers later, on
+  a feed of its own. Shutter can now measure how long those answers take and, once you give it a limit, say when one is
+  late: one group a receiver, with who to call and a warning not to send the messages again unchecked. When it can't
+  tell, it says that instead (install guide, 9.9). The process for such a feed now comes with Shutter,
+  `Shutter.Intake.AckProcess`, where there was an example to copy: with it, a refusal of a message that had failed, was
+  sent again and was taken opens a case. A copy of the example keeps working as it did.
+- **Refusals with one cause, in one group.** Name a receiver's causes in the site profile, by the code it gives or by how
+  its words begin, and forty refusals for one missing test code are one group: who to call, the codes, since when, what
+  closed it last time, and the messages. Refusals no rule names share a group that counts their codes. For a patient the
+  receiver does not know, each message says whether Shutter saw an A28 or another registration go there, accepted or
+  failed, and how far back it looked; for two records under one NHS number, whether that number was also sent with
+  another hospital number. Shutter never says that no registration exists, and merges nothing. A group holds no number or
+  name of a patient and none of the receiver's words. With it on, a refused admission, appointment or document
+  notification also shows on its case what the receiver answered, as orders and results do (install guide, 9.12).
+- **The count of failures with no case, by itself.** Every 1 to 24 hours Shutter compares what failed in the engine with
+  its cases. What has none stands in one group a receiver, by header id, until a case opens or the receiver takes the
+  message after all. It also finds a failure whose report never reached Shutter and, if you ask for it, a message that a
+  router found not valid. A namespace that can't be read is said, never counted as none.
+- **Notices to the site's own alert process.** An approval that waits or is about to expire, a failure with no case,
+  messages with no answer in time, refusals with one cause: raised in the watched production by a new item, `Shutter
+  Notices`, for the alerts your team already reads, and sent by email where there is none (install guide, 9.11). They hold
+  case ids, counts and times, never a patient's identifier or what a message or a receiver said. In shadow mode none go.
+
+**Changed at once**
+
+- **A patient's number typed in a question is asked about first.** Before a typed question goes to a model, Shutter looks
+  for an NHS number, the case's own numbers and numbers of the site's own shape. If it sees one, nothing is sent until
+  the person changes the question or sends it as it is. It is a warning, not a filter: names, dates of birth and numbers
+  of another shape pass.
+- **A message typed in by hand is recorded where a person sees it:** when a case is closed or from a group, not only from
+  an outage. Shutter then does not send it again. One record a message, with who and when. The patient check counts it as
+  a newer message, so an outage does not offer that patient's older one over it.
+- **A suspended entry of the site's own is not resumed unread.** If another receiver's kind changed while the entry was
+  suspended, both people read what changed, and what it does to the entry, before it applies again.
+- **The email "a person is needed" is no longer lost.** When another email about the same receiver had gone less than ten
+  minutes before, it was dropped. It now waits, and goes if the outage still needs a person.
+- **The Site profile** asks about causes, later answers, failures with no case and notices (questions 17 to 20), and its
+  review says how many approvals a save cancels before you save.
+- **The onboarding plan checks the account your productions run under.** A production that holds one of Shutter's items
+  does not start where that account may not read Shutter's code. The plan names the role and the right it needs, and the
+  apply changes nothing until they are there. The apply can also add the process on an answer feed (`answer_feeds`).
+
+**Mended**
+
+- **A recovery write that was answered is not sent a second time.** When a restart fell between the receiver's answer and
+  the case hearing of it, the write went out again, and a receiver that refuses a repeat could leave the case saying
+  "refused" about a write it held. That was 1.5.3's known limit.
+- **What a model says of a case stays text.** A patient's name with a quote or a line feed in it made the model's plan
+  unreadable, and a value made for the purpose could have added a field to it.
+- **A patient's number joined to other text no longer reaches a model,** as in a file name or a control id
+  (`ADT_9991001026_001`). 1.5.3 mended that for the MCP publisher only.
+- **A sign-out the server did not confirm says so** on the sign-in page, with a button that tries again, and no page of
+  the app opens in that tab before somebody signs in. The browser forgot the person all the same, but on a shared
+  computer the session could still be open.
+- **A text made to be slow to search no longer holds up a published answer** (AI Hub build). A search has a limit, and
+  what was not searched is withheld.
+- When Shutter's own resend of a message did not get through either, that copy can be sent again. Before, it had to go by
+  hand.
+- A write refused by the recovery stop or by shadow mode no longer makes the receiver read as not answering.
+- A damaged row of a site's own entry, written again by itself, keeps who made it and when.
+- `upgrade_check.py` and `uninstall_check.py` wait for an instance that reads as running before it lets anyone sign on.
+
+**Known limits, not new:** a merge that waits in the receiver's own queue can't be seen from the engine: the group for
+failed merges says so. The limits page has the rest.
+
 ## 1.5.3 (28 December 2026)
 
 Mends to what Shutter says after a restart, to what its MCP publisher lets out, and to refusals on a receiver's own
