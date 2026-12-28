@@ -1104,7 +1104,8 @@ receiver's entry in the site profile asks for it, beside the `watch` it needs:
 ```
 
 1. **Start with no rules.** Every refusal from then on joins one group, which counts the codes the receiver gave. They show which rules to write. What
-   was refused before the switch stays as it is, one case each.
+   was refused before the switch stays as it is, one case each. A code is shown when it is one word with a digit or an underscore in it and fewer than six
+   digits. Anything else in that field could be a patient's number or name, so take it from the case. Of a document, only codes that your rules name are shown.
 2. **Then write the rules.** The first that fits wins. `code` is the receiver's ERR-3, whole. `phrase` is how MSA-3, ERR-7 or ERR-8 begins, in the same
    letters, up to the end of a word. With both given, both must fit. Shutter never searches the middle of a text, so take the words from a case and leave out
    the part that changes. A refusal the receiver's `duplicates` entry describes needs no rule.
@@ -1115,7 +1116,7 @@ at what was sent before, in the last seven days, about the patient of each refus
 
 | Cause | What the message then says |
 | --- | --- |
-| `patient_not_found` | Whether an A28, A31, A01, A04, A05 or A08 for the patient failed on its way there or was accepted, with its header. With none it says how far back Shutter read, never that there is none: the patient may have come with the go-live bulk load |
+| `patient_not_found` | Whether an A28, A31, A01, A04, A05 or A08 for the patient failed on its way there or was accepted, with its header. With none it says how far back Shutter read, never that there is none: the patient may have come with the go-live bulk load. Where a message could not be read in full it says that it can't tell |
 | `demographics_mismatch`, `merge_failed` | Whether the NHS number was also sent with another hospital number, naming the header and not the number. The receiver may have tried to merge the two by itself. Shutter merges and corrects nothing: the PAS team decides which record is right |
 
 Shutter sees a failed merge only when the receiver refuses the message. One that waits in the receiver's own queue can't be seen from here: check that queue too.
@@ -1124,13 +1125,14 @@ Shutter sees a failed merge only when the receiver refuses the message. One that
 cause opens a new group, which names the closed one. A group closes by itself when all its cases are closed.
 
 With the switch on, a refused admission or appointment (ADT, SIU) and a document notification (MDM T02) also show on their case what the receiver answered
-and what the engine holds, as orders and results do. A model is given none of that.
+and what the engine holds, as orders and results do. A model is given none of that. Of a restricted document (TXA-18), and of one whose message is no longer in
+the engine, only codes and places are shown: the receiver's words are in the Message Viewer.
 
 - **On a feed of its own** (9.9) the receiver's words are in the answer, so `app_ack` must be at least `measure`. Else those refusals join the group with no cause.
 - **Some refusals join no group:** one on a case that was first opened for another failure, and one whose delivery Shutter could not find in the engine within
   two minutes. The Doctor counts the second kind.
-- **What it reads:** while there are messages to look at, and every ten minutes at most, up to 5,000 headers of those items, for ten seconds at most, and of each
-  message MSH-9, PID-3 and MRG-1. It takes no lock and writes nothing in your namespace. The numbers are compared and not kept: a group holds your
+- **What it reads:** while there are messages to look at, and every ten minutes at most, up to 5,000 headers of those items, for about ten seconds at most, and of each
+  message MSH-9 and the first fifty numbers of PID-3 and MRG-1. It takes no lock and writes nothing in your namespace. The numbers are compared and not kept: a group holds your
   rule's label, a code, header and case numbers, and times.
 
 ## 10. What a watched namespace does not get
