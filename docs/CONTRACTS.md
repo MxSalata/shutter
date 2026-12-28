@@ -3857,7 +3857,8 @@ case whose `FailureOutcome` is `rejected` at a receiver that has it on is `Put` 
 `ruleId`, `cause`, `label` and `call` are the rule's; `runbook`, and `call` where the rule has none, the receiver's. With no rule that fits, `ruleId` and `cause` are empty: one
 group a receiver, which counts the codes. What is refused while the switch is off is in no group later.
 
-**The match.** `Match(reply, rules, duplicates)`, pure: the first rule that fits, or "". `reply` is as `ReplyWords` gives it. `code` equals an ERR-3; `phrase` is MSA-3, ERR-7 or ERR-8,
+**The match.** `Match(reply, rules, duplicates)`, pure: the first rule that fits, or "". `reply` is as `ReplyWords` gives it. `code` equals an ERR-3, or the code in an ERR-1 as HL7
+before 2.5 has it; `phrase` is MSA-3, ERR-7 or ERR-8,
 whole or from its beginning to the end of a word, in the same letters; with both given both must fit; MSA-1 is AE, AR, CE or CR. What the receiver is declared to say of a
 duplicate (`duplicates` with `behaviour` `refuses`) is tried first and gives the cause `duplicate` with the rule id `declared_duplicate`. That test is the resend's own
 (`EngineResend.Declared`) and answers as before: AE or AR, the code or the phrase, the phrase in MSA-3 only.
@@ -3866,7 +3867,7 @@ duplicate (`duplicates` with `behaviour` `refuses`) is tried first and gives the
 answer message, by `SentMessage.AnswerHeaderId`. A case whose delivery or answer is not there yet waits, that case alone, for two minutes. Then one without an answer joins the group with no
 rule, and one without a delivery joins none: the Doctor counts it. A case still `detected` with no outcome waits the same way.
 
-**The code.** `code` is the rule's, else the first ERR-3 that can be shown, since that field is the receiver's text and could hold a number or a name. It is one word with a digit or an underscore
+**The code.** `code` is the rule's, else the first ERR-3 (or ERR-1's code) that can be shown, since that field is the receiver's text and could hold a number or a name. It is one word with a digit or an underscore
 in it, has fewer than six digits whatever marks stand between them, and neither holds one of the case's own ids nor has its five digits in one, compared without marks. For a document's case (one with
 a document block, or an MDM) it is only a code that one of the receiver's rules names.
 
