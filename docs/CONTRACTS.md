@@ -3857,7 +3857,14 @@ case opened with; without either, or when there is a record, `offered` is false,
 ### 21.10 A patient's number in a question
 
 `POST /page-questions` and a free question of `POST /cases/{id}/questions` ask `Shutter.Util.QuestionCheck.Warning(text, case)` before anything is sent or stored. A sentence stops the
-question with 409 `patient_number_seen`; the same body with `sendAsTyped: true` goes on. The sentence never repeats the number. In this version nothing is flagged.
+question with 409 `patient_number_seen`; the same body with `sendAsTyped: true` goes on, and the question's row keeps that (`SentAsTyped`). The sentence never repeats the number.
+
+It finds an NHS number with a right check digit, alone or in groups; the case's own patient, visit and prior numbers as whole tokens, in any letter case and with other punctuation; and a number with the letters in front and
+the count of digits, six at least, that the patients' and visits' numbers of the last 200 cases with a patient's show (2,000 rows are read at most). Shutter's own ids, an IP address, a date, a time, a telephone number with its
+country code and a recent message's own id are let through. It can't see a name, a date of birth or a number of another shape, and the page says so by the box.
+
+There are two sentences. A case's own number, written as the case has it, doesn't reach the model: its view (14.3) puts a token in its place, and the sentence says that. Anything else would be sent as typed, and the sentence
+says that. A check that breaks lets the question go on, with one warning in the event log: the error's name and place, and nothing of the question.
 
 ### 21.11 A suspended site entry resumed
 

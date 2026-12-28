@@ -75,8 +75,12 @@ Method OnRequest(request As %Library.Persistent, Output response As %Library.Per
     If '$ISOBJECT(case) Set started.State = "failed", started.Error = "No case " _ request.CaseId Quit $$$OK
     If '$ISOBJECT(case.CurrentSnapshot) Set started.State = "failed", started.Error = "The case has no evidence yet; ask once it has been collected" Quit $$$OK
     Set sc = ##class(Shutter.Store.CaseQuestion).Create(case, request.Tier, request.Source, request.Text, request.AskedBy, request.Conversation, request.Turn, .q)
-    // Whether the asker may spend the model budget (v1.34): kept on the question, read when each agent request is built.
-    If $$$ISOK(sc) && $ISOBJECT(q) && 'request.LiveAllowed Set q.LiveAllowed = 0, sc = q.%Save()
+    // Whether the asker may spend the model budget (v1.34): kept on the question, read when each agent request is built. And
+    // whether they sent it as typed (CONTRACTS 21.10): kept for the record.
+    If $$$ISOK(sc) && $ISOBJECT(q) && ('request.LiveAllowed || request.SentAsTyped) {
+        Set q.LiveAllowed = ''request.LiveAllowed, q.SentAsTyped = ''request.SentAsTyped
+        Set sc = q.%Save()
+    }
     If $$$ISERR(sc) || '$ISOBJECT(q) Set started.State = "failed", started.Error = "The question could not be opened: " _ $SYSTEM.Status.GetErrorText(sc) Quit $$$OK
     Set ..QuestionId = q.QuestionId, ..Tier = q.Tier
     Set started.QuestionId = q.QuestionId, started.Conversation = q.Conversation, started.Turn = q.Turn, started.State = q.State
@@ -146,6 +150,7 @@ Method OnPageRequest(request As Shutter.Msg.PageQuestionRequest, Output response
     Set response = started
     Set context = ##class(Shutter.Util.Json).Parse(request.ContextJSON, .psc)
     Set sc = ##class(Shutter.Store.PageQuestion).Create(request.Page, request.Text, $SELECT($ISOBJECT(context): context, 1: {}), request.AskedBy, .q)
+    If $$$ISOK(sc) && $ISOBJECT(q) && request.SentAsTyped Set q.SentAsTyped = 1, sc = q.%Save()
     If $$$ISERR(sc) || '$ISOBJECT(q) Set started.State = "failed", started.Error = "The question could not be opened: " _ $SYSTEM.Status.GetErrorText(sc) Quit $$$OK
     Set ..QuestionId = q.QuestionId, ..Tier = "page"
     Set started.QuestionId = q.QuestionId, started.State = q.State

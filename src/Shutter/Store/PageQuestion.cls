@@ -30,6 +30,9 @@ Property AskedBy As %String(%JSONFIELDNAME = "askedBy", MAXLEN = 100);
 
 Index AskedByIdx On AskedBy;
 
+/// The asker's choice about a number seen in the question (CONTRACTS 21.10): 1 when they sent it as typed.
+Property SentAsTyped As %Boolean(%JSONFIELDNAME = "sentAsTyped") [ InitialExpression = 0 ];
+
 Property AskedAt As %String(%JSONFIELDNAME = "askedAt", MAXLEN = 30);
 
 Property AnsweredAt As %String(%JSONFIELDNAME = "answeredAt", MAXLEN = 30);
@@ -233,6 +236,9 @@ Storage Default
 </Value>
 <Value name="16">
 <Value>EnsMessageId</Value>
+</Value>
+<Value name="17">
+<Value>SentAsTyped</Value>
 </Value>
 </Data>
 <DataLocation>^Shutter.Store.PageQuestionD</DataLocation>

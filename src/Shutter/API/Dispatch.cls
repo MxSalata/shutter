@@ -2363,7 +2363,8 @@ ClassMethod CaseQuestionAsk(caseId As %String) As %Status
     }
     If (tier '= "explain") && (tier '= "board") Quit ..Fail("400 Bad Request", "bad_request", "tier must be explain or board")
     // A patient's number typed in the question (CONTRACTS 21.10): said before anything is sent, and the person decides.
-    If (source = "free") && '((body.%GetTypeOf("sendAsTyped") = "boolean") && body.sendAsTyped) {
+    Set asTyped = (source = "free") && (body.%GetTypeOf("sendAsTyped") = "boolean") && body.sendAsTyped
+    If (source = "free") && 'asTyped {
         Set warning = ##class(Shutter.Util.QuestionCheck).Warning(text, case)
         If warning '= "" Quit ..Fail("409 Conflict", "patient_number_seen", warning)
     }
@@ -2391,7 +2392,7 @@ ClassMethod CaseQuestionAsk(caseId As %String) As %Status
     }
     Set msg = ##class(Shutter.Msg.QuestionRequest).%New()
     Set msg.CaseId = case.CaseId, msg.Tier = tier, msg.Source = source, msg.Text = text
-    Set msg.Conversation = conversation, msg.Turn = turn, msg.AskedBy = ..User(), msg.LiveAllowed = liveAllowed
+    Set msg.Conversation = conversation, msg.Turn = turn, msg.AskedBy = ..User(), msg.LiveAllowed = liveAllowed, msg.SentAsTyped = asTyped
     Set sc = ##class(Ens.Director).CreateBusinessService("Shutter API", .service)
     If $$$ISERR(sc) || '$ISOBJECT(service) Quit ..Fail("503 Service Unavailable", "no_service", "The API service is not running: " _ $SYSTEM.Status.GetErrorText(sc))
     // Synchronous: the Case Question item answers with the question's id at once and goes on with the agents.
@@ -2439,7 +2440,8 @@ ClassMethod PageQuestionAsk() As %Status
     Set context = $CLASSMETHOD(pq, "CleanContext", body.%Get("context"), .problem)
     If problem '= "" Quit ..Fail("400 Bad Request", "bad_request", problem)
     // A patient's number typed in the question (CONTRACTS 21.10): said before anything is sent, and the person decides.
-    If '((body.%GetTypeOf("sendAsTyped") = "boolean") && body.sendAsTyped) {
+    Set asTyped = (body.%GetTypeOf("sendAsTyped") = "boolean") && body.sendAsTyped
+    If 'asTyped {
         Set warning = ##class(Shutter.Util.QuestionCheck).Warning(text)
         If warning '= "" Quit ..Fail("409 Conflict", "patient_number_seen", warning)
     }
@@ -2455,7 +2457,7 @@ ClassMethod PageQuestionAsk() As %Status
     Set r = ..Idempotent(bodyText, .replayed)
     If replayed Quit $$$OK
     Set msg = ##class(Shutter.Msg.PageQuestionRequest).%New()
-    Set msg.Page = page, msg.Text = text, msg.ContextJSON = context.%ToJSON(), msg.AskedBy = ..User()
+    Set msg.Page = page, msg.Text = text, msg.ContextJSON = context.%ToJSON(), msg.AskedBy = ..User(), msg.SentAsTyped = asTyped
     Set sc = ##class(Ens.Director).CreateBusinessService("Shutter API", .service)
     If $$$ISERR(sc) || '$ISOBJECT(service) Quit ..Fail("503 Service Unavailable", "no_service", "The API service is not running: " _ $SYSTEM.Status.GetErrorText(sc))
     // Synchronous: the Case Question item answers with the question's id at once and goes on with the agent.

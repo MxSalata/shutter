@@ -18,6 +18,9 @@ Property ContextJSON As %String(MAXLEN = "");
 /// The signed-in user who asked.
 Property AskedBy As %String(MAXLEN = 100);
 
+/// Whether the asker sent it with sendAsTyped true, though it may hold a patient's number (CONTRACTS 21.10).
+Property SentAsTyped As %Boolean [ InitialExpression = 0 ];
+
 Storage Default
 {
 <Data name="PageQuestionRequestDefaultData">
@@ -33,6 +36,9 @@ Storage Default
 </Value>
 <Value name="4">
 <Value>AskedBy</Value>
+</Value>
+<Value name="5">
+<Value>SentAsTyped</Value>
 </Value>
 </Data>
 <DefaultData>PageQuestionRequestDefaultData</DefaultData>

@@ -7542,7 +7542,7 @@
                   "patient_number_seen": {
                     "value": {
                       "error": "patient_number_seen",
-                      "detail": "The question may hold a patient's number: change it, or send it again with sendAsTyped true"
+                      "detail": "Your question may hold a patient's number, and it would be sent to the model as you typed it."
                     }
                   }
                 }
@@ -8017,7 +8017,7 @@
                   "patient_number_seen": {
                     "value": {
                       "error": "patient_number_seen",
-                      "detail": "The question may hold a patient's number: change it, or send it again with sendAsTyped true"
+                      "detail": "Your question may hold a patient's number, and it would be sent to the model as you typed it."
                     }
                   }
                 }

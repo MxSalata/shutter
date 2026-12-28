@@ -30,6 +30,9 @@ Property AskedBy As %String(MAXLEN = 100);
 /// only.
 Property LiveAllowed As %Boolean [ InitialExpression = 1 ];
 
+/// Whether the asker sent it with sendAsTyped true, though it may hold a patient's number (CONTRACTS 21.10).
+Property SentAsTyped As %Boolean [ InitialExpression = 0 ];
+
 Storage Default
 {
 <Data name="QuestionRequestDefaultData">
@@ -57,6 +60,9 @@ Storage Default
 </Value>
 <Value name="8">
 <Value>LiveAllowed</Value>
+</Value>
+<Value name="9">
+<Value>SentAsTyped</Value>
 </Value>
 </Data>
 <DefaultData>QuestionRequestDefaultData</DefaultData>
