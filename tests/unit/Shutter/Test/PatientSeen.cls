@@ -231,6 +231,110 @@ Method TestOnePassForAll()
     Do $$$AssertEquals(..SeenOf(late).%Get("word"), "failed", "but after them")
 }
 
+/// So many numbers of one patient, as a PID-3 has them.
+ClassMethod Numbers(prefix As %String, many As %Integer) As %String
+{
+    Set out = prefix _ "1^^^HOSP^MR"
+    For i = 2:1:many { Set out = out _ "~" _ prefix _ i _ "^^^HOSP^MR" }
+    Quit out
+}
+
+/// Fifty numbers of a field are read. What they find is said; "none" never is where some were left out, neither of a message with more
+/// than fifty nor of one whose number could be among those left out of a registration.
+Method TestMoreNumbersThanItReads()
+{
+    Do ..Poll(0, , 1)
+    Do ..Registration("A28", "UT900^^^HOSP^MR", 9, -200)
+    Set failed = ..Registration("A28", "UTF7^^^HOSP^MR", 8, -100)
+    Set found = ..Unknown("L1", ..Numbers("UTF", 60), 10), cut = ..Unknown("L2", ..Numbers("UTG", 60), 11), whole = ..Unknown("L3", ..Numbers("UTH", 50), 12)
+    Set nhs = ..Refused("L4", "MSA|AE|L4|Merge failed", 13, , ..Numbers("UTK", 60) _ "~9990000417^^^NHS^NH"), few = ..Refused("L5", "MSA|AE|L5|Merge failed", 14, , "UTQ1^^^HOSP^MR~9990000425^^^NHS^NH")
+    Do ..Poll(60)
+    Do $$$AssertEquals(..SeenOf(found).%Get("word") _ "|" _ ..SeenOf(found).%Get("headerId"), "failed|" _ failed, "one of the first fifty")
+    Do $$$AssertEquals(..SeenOf(cut).%ToJSON(), {"word": "not_read", "why": "unread_numbers"}.%ToJSON(), "sixty, and none of the first fifty")
+    Do $$$AssertEquals(..SeenOf(whole).%Get("word"), "none", "fifty are all of them")
+    Do $$$AssertEquals(..SeenOf(nhs).%ToJSON(), {"word": "second_number", "why": "unread_numbers"}.%ToJSON(), "its NHS number is the sixty-first: that it has none would be wrong")
+    Do $$$AssertTrue(..SeenOf(few).%Get("since") '= "", "one with two numbers, and nothing left unread")
+    // A registration with sixty: it could be anyone's whose number isn't among its first fifty.
+    Do ..Registration("A28", ..Numbers("UTJ", 60), 9, 100)
+    Set hidden = ..Unknown("L6", "UTJ55^^^HOSP^MR", 110), last = ..Unknown("L7", "UTJ50^^^HOSP^MR", 111)
+    Do ..Poll(700)
+    Do $$$AssertEquals(..SeenOf(last).%Get("word"), "accepted", "the fiftieth number of a registration")
+    For one = hidden, whole { Do $$$AssertEquals(..SeenOf(one).%ToJSON(), {"word": "not_read", "why": "unread_messages"}.%ToJSON(), "not none: " _ one.SourceMessageId) }
+    Do $$$AssertEquals(..SeenOf(found).%Get("word"), "failed", "what was seen stays")
+    Do $$$AssertEquals(..Says(..SeenOf(cut)), "Shutter could not read whether one was sent: the message holds more numbers of its patient than Shutter reads.", "said of the message")
+    Do $$$AssertEquals(..Says(..SeenOf(hidden)), "Shutter could not read whether one was sent: a message that went there could not be read in full, and it may be this patient's.", "said of the registration")
+    // It goes, and the next look can tell again.
+    Set gone = ..MemberOf(hidden)
+    Do ##class(%SQL.Statement).%ExecDirectNoPriv(, "DELETE FROM Ens.MessageHeader WHERE TargetConfigName = ? AND TimeCreated > ?", ..AdtItem(), ..Engine(..At(90)))
+    Do ..Poll(1400)
+    Do $$$AssertEquals(..SeenOf(hidden).%Get("word"), "none", "and with it gone, none")
+}
+
+/// A registration that can't be read at all is no "none" either. A message of another kind on the item is no registration.
+Method TestARegistrationThatIsGone()
+{
+    Do ..Poll(0, , 1)
+    Do ..Registration("A28", "UT900^^^HOSP^MR", 9, -200)
+    Set c = ..Unknown("G1", "UT170^^^HOSP^MR", 10), h = ##class(Ens.MessageHeader).%OpenId(..Registration("A28", "UT901^^^HOSP^MR", 9, -100))
+    Set h.MessageBodyClassName = "Ens.StringRequest"
+    Do h.%Save(), ..Poll(60)
+    Do $$$AssertEquals(..SeenOf(c).%Get("word"), "none", "a message that is not HL7")
+    Set h.MessageBodyClassName = "EnsLib.HL7.Message"
+    Do h.%Save(), ##class(EnsLib.HL7.Message).%DeleteId(h.MessageBodyId), ..Poll(700)
+    Do $$$AssertEquals(..SeenOf(c).%ToJSON(), {"word": "not_read", "why": "unread_messages"}.%ToJSON(), "one whose message is gone")
+}
+
+/// A field of tens of thousands of numbers takes no longer than another.
+Method TestAFieldOfThousandsOfNumbers()
+{
+    Do ..Poll(0, , 1)
+    Set long = ..Numbers("UTL", 40000)
+    For i = 1:1:2 { Do ..Registration("A28", long, 9, -100 * i) }
+    Do ..Unknown("W1", long, 10), ..Unknown("W2", "UT1^^^HOSP^MR", 11)
+    Set began = $ZHOROLOG
+    Do ..Poll(60)
+    Set took = $ZHOROLOG - began
+    Do $$$AssertTrue(took < 2, "four messages, three of them with 40,000 numbers: " _ $NUMBER(took, 2) _ " s")
+}
+
+/// A pass looks at its time after each message, not once in two hundred. What it had no time for is not answered, and not called none: a
+/// refused message waits for the next pass, and "none" says how far back this one read.
+Method TestItStopsInTime()
+{
+    Do ..Poll(0, , 1)
+    Set lines = "NTE|1||x"
+    For i = 2:1:3000 { Set lines = lines _ $CHAR(13) _ "NTE|" _ i _ "||x" }
+    // Each takes long to read, since every segment of an order may be another patient's.
+    Set body = ..Body("ORM^O01^ORM_O01", "SLOW", "UT900^^^HOSP^MR", lines), r = $CLASSMETHOD(..#CAUSES, "ReceiverOf", ..Entry())
+    Do ..Registration("A28", "UT180^^^HOSP^MR", 8, -5000)
+    For i = 1:1:40 { Do ..Delivery(body, 9, -1000 + i, ..AdtItem()) }
+    Set c = ..Unknown("Y1", "UT180^^^HOSP^MR", 10), d = ..Unknown("Y2", "UT181^^^HOSP^MR", 11)
+    // Grouped, with no pass due yet.
+    Set ^Shutter.Group("mark", "causes", "seen", ..Receiver) = ..At(50)
+    Do ..Poll(60)
+    Do $$$AssertStatusOK($CLASSMETHOD(..#SEEN, "Pass", r, ..At(700), 5000, .05), "a pass with a twentieth of a second")
+    Set since = ..SeenOf(c).%Get("since")
+    Do $$$AssertTrue((..SeenOf(c).%Get("word") = "none") && (since ]] ..At(-999)), "it stopped among the first forty, and says how far it came: " _ ..SeenOf(c).%ToJSON())
+    Do $$$AssertStatusOK($CLASSMETHOD(..#SEEN, "Pass", r, ..At(1400)), "one with its usual ten")
+    Do $$$AssertEquals(..SeenOf(c).%Get("word") _ "|" _ ..SeenOf(d).%Get("word"), "failed|none", "finds the one behind them")
+    // Twelve such refused messages: those never looked at come first, so the one that has its answer has no turn.
+    For i = 1:1:12 { Set header = ..Delivery(body, 8, 100) Do ..LogRow(header, "MSA|AE|SLOW|Patient not found"), ..NewCase(header, "SLOW", 100) }
+    Set ^Shutter.Group("mark", "causes", "seen", ..Receiver) = ..At(1400)
+    Do ..Registration("A28", "UT181^^^HOSP^MR", 9, 1450), ..Poll(1500)
+    Set before = ..SeenOf(d).%ToJSON(), id = ..Group("no-patient").%Id()
+    Do $$$AssertStatusOK($CLASSMETHOD(..#SEEN, "Pass", r, ..At(2100), 5000, .05), "a short pass again")
+    &sql(SELECT COUNT(*), COUNT(Seen) INTO :all, :seen FROM Shutter_Store.GroupMember WHERE GroupId = :id)
+    Do $$$AssertTrue((all = 14) && (seen > 2) && (seen < 14), "some have their answer, the others wait: " _ seen _ " of " _ all)
+    Do $$$AssertTrue(..CardOf(..Group("no-patient")) [ "has not looked yet at", "and the card says so")
+    Do $$$AssertEquals(..SeenOf(d).%ToJSON(), before, "nor was the other looked at again")
+    // Six newer ones, and a pass that reads five: between the last look at d and these is one it never read.
+    For i = 1:1:6 { Do ..Registration("A28", "UT900^^^HOSP^MR", 9, 2000 + i) }
+    Do $$$AssertStatusOK($CLASSMETHOD(..#SEEN, "Pass", r, ..At(2800), 5), "a pass of five headers")
+    Do $$$AssertEquals(..SeenOf(d).%ToJSON(), {"word": "none", "since": (..At(2002))}.%ToJSON(), "so none since then only: an older none would be wrong")
+    &sql(SELECT COUNT(*), COUNT(Seen) INTO :all, :seen FROM Shutter_Store.GroupMember WHERE GroupId = :id)
+    Do $$$AssertEquals(seen, all, "and all have an answer now")
+}
+
 /// A group of one says its message's own sentence.
 Method TestCardOfOne()
 {

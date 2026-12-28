@@ -7,6 +7,9 @@
 /// receiver in EVERYSECONDS. A message with no registration seen, a failed one or one still in the engine is looked at again in the later
 /// passes, since the site may send it meanwhile.
 ///
+/// "None" is said only where everything was read. A message with more numbers of its patient than NUMBERS, one that can't be read any more,
+/// and one the time was over for before it was reached are each said to be so, or wait for the next pass.
+///
 /// What is kept is on the group's message (Shutter.Store.GroupMember.Seen): a word, header ids, times and an event. The identifiers are
 /// compared in this process's memory and are in no table, no global, no log and no error text.
 ///
@@ -25,6 +28,11 @@ Parameter SECONDS = 10;
 
 /// The most refused messages a pass answers for.
 Parameter MEMBERS = 2000;
+
+/// The most numbers read of a PID-3 or an MRG-1, which is also the most such segments of a message, and the most characters of one.
+Parameter NUMBERS = 50;
+
+Parameter LONGEST = 10000;
 
 /// Headers read at a time, and the header ids one query spans at most, so that none runs through a busy namespace.
 Parameter BATCH = 200;
@@ -64,14 +72,18 @@ ClassMethod Poll(list As %DynamicArray, now As %String) As %Status
     Quit ..Pass(best, now)
 }
 
-/// One pass for a receiver, as Shutter.Util.RefusalCause.ReceiverOf gives it.
-ClassMethod Pass(r As %DynamicObject, now As %String, most As %Integer = {..#HEADERS}) As %Status
+/// One pass for a receiver, as Shutter.Util.RefusalCause.ReceiverOf gives it, of about so many seconds: the time is looked at after each
+/// message it reads.
+ClassMethod Pass(r As %DynamicObject, now As %String, most As %Integer = {..#HEADERS}, seconds As %Numeric = {..#SECONDS}) As %Status
 {
-    Set sc = $$$OK, until = $ZHOROLOG + ..#SECONDS, before = $GET(^Shutter.Group("mark", "causes", "seen", r.name))
+    Set sc = $$$OK, until = $ZHOROLOG + seconds, cut = 0
+    // When every message was last looked at: not at the last pass when that one left some, or could not read.
+    Set before = $SELECT($DATA(^Shutter.Group("mark", "causes", "seen", r.name, "cut")): "", 1: $GET(^Shutter.Group("mark", "causes", "seen", r.name)))
     // Set before it reads, so that a namespace that can't be read isn't tried again every ten seconds.
-    Set ^Shutter.Group("mark", "causes", "seen", r.name) = now
+    Set ^Shutter.Group("mark", "causes", "seen", r.name) = now, ^Shutter.Group("mark", "causes", "seen", r.name, "cut") = 1
     Try {
         Do ..Members(r.name, now, .members, ..#MEMBERS)
+        Set:members'<..#MEMBERS cut = 1
         Set items = "", named = (r.adtItems.%Size() > 0), iter = r.adtItems.%GetIterator()
         While iter.%GetNext(.i, .item) { Set items = items _ $LISTBUILD(item) }
         If 'named Set items = $LISTBUILD(r.item)
@@ -79,13 +91,16 @@ ClassMethod Pass(r As %DynamicObject, now As %String, most As %Integer = {..#HEA
         For {
             Set ns = $ORDER(members("in", ns)) Quit:ns=""
             Kill m
-            Do ..Patients(ns, .members, .m, .why)
+            // Half of what is left of the time, so that there is some for what was sent.
+            Do ..Patients(ns, $ZHOROLOG + ((until - $ZHOROLOG) / 2), .members, .m, .why)
             Do:why="" ..Walk(ns, items, now, most, until, .m, .why)
             If why '= "" Set sc = $$$ERROR($$$GeneralError, "The registrations sent from " _ ns _ " could not be read: " _ why) Continue
             Set wrote = ..Write(ns, .members, .m, named, before)
             // Another write has the groups: the pass is made again in the next poll.
             If $$$ISERR(wrote) Set sc = wrote Kill ^Shutter.Group("mark", "causes", "seen", r.name) Quit
+            Set:$DATA(m("later")) cut = 1
         }
+        If 'cut, $$$ISOK(sc) Kill ^Shutter.Group("mark", "causes", "seen", r.name, "cut")
     } Catch ex {
         // The name and the place only: an error's own data can hold what was being compared.
         Set sc = $$$ERROR($$$GeneralError, "The patients of refused messages could not be looked at: " _ ex.Name _ " at " _ ex.Location)
@@ -111,7 +126,7 @@ ClassMethod Members(receiver As %String, now As %String, Output members, most As
             If 'again {
                 Set rs = ..Select("SELECT TOP ? ID, Namespace, HeaderId, Seen FROM Shutter_Store.GroupMember WHERE GroupId = ? AND State = 'open' AND Seen IS NULL ORDER BY ID", most - members, group)
             } Else {
-                Set rs = ..Select("SELECT TOP ? ID, Namespace, HeaderId, Seen FROM Shutter_Store.GroupMember WHERE GroupId = ? AND State = 'open' AND ""At"" > ? AND (Seen %STARTSWITH '{""word"":""none""' OR Seen %STARTSWITH '{""word"":""failed""' OR Seen %STARTSWITH '{""word"":""not_read"",""why"":""queued""') ORDER BY ID DESC", most - members, group, since)
+                Set rs = ..Select("SELECT TOP ? ID, Namespace, HeaderId, Seen FROM Shutter_Store.GroupMember WHERE GroupId = ? AND State = 'open' AND ""At"" > ? AND (Seen %STARTSWITH '{""word"":""none""' OR Seen %STARTSWITH '{""word"":""failed""' OR Seen %STARTSWITH '{""word"":""not_read"",""why"":""queued""' OR Seen %STARTSWITH '{""word"":""not_read"",""why"":""unread') ORDER BY ID DESC", most - members, group, since)
             }
             While rs.%Next() {
                 Set members = members + 1
@@ -130,24 +145,44 @@ ClassMethod Select(sql As %String, args...) As %SQL.StatementResult [ Private ]
 
 /// The refused messages' own patients, into m: "want", identifier, authority, i for the question of a registration; "nhs", number, i,
 /// with "own", i, identifier and "authority", i, authority for the other. "why", i says what can't be looked for. "header", i and
-/// "created", i are the message's; "of", i what it is, for one that is no order.
-ClassMethod Patients(ns As %String, ByRef members, ByRef m, Output why As %String) [ Private ]
+/// "created", i are the message's; "of", i what it is, for one that is no order; "cut", i that only some of its numbers were read; "later", i
+/// that the time was over before it was reached.
+ClassMethod Patients(ns As %String, until As %Numeric, ByRef members, ByRef m, Output why As %String) [ Private ]
 {
-    Set why = "", i = "", ids = "", n = 0
-    For {
-        Set i = $ORDER(members("in", ns, i))
-        If i '= "" Set header = $LIST(members(i), 2), m("header", i) = header, m("why", i) = "no_message", at(header, i) = "", ids = ids _ $LISTBUILD(header), n = n + 1
-        If (n = ..#BATCH) || ((i = "") && n) {
-            Do ..Read(ns, "SELECT ID, Status, TimeCreated, TimeProcessed, MessageBodyClassName, MessageBodyId FROM Ens.MessageHeader WHERE ID %INLIST ?", .rows, .why, ids)
-            Quit:why'=""
-            For k = 1:1:rows {
-                Set of = ""
-                For { Set of = $ORDER(at($LIST(rows(k), 1), of)) Quit:of=""  Do ..Patient(.rows, k, .m, of, $LIST(members(of), 3)) }
+    Set why = "", over = 0
+    // Those never looked at in a round of their own, before the others: a query gives its headers by their ids.
+    For again = 0, 1 {
+        Quit:why'=""
+        Set i = "", ids = "", n = 0
+        For {
+            Set i = $ORDER(members("in", ns, i))
+            If i '= "" {
+                Continue:($LIST(members(i),4)'="")'=again
+                Set header = $LIST(members(i), 2), m("header", i) = header, m("why", i) = "no_message"
+                If over Set m("later", i) = "" Continue
+                Set at(header, i) = "", ids = ids _ $LISTBUILD(header), n = n + 1
             }
-            Kill at
-            Set ids = "", n = 0
+            If (n = ..#BATCH) || ((i = "") && n) {
+                Do ..Read(ns, "SELECT ID, Status, TimeCreated, TimeProcessed, MessageBodyClassName, MessageBodyId FROM Ens.MessageHeader WHERE ID %INLIST ?", until, .rows, .why, ids)
+                Quit:why'=""
+                For k = 1:1:rows {
+                    Set header = $LIST(rows(k), 1), of = ""
+                    For { Set of = $ORDER(at(header, of)) Quit:of=""  Do ..Patient(.rows, k, .m, of, $LIST(members(of), 3)) }
+                    Kill at(header)
+                }
+                If $DATA(rows("over")) {
+                    Set over = 1, header = ""
+                    For {
+                        Set header = $ORDER(at(header)) Quit:header=""
+                        Set of = ""
+                        For { Set of = $ORDER(at(header, of)) Quit:of=""  Set m("later", of) = "" }
+                    }
+                }
+                Kill at
+                Set ids = "", n = 0
+            }
+            Quit:i=""
         }
-        Quit:i=""
     }
 }
 
@@ -159,7 +194,8 @@ ClassMethod Patient(ByRef rows, k As %Integer, ByRef m, i As %Integer, asks As %
     If (type = "ORU") || (type = "OUL") { Set m("of", i) = "result" } ElseIf $EXTRACT(type) '= "O" { Set m("of", i) = "message" }
     Do ..Keys(.rows, k, .keys)
     If keys("patients") > 1 Set m("why", i) = "several_patients" Quit
-    Set (found, hospital) = 0
+    Set (found, hospital) = 0, cut = $DATA(rows(k, "cut"))
+    Set:cut m("cut", i) = ""
     For j = 1:1:keys {
         Set id = $LIST(keys(j), 1), authority = $LIST(keys(j), 2), nhs = $LIST(keys(j), 3)
         If asks = "registration" {
@@ -171,7 +207,10 @@ ClassMethod Patient(ByRef rows, k As %Integer, ByRef m, i As %Integer, asks As %
         }
     }
     If asks = "registration" {
-        If 'found Set m("why", i) = "no_identifier"
+        If 'found Set m("why", i) = $SELECT(cut: "unread_numbers", 1: "no_identifier")
+    } ElseIf cut {
+        // One of its own among those left out would pass for another's.
+        Set m("why", i) = "unread_numbers"
     } ElseIf 'found {
         Set m("why", i) = "no_nhs"
     } ElseIf 'hospital {
@@ -212,16 +251,17 @@ ClassMethod NHSNumber(id As %String, type As %String) As %String
 }
 
 /// The headers sent to the items, newest first, until every message has its answer or a limit is reached. m gets "hit", i and "second", i;
-/// "read", the headers; "registrations", whether any was one; "since", how far back it read.
+/// "read", the headers; "registrations", whether any was one; "since", how far back it read; "unread", a question, that a message which could
+/// answer it was not read, or not whole. One header at least is read, however little time is left.
 ClassMethod Walk(ns As %String, items As %List, now As %String, most As %Integer, until As %Numeric, ByRef m, Output why As %String) [ Private ]
 {
     Set why = "", limit = ##class(Shutter.Util.AnswerIndex).Engine(##class(Shutter.Util.Time).PlusMillis(now, -(..#DAYS * 86400000)))
     Set (m("read"), m("registrations")) = 0, m("since") = "", floor = ..Floor(ns, limit, .below, .why), i = ""
     For { Set i = $ORDER(m("why", i)) Quit:i=""  Set:m("why",i)="" m("open", i) = "" }
     Quit:why'=""
-    While (below > floor) && $DATA(m("open")) && (m("read") < most) && ($ZHOROLOG < until) {
+    While (below > floor) && $DATA(m("open")) && (m("read") < most) {
         Set from = $SELECT((below - ..#SPAN) > floor: below - ..#SPAN, 1: floor), room = $SELECT((most - m("read")) < ..#BATCH: most - m("read"), 1: ..#BATCH)
-        Do ..Read(ns, "SELECT TOP ? ID, Status, TimeCreated, TimeProcessed, MessageBodyClassName, MessageBodyId FROM Ens.MessageHeader WHERE TargetConfigName %INLIST ? AND ID >= ? AND ID < ? ORDER BY ID DESC", .rows, .why, room, items, from, below)
+        Do ..Read(ns, "SELECT TOP ? ID, Status, TimeCreated, TimeProcessed, MessageBodyClassName, MessageBodyId FROM Ens.MessageHeader WHERE TargetConfigName %INLIST ? AND ID >= ? AND ID < ? ORDER BY ID DESC", until, .rows, .why, room, items, from, below)
         Quit:why'=""
         Set old = 0
         For k = 1:1:rows {
@@ -229,8 +269,10 @@ ClassMethod Walk(ns As %String, items As %List, now As %String, most As %Integer
             If limit ]] created Set old = 1 Quit
             Set m("read") = m("read") + 1, m("since") = created
             Do ..Judge(.rows, k, .m)
+            Quit:$ZHOROLOG>until
         }
         If old Set m("since") = limit Quit
+        Quit:$ZHOROLOG>until
         Set below = $SELECT(rows = room: $LIST(rows(rows), 1), 1: from)
     }
 }
@@ -238,10 +280,13 @@ ClassMethod Walk(ns As %String, items As %List, now As %String, most As %Integer
 /// One header against every message that waits.
 ClassMethod Judge(ByRef rows, k As %Integer, ByRef m) [ Private ]
 {
-    Quit:'$LIST(rows(k),6)
     Set header = $LIST(rows(k), 1), status = +$LIST(rows(k), 2), created = $LIST(rows(k), 3), component = $EXTRACT(rows(k, "separators"), 1)
-    Set type = $ZCONVERT($LIST(rows(k), 5), "U"), event = $PIECE(type, component, 2)
+    Set type = $ZCONVERT($LIST(rows(k), 5), "U"), event = $PIECE(type, component, 2), unread = $DATA(rows(k, "unread"))
     Set registers = ($PIECE(type, component, 1) = "ADT") && (event '= "") && (..#REGISTERS [ ("," _ event _ ","))
+    // One that can't be read, or not all its numbers, could be any patient's.
+    If unread || (registers && $DATA(rows(k, "cut"))) Set m("unread", "registration") = ""
+    If unread || $DATA(rows(k, "cut")), status = 9 Set m("unread", "number") = ""
+    Quit:'$LIST(rows(k),6)
     Set:registers m("registrations") = 1
     Quit:'registers&&(status'=9)
     Set word = $SELECT(status = 9: "accepted", $LISTFIND($LISTBUILD(4, 5, 7, 8), status): "failed", 1: "queued")
@@ -305,11 +350,13 @@ ClassMethod Floor(ns As %String, limit As %String, Output below As %Integer, Out
 
 /// Runs a query on the headers and reads each one's message, with the engine's own classes only while it is in the other namespace. rows is
 /// their count; rows(k) = $LISTBUILD(id, status, created, processed, MSH-9, whether the message was read); rows(k, "separators") its
-/// component, repetition and subcomponent separators; rows(k, "PID", n) and rows(k, "MRG", n) the text of PID-3 and MRG-1.
-ClassMethod Read(ns As %String, sql As %String, Output rows, Output why As %String, args...) [ Private ]
+/// component, repetition and subcomponent separators; rows(k, "PID", n) and rows(k, "MRG", n) the text of PID-3 and MRG-1, of which NUMBERS
+/// at most; rows(k, "cut") that there was more; rows(k, "unread") that the message is HL7 and can't be read; rows("over") that the time was
+/// over, after the first of them at the earliest.
+ClassMethod Read(ns As %String, sql As %String, until As %Numeric, Output rows, Output why As %String, args...) [ Private ]
 {
     Kill rows
-    Set rows = 0, why = "", registers = ..#REGISTERS
+    Set rows = 0, why = "", registers = ..#REGISTERS, numbers = ..#NUMBERS, longest = ..#LONGEST
     Try {
         New $NAMESPACE
         Set $NAMESPACE = ns
@@ -322,7 +369,7 @@ ClassMethod Read(ns As %String, sql As %String, Output rows, Output why As %Stri
                     Set msg = ##class(EnsLib.HL7.Message).%OpenId(body, 0)
                     If $ISOBJECT(msg) {
                         Set all = msg.Separators, field = $SELECT($EXTRACT(all) = "": "|", 1: $EXTRACT(all)), component = $SELECT($EXTRACT(all, 2) = "": "^", 1: $EXTRACT(all, 2))
-                        Set rows(rows, "separators") = component _ $SELECT($EXTRACT(all, 3) = "": "~", 1: $EXTRACT(all, 3)) _ $SELECT($EXTRACT(all, 5) = "": "&", 1: $EXTRACT(all, 5))
+                        Set repeat = $SELECT($EXTRACT(all, 3) = "": "~", 1: $EXTRACT(all, 3)), rows(rows, "separators") = component _ repeat _ $SELECT($EXTRACT(all, 5) = "": "&", 1: $EXTRACT(all, 5))
                         Set segment = msg.GetSegmentAt(1)
                         // MSH-9 is the ninth piece of the text, since MSH-1 is the separator itself.
                         If $ISOBJECT(segment) Set type = $PIECE($ZSTRIP(segment.OutputToString(all), ">", $CHAR(13, 10)), field, 9)
@@ -334,7 +381,12 @@ ClassMethod Read(ns As %String, sql As %String, Output rows, Output why As %Stri
                             // A registration has one patient, and nothing of theirs after it.
                             Quit:short&&(name'="PID")&&$DATA(rows(rows,"PID"))
                             Continue:(name'="PID")&&(name'="MRG")
-                            Set n = $INCREMENT(rows(rows, name)), rows(rows, name, n) = $PIECE($ZSTRIP(segment.OutputToString(all), ">", $CHAR(13, 10)), field, $SELECT(name = "PID": 4, 1: 2))
+                            If $GET(rows(rows, name)) = numbers Set rows(rows, "cut") = "" Continue
+                            Set text = $PIECE($ZSTRIP(segment.OutputToString(all), ">", $CHAR(13, 10)), field, $SELECT(name = "PID": 4, 1: 2)), first = $PIECE(text, repeat, 1, numbers)
+                            // Without the one the cut runs through.
+                            Set:$LENGTH(first)>longest first = $PIECE($EXTRACT(first, 1, longest), repeat, 1, * - 1)
+                            Set n = $INCREMENT(rows(rows, name)), rows(rows, name, n) = first
+                            Set:first'=text rows(rows, "cut") = ""
                         }
                         Set read = (type '= "")
                     }
@@ -342,8 +394,10 @@ ClassMethod Read(ns As %String, sql As %String, Output rows, Output why As %Stri
                     Set read = 0
                 }
                 Kill msg, segment
+                Set:'read rows(rows, "unread") = ""
             }
             Set rows(rows) = $LISTBUILD(rs.%Get("ID"), rs.%Get("Status"), rs.%Get("TimeCreated"), rs.%Get("TimeProcessed"), type, read)
+            If $ZHOROLOG > until Set rows("over") = "" Quit
         }
         If rs.%SQLCODE < 0 Set why = "SQLCODE " _ rs.%SQLCODE
     } Catch ex {
@@ -357,6 +411,7 @@ ClassMethod Write(ns As %String, ByRef members, ByRef m, named As %Boolean, befo
     Set sc = $$$OK, i = ""
     For {
         Set i = $ORDER(members("in", ns, i)) Quit:i=""
+        Continue:$DATA(m("later",i))
         Set was = $LIST(members(i), 4), seen = ..SeenOf(ns, .m, i, $LIST(members(i), 3), named)
         If was '= "" {
             Set old = {}.%FromJSON(was)
@@ -387,6 +442,8 @@ ClassMethod SeenOf(ns As %String, ByRef m, i As %Integer, asks As %String, named
     If (why = "") && (m("read") = 0) Set why = "empty"
     If (why = "") && 'number && (hit = "") && 'named && 'm("registrations") Set why = "no_items"
     If (why = "") && ($LISTGET(hit, 1) = "queued") Set why = "queued"
+    // Nothing was found, and not everything was read: that there is none can't be said.
+    If (why = "") && $SELECT(number: '$DATA(m("second", i)), 1: hit = "") Set why = $SELECT($DATA(m("cut", i)): "unread_numbers", $DATA(m("unread", asks)): "unread_messages", 1: "")
     If why '= "" {
         Do seen.%Set("why", why)
         If why = "queued" Do seen.%Set("headerId", $LIST(hit, 2), "string"), seen.%Set("event", $LIST(hit, 4))
@@ -458,6 +515,8 @@ ClassMethod Why(why As %String) As %String [ Private ]
         "no_items": "the receiver's own item carries no registrations, and the site has named no other",
         "no_nhs": "the message has no NHS number",
         "no_hospital_number": "the message has no hospital number with its authority",
+        "unread_numbers": "the message holds more numbers of its patient than Shutter reads",
+        "unread_messages": "a message that went there could not be read in full, and it may be this patient's",
         : "")
 }
 
