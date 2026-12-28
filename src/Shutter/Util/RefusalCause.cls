@@ -136,10 +136,10 @@ ClassMethod Walk(ByRef on, now As %String, until As %Numeric) As %Status
         Set id = $LIST(cases(i), 1), name = $LIST(cases(i), 2), age = ##class(Shutter.Util.Time).MillisBetween($LIST(cases(i), 5), now)
         // Either way round: a case that a clock wrote ahead of this one is not young, the clock was set back since.
         Quit:(age'="")&&($ZABS(age)<(..#LAG*1000))
-        If name = "" {
-            // Still not named by its workflow, whose second save has it: looked at again.
-            Do:$LIST(cases(i), 3)="detected" ..Later(id, now)
-        } ElseIf $DATA(on(name)) && ($LIST(cases(i), 4) = "rejected") && (id > $LISTGET($GET(^Shutter.Group("mark", "causes", "receiver", name)), 1)) {
+        If ($LIST(cases(i), 3) = "detected") && ($LIST(cases(i), 4) = "") && $SELECT(name = "": 1, 1: $DATA(on(name))) {
+            // Its workflow is held up before its second save, which has the outcome: looked at again.
+            Do ..Later(id, now)
+        } ElseIf (name '= "") && $DATA(on(name)) && ($LIST(cases(i), 4) = "rejected") && (id > $LISTGET($GET(^Shutter.Group("mark", "causes", "receiver", name)), 1)) {
             Set sc = ..One(.on, id, 0, .again)
             Quit:$$$ISERR(sc)
             Do:again ..Later(id, now)
@@ -187,7 +187,7 @@ ClassMethod One(ByRef on, id As %String, last As %Boolean, Output again As %Bool
         Set case = ##class(Shutter.Store.Case).%OpenId(id, 0)
         // Purged, turned off meanwhile, or not refused after all.
         If '$ISOBJECT(case) Quit
-        If (case.Receiver = "") && 'last Set again = 1 Quit
+        If (case.Receiver = "") || ((case.State = "detected") && (case.FailureOutcome = "")), 'last Set again = 1 Quit
         If (case.Receiver = "") || (case.FailureOutcome '= "rejected") Quit
         If '$DATA(on(case.Receiver)) || (id '> $LISTGET($GET(^Shutter.Group("mark", "causes", "receiver", case.Receiver)), 1)) Quit
         Set r = on(case.Receiver)
@@ -205,7 +205,7 @@ ClassMethod One(ByRef on, id As %String, last As %Boolean, Output again As %Bool
             Set problem.ruleId = rule.%Get("id"), problem.cause = rule.%Get("cause"), problem.label = rule.%Get("label")
             Set:rule.%Get("call")'="" problem.call = rule.%Get("call")
         }
-        Set message = {"namespace": (ns), "headerId": (header), "controlId": (case.SourceMessageId), "caseId": (case.CaseId), "at": (case.OpenedAt), "code": (..CodeOf(reply, rule, case))}
+        Set message = {"namespace": (ns), "headerId": (header), "controlId": (case.SourceMessageId), "caseId": (case.CaseId), "at": (case.OpenedAt), "code": (..CodeOf(reply, rule, case, r.rules))}
         // The groups' own lock, taken here first, so that an error of Put's is the case's and not another write's.
         Lock +^Shutter.Group("write"):5
         If '$TEST Set sc = $$$ERROR($$$GeneralError, "Another write to the groups is still running: the refusals wait for the next poll") Quit
@@ -320,26 +320,49 @@ ClassMethod Begins(field As %String, phrase As %String) As %Boolean [ Private ]
     Quit '$MATCH($EXTRACT(said, $LENGTH(phrase) + 1), "[\p{L}\p{N}]")
 }
 
-/// The refusal's code for the group: the rule's own when it has one, else the first the receiver gave, when it looks like a code. ERR-3
-/// is the receiver's text and could hold a name or a number, so one with a space, a long number or one of the case's own ids is left out.
-ClassMethod CodeOf(reply As %DynamicObject, rule As %DynamicObject, case As Shutter.Store.Case) As %String [ Private ]
+/// The refusal's code for the group: the rule's own when it has one, else the first the receiver gave that can be shown. ERR-3 is the
+/// receiver's text and could hold a name or a number: it must look like a code and be none of the case's own numbers. A document's case has
+/// no number to compare with, since those are kept apart from it, so of a document only a code that one of the rules names is shown.
+ClassMethod CodeOf(reply As %DynamicObject, rule As %DynamicObject, case As Shutter.Store.Case, rules As %DynamicArray) As %String [ Private ]
 {
     If $ISOBJECT(rule), rule.%Get("code") '= "" Quit rule.%Get("code")
     If '$ISOBJECT(reply) Quit ""
+    Set document = ..IsDocument(case)
+    If document { Set iter = rules.%GetIterator() While iter.%GetNext(.i, .one) { Set:one.%Get("code")'="" named(one.%Get("code")) = "" } }
     Set iter = reply.errors.%GetIterator()
     While iter.%GetNext(.i, .e) {
-        Set code = $ZSTRIP(e.code, "<>W"), own = 0
-        Continue:'..IsCode(code)
-        For id = case.PatientId, case.PriorPatientId, case.EncounterId, case.PriorEncounterId { If $LENGTH(id) > 2, $ZCONVERT(code, "U") [ $ZCONVERT(id, "U") Set own = 1 }
-        Return:'own code
+        Set code = $ZSTRIP(e.code, "<>W")
+        Continue:code=""
+        Return:$SELECT(document:$DATA(named(code)),1:..IsCode(code)&&'..IsOwn(code,case)) code
     }
     Quit ""
 }
 
-/// Whether a text of the receiver's looks like a code: no space, and no number as long as a patient's.
+/// Whether a text of the receiver's looks like a code: one word with a digit or an underscore in it, which a surname has not, and fewer
+/// than six digits whatever marks stand between them, so no patient's number and no date of birth.
 ClassMethod IsCode(text As %String) As %Boolean
 {
-    Quit $MATCH(text, "[A-Za-z0-9][A-Za-z0-9_.:/-]{0,39}") && '$MATCH(text, ".*[0-9]{6}.*")
+    Quit:'$MATCH(text,"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,39}") 0
+    Quit:'$MATCH(text,".*[0-9_].*") 0
+    Quit $LENGTH($ZSTRIP(text, "*E'N")) < 6
+}
+
+/// Whether a code holds one of the case's own numbers, or its five digits stand in one, whichever marks either is written with.
+ClassMethod IsOwn(code As %String, case As Shutter.Store.Case) As %Boolean [ Private ]
+{
+    Set said = $ZCONVERT($ZSTRIP(code, "*E'A'N"), "U"), digits = $ZSTRIP(code, "*E'N"), own = 0
+    For id = case.PatientId, case.PriorPatientId, case.EncounterId, case.PriorEncounterId {
+        Set number = $ZCONVERT($ZSTRIP(id, "*E'A'N"), "U")
+        If $LENGTH(number) > 2, said [ number Set own = 1
+        If $LENGTH(digits) > 4, number [ digits Set own = 1
+    }
+    Quit own
+}
+
+/// Whether a case is a document's: one of a receiver with a document profile, or an MDM message.
+ClassMethod IsDocument(case As Shutter.Store.Case) As %Boolean
+{
+    Quit (case.DocumentJSON '= "") || $MATCH(case.Event, "T[0-9]{2}")
 }
 
 /// The sentences of a cause group's card, [] for another kind. The arguments are for the tests.

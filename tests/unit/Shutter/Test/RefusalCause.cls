@@ -163,6 +163,13 @@ Method TestCaseStillBeingWritten()
     Set ahead = ..Refused("AHEAD", "MSA|AE|AHEAD| ERR|||103^x", 7200), next = ..Refused("NEXT", "MSA|AE|NEXT| ERR|||103^x", 50)
     Do ..Poll(60)
     Do $$$AssertEquals($LENGTH(..Members(..Group("lab-code")), ","), 3, "a clock set back holds up nothing")
+    // One whose workflow is held up for longer than the walk waits: it is looked at again, and no other waits for it.
+    Set held = ..Refused("HELD", "MSA|AE|HELD| ERR|||103^x", 100, {"State": "detected", "FailureOutcome": ""}), other = ..Refused("OTHER", "MSA|AE|OTHER| ERR|||103^x", 101)
+    Do ..Poll(120)
+    Do $$$AssertEquals($LENGTH(..Members(..Group("lab-code")), ","), 4, "the one behind it is grouped")
+    Set held.FailureOutcome = "rejected", held.State = "collecting"
+    Do held.%Save(), ..Poll(130)
+    Do $$$AssertTrue(..Members(..Group("lab-code")) [ (held.CaseId _ "|103"), "and so is it, once its outcome was there")
 }
 
 /// Design 5.2: a refusal no rule fits goes to one group of the receiver, with its codes counted; a refusal that names no code is counted too.
@@ -295,6 +302,40 @@ Method TestOnlyCodesAreKept()
     Do ..Refused("K3", "MSA|AE|K3| ERR|||9990000177^x", 3, over), ..Refused("K4", "MSA|AE|K4| ERR|||E-207.b^x", 4, over), ..Refused("K5", "MSA|AE|K5| ERR|||V00815^x", 5, over)
     Do ..Poll(60)
     Do $$$AssertEquals(##class(Shutter.API.Groups).Codes($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":4},{""code"":""E-207.b"",""count"":1}]", "one code, and four that are none")
+}
+
+/// What only looks like a code: a number or a date with marks in it, and a name. A word is taken for one when it has a digit or an
+/// underscore, since a surname has neither.
+Method TestNumbersAndNamesAreNoCodes()
+{
+    For text = "103", "0", "E-207.b", "AR01", "LAB:4001/2", "NO_PATIENT", "HL7-207" { Do $$$AssertEquals(+$CLASSMETHOD(..#CAUSES, "IsCode", text), 1, "a code: " _ text) }
+    For text = "9990000177", "999-000-0177", "999.000.0177", "99:90:00:01:77", "1975-11-20", "20.11.1975", "20/11/1975", "12-34-56", "A1B2C3D4E5F6", "UTNAME", "Utname-Alpha", "UT.NAME", "Lee", "UTNAME ALPHA", "_1", "" {
+        Do $$$AssertEquals(+$CLASSMETHOD(..#CAUSES, "IsCode", text), 0, "none: " _ text)
+    }
+}
+
+/// One of the patient's own numbers is no code, whichever marks it is written with and whether its letters or its zeros are there. A short
+/// code that happens to stand inside a number is one.
+Method TestOwnNumbersWithOtherMarks()
+{
+    Do ..Poll(0, , 1)
+    Set over = {"PatientId": "UT-47/11", "PriorPatientId": "0058123", "EncounterId": "V 00 815"}
+    For code = "UT4711", "ut.47.11", "X:UT-4711", "58123", "V00815", "v-00815" { Do ..Refused("O" _ $INCREMENT(n), "MSA|AE|O" _ n _ "| ERR|||" _ code _ "^x", n, over) }
+    Do ..Refused("O7", "MSA|AE|O7| ERR|||581^x", 7, over)
+    Do ..Poll(60)
+    Do $$$AssertEquals(##class(Shutter.API.Groups).Codes($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":6},{""code"":""581"",""count"":1}]", "one code, and six that are the patient's")
+}
+
+/// A document's case has no number of its patient's to compare with, since those are kept apart for those who may see them: only a code
+/// that one of the receiver's rules names is kept.
+Method TestCodesOfADocument()
+{
+    Do ..Poll(0, , 1)
+    Do ..Refused("P1", "MSA|AE|P1| ERR|||47110^x", 1, {"Event": "T02", "PatientId": ""}), ..Refused("P2", "MSA|AE|P2| ERR|||47110^x", 2, {"DocumentJSON": "{}", "PatientId": ""})
+    Do ..Refused("P3", "MSA|AE|P3|Other words ERR|||47110^x ERR|||204^x", 3, {"Event": "T02", "PatientId": ""}), ..Refused("P4", "MSA|AE|P4| ERR|||103^x", 4, {"Event": "T02", "PatientId": ""})
+    Do ..Poll(60)
+    Do $$$AssertEquals(##class(Shutter.API.Groups).Codes($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":2},{""code"":""204"",""count"":1}]", "a code in no rule is not kept, one in a rule that doesn't fit is")
+    Do $$$AssertEquals($PIECE(..Members(..Group("lab-code")), "|", 2), "103", "and the code of the rule that fits")
 }
 
 /// Design 5.2 and 5.4: what the card says first, since when it counts, and the sentence on merges that wait at the receiver, which is
