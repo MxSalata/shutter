@@ -6,6 +6,7 @@ import { delay, http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider, useNavigate } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keys, SIGNED_OUT, useCases, useSignOut } from '@/api/hooks';
+import { useUnconfirmedSignOuts } from '@/api/signOut';
 import type { DetailLevel } from '@/env/mode';
 import { RequireAuth } from '@/features/shell/RequireAuth';
 import { instanceLine } from '@/lib/instance';
@@ -193,9 +194,7 @@ function CasesAndSignOut() {
     <>
       <h1>{cases.data ? 'Home' : 'Loading'}</h1>
       <button
-        onClick={() =>
-          signOut.mutate(undefined, { onSettled: () => navigate('/login', { replace: true }) })
-        }
+        onClick={() => signOut.mutate(undefined, { onSettled: () => navigate('/login', { replace: true }) })}
       >
         Sign out
       </button>
@@ -239,6 +238,7 @@ const unavailable = () => HttpResponse.json({ error: 'unavailable' }, { status: 
 
 describe('LoginPage, after a sign-out', () => {
   beforeEach(() => resetMock('approver'));
+  afterEach(() => useUnconfirmedSignOuts.setState({ count: 0 }));
 
   it.each([
     ['a 503', unavailable],
@@ -255,8 +255,17 @@ describe('LoginPage, after a sign-out', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
     expect(forgets).toHaveBeenCalledOnce();
     expect(client.getQueryData(keys.me)).toBeNull();
-    const kept = client.getQueryCache().getAll();
-    expect(kept.map((q) => q.queryKey[0]).sort()).toEqual(['health', 'me']);
+    // Nor does the page that was open bring anything back by asking once more on its way out
+    const kept = () => client.getQueryCache().getAll();
+    await waitFor(() =>
+      expect(
+        kept()
+          .map((q) => q.queryKey[0])
+          .sort(),
+      ).toEqual(['health', 'me']),
+    );
+    await delay(50);
+    expect(kept()).toHaveLength(2);
   });
 
   it.each([

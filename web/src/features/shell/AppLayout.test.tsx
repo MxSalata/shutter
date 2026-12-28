@@ -6,6 +6,7 @@ import { http, HttpResponse } from 'msw';
 import { isValidElement, useEffect, useRef, type ReactElement } from 'react';
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useUnconfirmedSignOuts } from '@/api/signOut';
 import { resetAssistantForTests } from '@/features/assistant/store';
 import { resetMock } from '@/mocks/handlers';
 import { server } from '@/mocks/node';
@@ -70,6 +71,17 @@ describe('the shell', () => {
       'The server did not confirm that you are signed out.',
     );
     expect(router.state.location.pathname).toBe('/login');
+    // Nothing the shell had read is kept for the next person
+    await waitFor(() =>
+      expect(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.queryKey[0])
+          .sort(),
+      ).toEqual(['health', 'me']),
+    );
+    useUnconfirmedSignOuts.setState({ count: 0 });
   });
 
   it('links to the page inside IRIS on a demo instance, in a new tab, apart from the sections', async () => {

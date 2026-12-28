@@ -11,10 +11,13 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
-import { useHealth, useMe, useSignIn } from '@/api/hooks';
+import { keys, useHealth, useMe, useSignIn, useSignOut } from '@/api/hooks';
+import { useUnconfirmedSignOuts } from '@/api/signOut';
 import { BrandMark } from '@/components/BrandMark';
+import { StatusNotice } from '@/components/StatusBadge';
 import { TechDetail } from '@/components/TechDetail';
 import { describeError, isApiError } from '@/lib/errors';
 import { instanceLine } from '@/lib/instance';
@@ -22,6 +25,50 @@ import { PROOF } from '@/lib/proof';
 import { APP_NAME } from '@/theme';
 import { ProofPanel } from './ProofPanel';
 import { TrialCard } from './TrialCard';
+
+/** Whether keyboard focus is nowhere: the page has just opened, or the control that had it is gone. */
+const focusIsLost = () => !document.activeElement || document.activeElement === document.body;
+
+/**
+ * After a sign-out the server did not confirm: what that means on a shared computer, and the press that tries again. Focus
+ * starts on that press, so a screen reader reads the sentence with it, and is back on it after a try that failed, unless
+ * the person has gone on to the form.
+ */
+function UnconfirmedSignOut({ count }: { count: number }) {
+  const client = useQueryClient();
+  const signOut = useSignOut();
+  const again = useRef<HTMLButtonElement>(null);
+  const said = useId();
+  // The page that was open can have asked the server once more on its way out, and a session that is still there gives it
+  // an answer: nothing of the person who left stays for the next one to find
+  useEffect(() => {
+    const here: readonly unknown[] = [keys.me[0], keys.health[0]];
+    client.removeQueries({ predicate: (query) => !here.includes(query.queryKey[0]) });
+  }, [client]);
+  useEffect(() => {
+    if (!signOut.isPending && focusIsLost()) again.current?.focus();
+  }, [signOut.isPending]);
+  return (
+    <StatusNotice tone="attention" role="alert">
+      {/* A new element after each try: one that did not change is not announced a second time */}
+      <Text key={count} id={said} size="sm">
+        The server did not confirm that you are signed out. On a shared computer, try again or close the
+        browser.
+      </Text>
+      <Button
+        ref={again}
+        size="xs"
+        variant="default"
+        mt="xs"
+        aria-describedby={said}
+        loading={signOut.isPending}
+        onClick={() => signOut.mutate()}
+      >
+        Try again
+      </Button>
+    </StatusNotice>
+  );
+}
 
 /**
  * The live sign-in page, in two halves: what Shutter is for and the proof for it (`ProofPanel`), and the password form
@@ -42,12 +89,17 @@ export default function LoginPage() {
   const from = (location.state as { from?: string } | null)?.from || '/home';
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const unconfirmed = useUnconfirmedSignOuts((s) => s.count);
+  const signedOut = unconfirmed === 0;
   // Focus starts on User name (data-autofocus works only inside a focus trap, and this page has none), without
-  // scrolling: a phone shows the proof above the form
+  // scrolling: a phone shows the proof above the form. After an unconfirmed sign-out it comes here once a try succeeds
   const userName = useRef<HTMLInputElement>(null);
-  useEffect(() => userName.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    if (signedOut && focusIsLost()) userName.current?.focus({ preventScroll: true });
+  }, [signedOut]);
 
-  if (me.data) return <Navigate to={from} replace />;
+  // The server may still know the person who meant to sign out: only a new sign-in goes on from here
+  if (me.data && signedOut) return <Navigate to={from} replace />;
 
   // A demo install (the server's flag) or the contest's own instance: the proof describes its recordings. A hospital's
   // own install shows the headline and the purpose alone.
@@ -59,7 +111,12 @@ export default function LoginPage() {
     e.preventDefault();
     signIn.mutate(
       { username: username.trim(), password },
-      { onSuccess: () => navigate(from, { replace: true }) },
+      {
+        onSuccess: () => {
+          useUnconfirmedSignOuts.setState({ count: 0 });
+          navigate(from, { replace: true });
+        },
+      },
     );
   };
   const error = signIn.error;
@@ -84,6 +141,7 @@ export default function LoginPage() {
         {/* The form first in the reading order, so its h1 and User name come before the proof; it still shows second */}
         <Grid.Col span={{ base: 12, md: 5 }} order={2}>
           <Stack gap="md">
+            {signedOut ? null : <UnconfirmedSignOut count={unconfirmed} />}
             <Paper p={{ base: 'lg', md: 'xl' }} withBorder radius="md" shadow="xs">
               <form onSubmit={submit}>
                 <Stack gap="md">
