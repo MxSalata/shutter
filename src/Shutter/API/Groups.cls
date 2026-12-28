@@ -78,7 +78,7 @@ ClassMethod Member(m As Shutter.Store.GroupMember, g As Shutter.Store.Group) As 
     Do o.%Set("seen", "", "null")
     If m.Seen '= "" Set o.seen = {}.%FromJSON(m.Seen)
     Set o.acts = []
-    If (g.State = "open") && (m.State = "open") && $PARAMETER("Shutter.Util.HandEntry", "INBUILD") Do o.acts.%Push("handled_by_hand")
+    If (g.State = "open") && (m.State = "open") && ##class(Shutter.Util.HandEntry).Takes(g) Do o.acts.%Push("handled_by_hand")
     Quit o
 }
 
@@ -136,31 +136,37 @@ ClassMethod Acts(g As Shutter.Store.Group) As %DynamicArray
     Quit $SELECT(g.State = "open": ["close"], 1: [])
 }
 
-/// POST /groups/:id/acts: the HTTP status, with reply the group (One) or the error object.
+/// POST /groups/:id/acts: the HTTP status, with reply the group (One) or the error object. close takes a reason, handled_by_hand the
+/// message and a note. handled_by_hand adds notDone, what did not follow its record.
 ClassMethod Act(g As Shutter.Store.Group, body As %DynamicObject, by As %String, Output reply As %DynamicObject) As %String
 {
-    Set text = "Shutter.Store.Group", act = $CLASSMETHOD(text, "Text", body, "act"), reply = ""
+    Set text = "Shutter.Store.Group", act = $CLASSMETHOD(text, "Text", body, "act"), reply = "", extra = {}
     If g.State '= "open" Set reply = {"error": "wrong_state", "detail": ("Group " _ g.%Id() _ " is closed")} Quit "409 Conflict"
-    Set allowed = ..Acts(g), known = 0
-    Set iter = allowed.%GetIterator()
-    While iter.%GetNext(.i, .one) { Set:one=act known = 1 }
-    If 'known Set reply = {"error": "bad_request", "detail": ("act must be one of " _ allowed.%ToJSON())} Quit "400 Bad Request"
+    If '$LISTFIND($LISTBUILD("close", "handled_by_hand"), act) Set reply = {"error": "bad_request", "detail": ("act must be one of " _ ..Acts(g).%ToJSON() _ ", or handled_by_hand for a message that lists it")} Quit "400 Bad Request"
     If body.%GetTypeOf("version") '= "number" Set reply = {"error": "bad_request", "detail": "version is needed: the version of the group you read"} Quit "400 Bad Request"
     If body.version '= +g.Version {
         Set reply = {"error": "version_changed", "detail": "The group has moved on: read it again"}
         Do reply.%Set("currentVersion", +g.Version, "number")
         Quit "409 Conflict"
     }
-    Set reason = $ZSTRIP($CLASSMETHOD(text, "Text", body, "reason"), "<>W")
-    If reason = "" Set reply = {"error": "bad_request", "detail": "A close needs a reason"} Quit "400 Bad Request"
-    If $LENGTH(reason) > 1000 Set reply = {"error": "bad_request", "detail": "reason is longer than 1000 characters"} Quit "400 Bad Request"
-    Set sc = ##class(Shutter.Store.Group).Close(g.%Id(), body.version, reason, by, .moved)
-    If $$$ISERR(sc) {
-        Set reply = {"error": ($SELECT(moved: "version_changed", 1: "wrong_state")), "detail": ($SYSTEM.Status.GetErrorText(sc))}
-        Quit "409 Conflict"
+    If act = "handled_by_hand" {
+        Set status = ##class(Shutter.Util.HandEntry).ForMember(g, $CLASSMETHOD(text, "Text", body, "namespace"), $CLASSMETHOD(text, "Text", body, "headerId"), $CLASSMETHOD(text, "Text", body, "note"), by, .reply)
+        If +status '= 200 Quit status
+        Set extra = reply
+    } Else {
+        Set reason = $ZSTRIP($CLASSMETHOD(text, "Text", body, "reason"), "<>W")
+        If reason = "" Set reply = {"error": "bad_request", "detail": "A close needs a reason"} Quit "400 Bad Request"
+        If $LENGTH(reason) > 1000 Set reply = {"error": "bad_request", "detail": "reason is longer than 1000 characters"} Quit "400 Bad Request"
+        Set sc = ##class(Shutter.Store.Group).Close(g.%Id(), body.version, reason, by, .moved)
+        If $$$ISERR(sc) {
+            Set reply = {"error": ($SELECT(moved: "version_changed", 1: "wrong_state")), "detail": ($SYSTEM.Status.GetErrorText(sc))}
+            Quit "409 Conflict"
+        }
     }
     Do g.%Reload()
     Set reply = ..One(g)
+    Set it = extra.%GetIterator()
+    While it.%GetNext(.key, .value) { Do reply.%Set(key, value) }
     Quit "200 OK"
 }
 

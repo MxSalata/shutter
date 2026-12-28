@@ -112,7 +112,7 @@ Method TestTypedIn()
     Do $$$AssertEquals(..MemberActs(g, 41) _ ..MemberActs(g, 42), "[""handled_by_hand""][""handled_by_hand""]", "each open message lists the act")
     Set body = {"act": "handled_by_hand", "version": (g.Version), "namespace": "UNITNS", "headerId": 41, "note": "typed in, checked with the duty desk", "by": "somebody else"}
     If '$$$AssertEquals(..Act(g, body, .reply), "200 OK", "recorded") Quit
-    Do $$$AssertEquals(reply.%Get("openCount") _ "|" _ reply.%Get("listed") _ "|" _ reply.%IsDefined("notDone"), "1|2|0", "the group as it is now, with nothing left undone")
+    Do $$$AssertEquals(reply.%Get("openCount") _ "|" _ reply.%Get("listed") _ "|" _ $SELECT($ISOBJECT(reply.%Get("notDone")): reply.notDone.%Size(), 1: "none"), "1|2|0", "the group as it is now, with nothing left undone")
     Do $$$AssertEquals(..Records(.row), 1, "one row in the ledger")
     If $ISOBJECT(row) Do $$$AssertEquals(row.RunId _ "|" _ row.OriginHeaderId _ "|" _ row.ControlId _ "|" _ row.CaseId _ "|" _ row.RecordedBy, "G" _ g.%Id() _ "|41|UG41|" _ c.CaseId _ "|appr1", "of this group's message")
     Do $$$AssertEquals(..MemberActs(g, 41), "[]", "the message lists the act no more")
