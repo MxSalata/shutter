@@ -111,7 +111,11 @@ describe('Source failure coverage', () => {
   it('says it is off, and offers no run, until the profile turns it on', async () => {
     answers(overview({ enabled: false }));
     renderPage();
-    expect(await screen.findByText('The census is off')).toBeInTheDocument();
+    const off = (await screen.findByText('The census is off')).closest('[role="alert"]');
+    expect(off).toHaveTextContent(
+      'Question 19 of the site profile turns it on, and can have it run by itself.',
+    );
+    expect(screen.getByRole('link', { name: 'site profile' })).toHaveAttribute('href', '/site-profile');
     expect(screen.getByText(STATEMENT)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Run the census' })).not.toBeInTheDocument();
   });
