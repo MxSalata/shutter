@@ -69,11 +69,15 @@ export interface GroupActBody {
   headerId?: string;
 }
 
-/** How an act ended, where a person still has something to read: `lines` are the server's sentences or this page's. */
+/**
+ * How an act ended, where a person still has something to read: `lines` are the server's sentences or this page's, `places`
+ * where the keyboard goes once they are read.
+ */
 export interface Outcome {
   title: string;
   heading: string;
   lines: string[];
+  places: HTMLElement[];
 }
 
 /** Says an outcome in a dialog of the section's own, which stays although the row or the card it was asked on has gone. */

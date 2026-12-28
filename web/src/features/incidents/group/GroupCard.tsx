@@ -53,6 +53,7 @@ export function GroupCard({ group: g }: { group: MessageGroup }) {
       padding="md"
       withBorder
       component="section"
+      tabIndex={-1}
       id={`group-${g.id}`}
       data-testid="group"
       aria-label={`Group ${g.id}, ${g.receiver}`}

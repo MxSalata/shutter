@@ -6,6 +6,7 @@ import { StatusNotice } from '@/components/StatusBadge';
 import { Answers, CantJudge } from './Answers';
 import { ActOutcome } from './GroupAct';
 import { GroupCard } from './GroupCard';
+import { GROUPS_TITLE_ID } from './keyboard';
 import { TellOutcome, useAnswers, useGroups, useLinkedGroup, type Outcome } from './hooks';
 import type { GroupPart } from './types';
 
@@ -64,7 +65,7 @@ function Groups() {
   const idle = on.filter((p) => !p.inBuild);
   return (
     <Stack gap="sm" mb="md" data-testid="groups">
-      <Title order={2} fz="lg">
+      <Title order={2} fz="lg" id={GROUPS_TITLE_ID} tabIndex={-1}>
         Groups
       </Title>
       {failing.map((p) => (

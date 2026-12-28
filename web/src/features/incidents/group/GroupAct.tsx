@@ -1,12 +1,13 @@
 import { Button, Group, Stack, Text, Textarea } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { newIdempotencyKey } from '@/api/client';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { StatusNotice } from '@/components/StatusBadge';
 import { answerLost } from '@/lib/errors';
 import { actRefusal, type ActWords } from './groupWords';
 import { TellOutcome, useGroupAct, type GroupActBody, type Outcome } from './hooks';
+import { giveBack, placesOf } from './keyboard';
 import type { GroupActAnswer, MessageGroup } from './types';
 
 const NOTE_MAX = 1000;
@@ -40,24 +41,30 @@ export function GroupAct({
   const act = useGroupAct(g.id);
   const tell = useContext(TellOutcome);
   const [opened, setOpened] = useState(false);
+  const [told, setTold] = useState(false);
   const [text, setText] = useState('');
   const [key, setKey] = useState('');
   // The refusal this dialog shows. Its button goes when the message has ended or the group was closed meanwhile, and the
   // dialog with it: the section then says it in one of its own
   const refused = useRef<Outcome | null>(null);
+  const places = useRef<HTMLElement[]>([]);
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
     return () => {
       here.current = false;
       if (refused.current) tell(refused.current);
+      else giveBack(places.current);
     };
   }, [tell]);
   const close = () => {
     refused.current = null;
+    places.current = [];
     setOpened(false);
   };
-  const open = () => {
+  const open = (e: MouseEvent<HTMLElement>) => {
+    places.current = placesOf(e.currentTarget);
+    setTold(false);
     setText('');
     setKey(newIdempotencyKey());
     act.reset();
@@ -74,15 +81,22 @@ export function GroupAct({
         ...(name === 'handled_by_hand' ? { note: own } : { reason: own }),
         idempotencyKey: key,
       });
-      setOpened(false);
       const said = words.done?.(answer);
-      if (said?.left) tell({ title: words.title, ...said.left });
+      // The section's dialog takes the keyboard, so this one doesn't give it back to its button
+      setTold(!!said?.left);
+      setOpened(false);
+      if (said?.left) tell({ title: words.title, ...said.left, places: places.current });
       else if (said) notifications.show({ color: 'blue', title: said.title, message: said.message });
       onDone?.(answer);
     } catch (e) {
       // Another try is another act: the key of a refused one would only replay the refusal
       setKey(newIdempotencyKey());
-      const said = { title: words.title, heading: refusalHeading(e), lines: [actRefusal(e)] };
+      const said = {
+        title: words.title,
+        heading: refusalHeading(e),
+        lines: [actRefusal(e)],
+        places: places.current,
+      };
       if (here.current) refused.current = said;
       else tell(said);
     }
@@ -93,7 +107,12 @@ export function GroupAct({
       <Button size={compact ? 'compact-xs' : 'xs'} variant="default" onClick={open} aria-label={buttonName}>
         {words.button}…
       </Button>
-      <ConfirmModal opened={opened} onClose={() => (act.isPending ? undefined : close())} title={words.title}>
+      <ConfirmModal
+        opened={opened}
+        onClose={() => (act.isPending ? undefined : close())}
+        returnFocus={!told}
+        title={words.title}
+      >
         <Stack gap="sm">
           <Text size="sm" fw={600} data-testid="confirm-consequence">
             {words.consequence}
@@ -135,6 +154,7 @@ export function GroupAct({
 
 /** How an act ended when something is left to read: open until it is closed, whatever became of the group meanwhile. */
 export function ActOutcome({ outcome: o, onClose }: { outcome: Outcome; onClose: () => void }) {
+  useEffect(() => () => giveBack(o.places), [o.places]);
   return (
     <ConfirmModal opened onClose={onClose} title={o.title}>
       <Stack gap="sm">

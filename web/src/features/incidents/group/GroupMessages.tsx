@@ -141,6 +141,8 @@ function Message({
   return (
     <Box
       component="li"
+      // Takes the keyboard once its act is done and the button has gone (keyboard.ts)
+      tabIndex={-1}
       py="xs"
       style={{
         borderTop: 'calc(0.0625rem * var(--mantine-scale)) solid var(--mantine-color-default-border)',

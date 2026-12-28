@@ -332,9 +332,10 @@ describe('closing the group', () => {
       csrf: 'Shutter',
     });
     expect(posts[0].key).toBeTruthy();
-    // Closed: it leaves the list, and its dialog with it
+    // Closed: it leaves the list, and its dialog with it; the keyboard is left at the groups, not at the top of the page
     await waitFor(() => expect(screen.queryByTestId('group')).toBeNull());
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Groups' })).toHaveFocus());
   });
 
   it('on a 409 reads the group again, says so, keeps the reason, and names the new version', async () => {
@@ -487,6 +488,8 @@ describe('typed in by hand at the receiving system', () => {
       expect(screen.queryByRole('button', { name: 'Typed in by hand: control id N2' })).toBeNull(),
     );
     expect(await screen.findByText('Typed in by hand')).toBeInTheDocument();
+    // The button is gone, so the keyboard is left on the message's row: the next one is a Tab away
+    await waitFor(() => expect(screen.getByText(/^Control id N2/).closest('li')).toHaveFocus());
   });
 
   it('says what did not follow the record where it was asked, and announces it', async () => {
@@ -500,9 +503,11 @@ describe('typed in by hand at the receiving system', () => {
       'Shutter will not send control id N2.Case C-001002 is not closed: it is waiting for an approval, so its plan has to be decided first.',
     );
     expect(left.queryByRole('textbox')).toBeNull();
+    await waitFor(() => expect(left.getByRole('button', { name: 'Done' })).toHaveFocus());
     await userEvent.click(left.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByText(/^by approver/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/^Control id N2/).closest('li')).toHaveFocus());
   });
 
   it('keeps saying it when that was the last open message and the group has left the page', async () => {
