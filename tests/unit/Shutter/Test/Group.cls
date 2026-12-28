@@ -212,17 +212,17 @@ Method TestPartsAreApart()
     Do ##class(Shutter.Operation.GroupWatch).PollAll("unit_bad:Shutter.Test.Group:Throws;unit_good:Shutter.Test.Group:Works")
     Set bad = $GET(^Shutter.Group("part", "unit_bad")), good = $GET(^Shutter.Group("part", "unit_good"))
     Kill ^Shutter.Group("part", "unit_bad"), ^Shutter.Group("part", "unit_good")
-    Do $$$AssertTrue($LIST(bad, 3) [ "DIVIDE", "the failure is kept: " _ $LIST(bad, 3))
+    Do $$$AssertTrue($LIST(bad, 3) [ "a part that throws", "the failure is kept: " _ $LIST(bad, 3))
     Do $$$AssertEquals($LISTGET(bad, 2), "", "with no good poll")
     Do $$$AssertTrue(($LISTGET(good, 2) '= "") && ($LISTGET(good, 3) = ""), "the next part ran")
     Do $$$AssertEquals($TLEVEL, 0, "the thrown part's transaction is gone")
 }
 
+/// A status, not a runtime error: tests/e2e/eventlog_check.py fails on each of those that it finds in the Event Log.
 ClassMethod Throws() As %Status
 {
     TSTART
-    Set x = 1 / 0
-    Quit $$$OK
+    $$$ThrowStatus($$$ERROR($$$GeneralError, "a part that throws"))
 }
 
 ClassMethod Works() As %Status
