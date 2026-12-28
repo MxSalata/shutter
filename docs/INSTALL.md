@@ -1237,8 +1237,8 @@ the engine, only codes and places are shown: the receiver's words are in the Mes
 - **Some refusals join no group:** one on a case that was first opened for another failure, and one whose delivery Shutter could not find in the engine within
   two minutes. The Doctor counts the second kind.
 - **What it reads:** while there are messages to look at, and every ten minutes at most, up to 5,000 headers of those items, for about ten seconds at most, and of each
-  message MSH-9 and the first fifty numbers of PID-3 and MRG-1. It takes no lock and writes nothing in your namespace. The numbers are compared and not kept: a group holds your
-  rule's label, a code, header and case numbers, and times.
+  message MSH-9 and the first fifty numbers of PID-3 and MRG-1. While refusals keep coming it waits for the rest of them, two minutes at most. It takes no lock and
+  writes nothing in your namespace. The numbers are compared and not kept: a group holds your rule's label, a code, header and case numbers, and times.
 
 ## 10. What a watched namespace does not get
 

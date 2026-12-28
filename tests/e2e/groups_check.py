@@ -9,7 +9,7 @@ A stock instance of its own, with Shutter and no demo; no model and no API key. 
 accepted and none, and two hospital numbers under one NHS number; the findings on a refused registration; a refusal on a feed of its
 own; a close with the cases, and the next refusal after it; a message typed in by hand, then an outage at the same receiver, whose
 set must offer neither that one nor any that was refused; and the switch going off and on again. Nowhere in what Shutter keeps or
-shows of a group is a patient's number or a word of the receiver's. About twelve minutes. Exit status 0, 1 when a check failed, 3
+shows of a group is a patient's number or a word of the receiver's. About ten minutes. Exit status 0, 1 when a check failed, 3
 when the rig broke.
 """
 import argparse
