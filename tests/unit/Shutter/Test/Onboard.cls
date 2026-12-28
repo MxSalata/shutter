@@ -267,11 +267,13 @@ Method TestTheNoticeServiceIsPlanned()
     Set plan = ..Empty()
     Do $CLASSMETHOD(onb, "PlanNotices", plan, read, 1, "")
     Do $$$AssertTrue((plan.actions.%Size() = 1) && (plan.todo.%Size() = 1) && (plan.todo.%Get(0) [ "PassTo") && (plan.todo.%Get(0) [ "mail.to"), "nobody hears the alerts: " _ plan.todo.%ToJSON())
-    // The item is there, under whatever name.
-    Do read.items.%Push({"name": "Our Notices", "class": "Shutter.Intake.NoticeService", "kind": "other", "enabled": true})
-    Set plan = ..Empty()
-    Do $CLASSMETHOD(onb, "PlanNotices", plan, read, 1, "Site Alerts")
-    Do $$$AssertTrue(plan.actions.%Size() = 0, "there already: nothing to add")
+    // The item is there; under another name nobody would know its alerts, so the plan says that.
+    For name = "Shutter Notices", "Our Notices" {
+        Set read = ..Lab(), plan = ..Empty()
+        Do read.items.%Push({"name": (name), "class": "Shutter.Intake.NoticeService", "kind": "other", "enabled": true})
+        Do $CLASSMETHOD(onb, "PlanNotices", plan, read, 1, "Site Alerts")
+        Do $$$AssertEquals(plan.actions.%Size() _ "|" _ plan.todo.%Size() _ "|" _ plan.warnings.%Size(), "0|0|" _ (name = "Our Notices"), "there already as " _ name _ ": nothing to add")
+    }
     // Another item has the name.
     Set read = ..Lab(), plan = ..Empty()
     Do read.items.%Push({"name": "Shutter Notices", "class": "EnsLib.HL7.Operation.FileOperation", "kind": "hl7_operation", "enabled": true})
@@ -303,10 +305,11 @@ Method TestTheAnswerProcessIsPlanned()
     Do read.items.%Push({"name": "Shutter Lab Answers", "class": "Shutter.Intake.AckProcess", "kind": "process", "enabled": true, "receiver": "Lab Out,Lab Two Out"})
     Do $CLASSMETHOD(onb, "PlanAnswerFeeds", plan, read, {"Lab Answers": "Lab Out,Lab Two Out"}, "Shutter Forwarder")
     Do $$$AssertTrue((plan.actions.%Size() = 0) && (plan.todo.%ToJSON() [ "IgnoreInboundAck"), "a second time before the hand work: " _ plan.%ToJSON())
-    // Other receivers than the item has are the item's setting to change.
-    Set plan = ..Empty()
-    Do $CLASSMETHOD(onb, "PlanAnswerFeeds", plan, read, {"Lab Answers": "Lab Out"}, "Shutter Forwarder")
-    Do $$$AssertTrue((plan.actions.%Size() = 0) && (plan.warnings.%ToJSON() [ "Receiver"), "other receivers: " _ plan.warnings.%ToJSON())
+    // A receiver the item does not have is the item's setting to change.
+    Set read = ..Lab(), plan = ..Empty()
+    Do read.items.%Push({"name": "Shutter Lab Answers", "class": "Shutter.Intake.AckProcess", "kind": "process", "enabled": true, "receiver": "Lab Out"})
+    Do $CLASSMETHOD(onb, "PlanAnswerFeeds", plan, read, {"Lab Answers": "Lab Out,Lab Two Out"}, "Shutter Forwarder")
+    Do $$$AssertTrue((plan.actions.%Size() = 0) && (plan.warnings.%Get(0) [ "Lab Two Out") && (plan.warnings.%Get(0) [ "Receiver"), "one receiver more: " _ plan.warnings.%ToJSON())
 }
 
 /// A production with an answer process of its own is left alone, and the plan says so.
@@ -363,6 +366,11 @@ Method TestTheAnswerFeedsAreChecked()
     Do read.items.%Push(item)
     Do $CLASSMETHOD(onb, "AnswerFeeds", read, .problems)
     Do $$$AssertTrue((problems.%Size() = 1) && (problems.%Get(0) [ "TargetConfigNames"), "no service sends to it: " _ problems.%ToJSON())
+    // Through the site's router: what its rules do is not read, so neither a fault nor a promise.
+    Set read = ..Lab({"ignore_inbound_ack": false})
+    Do read.items.%Push(item)
+    Set feeds = $CLASSMETHOD(onb, "AnswerFeeds", read, .problems)
+    Do $$$AssertTrue((problems.%Size() = 0) && (feeds.%Get(0).note [ "does not read"), "through a router: " _ feeds.%ToJSON())
     Set read = ..Lab({"targets": "Shutter Lab Answers", "ignore_inbound_ack": false}), off = {}.%FromJSON(item.%ToJSON())
     Do off.%Set("enabled", 0, "boolean"), read.items.%Push(off)
     Do $CLASSMETHOD(onb, "AnswerFeeds", read, .problems)

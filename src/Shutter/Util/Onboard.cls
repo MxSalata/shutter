@@ -137,6 +137,24 @@ ClassMethod Read(ns As %String, production As %String = "", credential As %Strin
                     Do r.%Set("get_reply", ''reply, "boolean")
                 }
             }
+            // An HL7 service's targets, and what it does with an acknowledgement that comes in as a message: what an answer feed turns on.
+            If kind = "hl7_service" {
+                For name = "TargetConfigNames", "IgnoreInboundAck", "AckMode" {
+                    Set one = $GET(s(name))
+                    If one = "" {
+                        Set dsc = ##class(Ens.Config.DefaultSettings).%GetSetting(chosen, item.Name, cls, "Host", name, .one)
+                        If 'dsc Set one = ""
+                    }
+                    If one = "" {
+                        Set compiled = ##class(%Dictionary.CompiledProperty).%OpenId(cls _ "||" _ name, 0)
+                        If $ISOBJECT(compiled) Set one = $TRANSLATE(compiled.InitialExpression, $CHAR(34))
+                    }
+                    Set s(name) = one
+                }
+                Set r.targets = s("TargetConfigNames"), r."ack_mode" = s("AckMode")
+                Do r.%Set("ignore_inbound_ack", ''s("IgnoreInboundAck"), "boolean")
+            }
+            If cls = "Shutter.Intake.AckProcess" Set r.receiver = $GET(s("Receiver"))
             If cls = "Shutter.Intake.Forwarder" {
                 Set f = {"item": (item.Name), "server": ($GET(s("HTTPServer"))), "port": ($GET(s("HTTPPort"))), "ssl": ($GET(s("SSLConfig"))), "credential": ($GET(s("Credentials"))), "path": ($GET(s("IntakePath"), "/api/shutter/intake")), "prefix": ($GET(s("ReceiverPrefix"))), "document_receivers": ($GET(s("DocumentReceivers")))}
                 Do f.%Set("enabled", ''item.Enabled, "boolean")
@@ -309,7 +327,8 @@ ClassMethod CompletedProves(getReply As %String, actions As %String) As %String
 /// The plan for a namespace, changing nothing: what is there, what is wired already, and in actions exactly what Apply
 /// would do, one entry each; todo is what only a person can do. Options: production, shutter_host, shutter_port, ssl_config,
 /// credential, receivers (a comma-separated list in place of the namespace's HL7 operations), alert_on_error (true: turn
-/// AlertOnError on for the receivers that lack it).
+/// AlertOnError on for the receivers that lack it), document_receivers, answer_feeds ({"<service>": "<item>,<item>"}: the process that reads
+/// the answers those items' receivers send to that service).
 ClassMethod Plan(ns As %String, options As %DynamicObject = "") As %DynamicObject
 {
     Set ns = ..NS(ns)
@@ -320,6 +339,7 @@ ClassMethod Plan(ns As %String, options As %DynamicObject = "") As %DynamicObjec
     Set plan = {"namespace": (ns), "shutter_namespace": ($NAMESPACE), "production": (read.production), "production_state": (read.state), "productions": (read.productions), "services": [], "routers": [], "operations": [], "other_operations": [], "schemas": [], "wired": {}, "actions": [], "todo": [], "warnings": [], "error": (read.error)}
     Do plan.%Set("onboarded", $DATA(^Shutter.Config("onboard", ns)) > 0, "boolean")
     If ns = $NAMESPACE Set plan.error = ns _ " is Shutter's own namespace: it has nothing to onboard"
+    If plan.error = "" Set plan.error = ..FeedsProblem(options)
     Quit:plan.error'="" plan
     // 1. The items, by what they are.
     Set forwarder = read.forwarder, alert = read.alert, wanted = $CLASSMETHOD(json, "Str", options, "receivers")
@@ -437,6 +457,7 @@ ClassMethod Plan(ns As %String, options As %DynamicObject = "") As %DynamicObjec
         If (ssl = "") && '$LISTFIND($LISTBUILD("127.0.0.1", "localhost", "::1"), $ZCONVERT(host, "L")) Do plan.warnings.%Push("With no ssl_config the forwarder sends its sign-in to " _ host _ " in clear: name an SSL configuration")
         Do actions.%Push({"do": "add_forwarder", "item": (forwarderName), "server": (host), "port": (port), "ssl": (ssl), "credential": (credential), "prefix": (prefix), "says": ("Add the item " _ forwarderName _ " (Shutter.Intake.Forwarder) to " _ read.production _ ", posting to " _ host _ ":" _ port _ " with the credential " _ credential _ $SELECT(prefix '= "": ", reporting its receivers as """ _ prefix _ " <item>""", 1: ""))})
     }
+    Set posts = $SELECT($ISOBJECT(forwarder) || (listed '= "") || (wanted = ""): forwarderName, 1: "")
     // The alert intake, with the site's own consumer kept as PassTo.
     Set receivers = $LISTTOSTRING(listed, ",")
     If +read.%Get("alert_items") > 1 {
@@ -469,6 +490,10 @@ ClassMethod Plan(ns As %String, options As %DynamicObject = "") As %DynamicObjec
             Do plan.todo.%Push("These receivers raise no alert on an error, so the alert intake hears nothing from them: " _ $LISTTOSTRING(noAlert, ", ") _ ". Turn AlertOnError on in the Management Portal, or pass {""alert_on_error"": true} to the apply")
         }
     }
+    // What Shutter raises as this production's own alerts, and the answers that come on a feed of their own.
+    Set hears = $SELECT('$ISOBJECT(alert): "", alert."is_shutter": alert."pass_to", 1: ..#SITEALERTS)
+    Do ..PlanNotices(plan, read, ##class(Shutter.Util.GroupSettings).Notices().enabled, hears)
+    Do ..PlanAnswerFeeds(plan, read, options.%Get("answer_feeds"), posts)
     // The profile's drafts: no API and every feature false, so nothing can be resent.
     For i = 1:1:plan.operations.%Size() {
         Set o = plan.operations.%Get(i - 1)
@@ -484,6 +509,142 @@ ClassMethod Plan(ns As %String, options As %DynamicObject = "") As %DynamicObjec
     }
     If (read.state = "stopped") Do plan.warnings.%Push("The production " _ read.production _ " is stopped: the definition changes, and the items start when the site starts it")
     Quit plan
+}
+
+/// The item that raises Shutter's notices as alerts of this production (CONTRACTS 21.7), where the site profile has notices on. hears is
+/// the item Ens.Alert passes its alerts to once the plan has run, "" for nobody. Its name is fixed: the alert intake and Shutter know
+/// a notice by it.
+ClassMethod PlanNotices(plan As %DynamicObject, read As %DynamicObject, on As %Boolean, hears As %String)
+{
+    Quit:'on
+    Set name = ##class(Shutter.Util.Notices).#ITEM, class = "Shutter.Intake.NoticeService", there = 0, it = read.items.%GetIterator()
+    While it.%GetNext(, .one) {
+        If (one.name = name) && (one.class = class) {
+            Set there = 1
+        } ElseIf one.name = name {
+            Set there = 1
+            Do plan.warnings.%Push("An item is named " _ name _ " in " _ plan.production _ " and is " _ one.class _ ": Shutter's notice service needs that name, so rename it first. This plan adds none, and notices about this namespace go by email")
+        } ElseIf one.class = class {
+            Set there = 1
+            Do plan.warnings.%Push("The item " _ one.name _ " (" _ class _ ") has to be named " _ name _ ": the alert intake and Shutter know a notice by that name. Rename it")
+        }
+    }
+    If 'there Do plan.actions.%Push({"do": "add_notice_service", "item": (name), "shutter": ($NAMESPACE), "says": ("Add the item " _ name _ " (" _ class _ ") to " _ plan.production _ ": every 30 seconds it reads what " _ $NAMESPACE _ " has to tell about this namespace, and raises it as an alert of this production")})
+    If hears = "" Do plan.todo.%Push("Ens.Alert in " _ plan.production _ " passes its alerts to nobody, so a notice goes by email, to the receiver's own mail.to in the site profile. To have it with your other alerts, set PassTo on Ens.Alert to the item that takes them")
+}
+
+/// Why the option answer_feeds cannot be read, or "": it is an object of a service's name and the items its answers are about.
+ClassMethod FeedsProblem(options As %DynamicObject) As %String
+{
+    Set type = options.%GetTypeOf("answer_feeds"), wrong = (type '= "unassigned") && (type '= "object")
+    If type = "object" {
+        Set it = options."answer_feeds".%GetIterator()
+        While it.%GetNext(.service, .items) { If ($ZSTRIP(service, "<>W") = "") || (options."answer_feeds".%GetTypeOf(service) '= "string") Set wrong = 1 }
+    }
+    Quit $SELECT(wrong: "The option answer_feeds is an object that names each service and, by commas, the items whose answers it takes: {""answer_feeds"": {""Lab Answers"": ""Lab Out,Lab Two Out""}}", 1: "")
+}
+
+/// The process on each feed of application answers the option names (docs/INSTALL.md 9.9). The service in front of it is the site's, with
+/// its port and its partner, so what it needs is listed for a person and never changed here; and a service that sends to a process of
+/// the site's own keeps that one. forwarder is the item a refusal is handed to, "" when there is none.
+ClassMethod PlanAnswerFeeds(plan As %DynamicObject, read As %DynamicObject, feeds As %DynamicObject, forwarder As %String)
+{
+    Quit:'$ISOBJECT(feeds)
+    Set class = "Shutter.Intake.AckProcess", it = read.items.%GetIterator()
+    While it.%GetNext(, .one) { Set items(one.name) = one }
+    Set fi = feeds.%GetIterator()
+    While fi.%GetNext(.feed, .named) {
+        Set feed = $ZSTRIP(feed, "<>W"), receivers = ..Names(named), service = $GET(items(feed)), item = $EXTRACT("Shutter " _ feed, 1, 128), have = $GET(items(item)), problem = ""
+        If '$ISOBJECT(service) || (service.kind '= "hl7_service") {
+            Set problem = "no HL7 service in " _ plan.production _ " has that name. Check the spelling"
+        } ElseIf receivers = "" {
+            Set problem = "it names no item whose answers come there"
+        } ElseIf $ISOBJECT(have) && (have.class '= class) {
+            Set problem = "its process would be named " _ item _ ", and " _ plan.production _ " has an item of that name (" _ have.class _ "). Rename it first"
+        }
+        For i = 1:1:$LISTLENGTH(receivers) {
+            Quit:problem'=""
+            Set one = $GET(items($LIST(receivers, i)))
+            If '$ISOBJECT(one) || '$LISTFIND($LISTBUILD("hl7_operation", "operation"), one.kind) Set problem = "no operation in " _ plan.production _ " is named " _ $LIST(receivers, i) _ ". Check the spelling"
+        }
+        If (problem = "") && '$ISOBJECT(have) {
+            Set targets = ..Names(service.targets)
+            For i = 1:1:$LISTLENGTH(targets) {
+                Set one = $GET(items($LIST(targets, i)))
+                If $ISOBJECT(one) && (one.kind = "process") Set problem = "it sends to " _ one.name _ " (" _ one.class _ ") already, a process of your own, which is left as it is" Quit
+            }
+            If (problem = "") && (forwarder = "") Set problem = "there is no forwarder in this plan to hand a refusal to"
+        }
+        If problem '= "" Do plan.warnings.%Push("The answer feed " _ feed _ ": " _ problem _ ". This plan adds no process for it") Continue
+        If '$ISOBJECT(have) {
+            Do plan.actions.%Push({"do": "add_answer_process", "item": (item), "service": (feed), "receivers": ($LISTTOSTRING(receivers, ",")), "target": (forwarder), "lookback": "5000", "says": ("Add the item " _ item _ " (" _ class _ ") to " _ plan.production _ ": it reads the answers " _ feed _ " takes in from the applications behind " _ $LISTTOSTRING(receivers, ", ") _ ", and a refusal opens its case")})
+        } Else {
+            Set has = ..Names(have.receiver), more = ""
+            For i = 1:1:$LISTLENGTH(receivers) { If '$LISTFIND(has, $LIST(receivers, i)) Set more = more _ $LISTBUILD($LIST(receivers, i)) }
+            If more '= "" Do plan.warnings.%Push("The item " _ item _ " does not have " _ $LISTTOSTRING(more, ", ") _ " in its setting Receiver: add it there, in the Management Portal")
+        }
+        Set todo = ..FeedTodo(service, item)
+        If todo '= "" Do plan.todo.%Push(todo)
+    }
+}
+
+/// The names in a comma-separated setting, trimmed, the empty ones left out.
+ClassMethod Names(text As %String) As %List
+{
+    Set out = ""
+    For i = 1:1:$LENGTH(text, ",") { Set one = $ZSTRIP($PIECE(text, ",", i), "<>W") If one '= "" Set out = out _ $LISTBUILD(one) }
+    Quit out
+}
+
+/// What a person sets on the service of an answer feed, or "" when it is so.
+ClassMethod FeedTodo(service As %DynamicObject, item As %String) As %String
+{
+    Set said = ""
+    If '$LISTFIND(..Names(service.targets), item) Set said = "add " _ item _ " to its TargetConfigNames"
+    If service."ignore_inbound_ack" Set said = said _ $SELECT(said = "": "", 1: ", and ") _ "turn its IgnoreInboundAck off, or the engine drops every answer before anything reads it"
+    Quit:said="" ""
+    Quit "The service " _ service.name _ " is yours, so by hand, once this is applied: " _ said _ ". " _ ..AckModeNote(service."ack_mode")
+}
+
+/// An AckMode Shutter was not tried with is worth knowing and no fault: a sender that waits for an accept of its answer needs one.
+ClassMethod AckModeNote(mode As %String) As %String
+{
+    Quit $SELECT(mode = "Never": "", 1: "Its AckMode is " _ mode _ ", which was not tried: Never was, and a sender that waits for an accept of its answer needs another value")
+}
+
+/// The answer feeds of a production that Shutter's process reads, for the Doctor: [{item, service, receivers, ignore_inbound_ack,
+/// ack_mode, note}]; and in problems what keeps the answers from it.
+ClassMethod AnswerFeeds(read As %DynamicObject, Output problems As %DynamicArray) As %DynamicArray
+{
+    Set out = [], problems = [], it = read.items.%GetIterator()
+    While it.%GetNext(, .one) { Set items(one.name) = one }
+    Set name = ""
+    For {
+        Set name = $ORDER(items(name)) Quit:name=""
+        Set item = items(name)
+        Continue:item.class'="Shutter.Intake.AckProcess"
+        If 'item.enabled Do problems.%Push("The item " _ name _ " is disabled in " _ read.production _ ": a refusal that comes as an answer opens no case")
+        Set direct = 0, through = "", other = ""
+        For {
+            Set other = $ORDER(items(other)) Quit:other=""
+            Set service = items(other)
+            Continue:service.kind'="hl7_service"
+            Set targets = ..Names(service.targets)
+            If '$LISTFIND(targets, name) {
+                For i = 1:1:$LISTLENGTH(targets) { Set one = $GET(items($LIST(targets, i))) If 'service."ignore_inbound_ack" && $ISOBJECT(one) && $LISTFIND($LISTBUILD("router", "process"), one.kind) Set through = other }
+                Continue
+            }
+            Set direct = 1, feed = {"item": (name), "service": (other), "receivers": (item.receiver), "ack_mode": (service."ack_mode"), "note": (..AckModeNote(service."ack_mode"))}
+            Do feed.%Set("ignore_inbound_ack", service."ignore_inbound_ack", "boolean"), out.%Push(feed)
+            If service."ignore_inbound_ack" Do problems.%Push("IgnoreInboundAck is on for " _ other _ " in " _ read.production _ ", so the engine drops every answer before " _ name _ " reads it. Turn it off")
+        }
+        If 'direct && (through = "") Do problems.%Push("No HL7 service in " _ read.production _ " sends to " _ name _ ", so it reads no answers. Add it to the TargetConfigNames of the service the answers come to")
+        If 'direct && (through '= "") {
+            Set feed = {"item": (name), "service": "", "receivers": (item.receiver), "ack_mode": "", "note": ("No service names it as a target. " _ through _ " sends to an item that may pass the answers on, which Shutter does not read")}
+            Do feed.%Set("ignore_inbound_ack", 0, "boolean"), out.%Push(feed)
+        }
+    }
+    Quit out
 }
 
 /// The option document_receivers: both switches of a document profile (CONTRACTS 11.2) for the chosen items, the forwarder's
@@ -590,6 +751,7 @@ ClassMethod Apply(ns As %String, options As %DynamicObject = "") As %DynamicObje
                 Do out.changed.%Push(a.says)
                 If a.do = "add_forwarder" Set ^Shutter.Config("onboard", ns, "items", a.item) = "added"
                 If a.do = "add_alert_intake" Set ^Shutter.Config("onboard", ns, "items", ..#ALERTITEM) = "added"
+                If (a.do = "add_notice_service") || (a.do = "add_answer_process") Set ^Shutter.Config("onboard", ns, "items", a.item) = "added"
                 If a.do = "rename_alert" Set ^Shutter.Config("onboard", ns, "renamed") = a.to
                 If a.do = "set_alert_on_error" Set ^Shutter.Config("onboard", ns, "alertOnError", a.item) = 1
             }
@@ -668,6 +830,24 @@ ClassMethod EditProduction(ns As %String, production As %String, actions As %Dyn
                 Set new.Comment = "Hands the alerted failures of the receivers to Shutter; every alert is passed on first"
                 For set = $LISTBUILD("Host", "ForwarderTarget", a.target), $LISTBUILD("Host", "PassTo", a."pass_to"), $LISTBUILD("Host", "Receivers", a.receivers) {
                     Continue:($LIST(set, 3) = "")
+                    Set s = ##class(Ens.Config.Setting).%New(), s.Target = $LIST(set, 1), s.Name = $LIST(set, 2), s.Value = $LIST(set, 3)
+                    Do new.Settings.Insert(s)
+                }
+                Do prod.Items.Insert(new)
+            } ElseIf a.do = "add_notice_service" {
+                Set new = ##class(Ens.Config.Item).%New()
+                Set new.Name = a.item, new.ClassName = "Shutter.Intake.NoticeService", new.PoolSize = 1, new.Enabled = 1, new.Production = prod
+                Set new.Comment = "Raises what Shutter has to tell as alerts of this production"
+                For set = $LISTBUILD("Adapter", "CallInterval", "30"), $LISTBUILD("Host", "ShutterNamespace", a.shutter) {
+                    Set s = ##class(Ens.Config.Setting).%New(), s.Target = $LIST(set, 1), s.Name = $LIST(set, 2), s.Value = $LIST(set, 3)
+                    Do new.Settings.Insert(s)
+                }
+                Do prod.Items.Insert(new)
+            } ElseIf a.do = "add_answer_process" {
+                Set new = ##class(Ens.Config.Item).%New()
+                Set new.Name = a.item, new.ClassName = "Shutter.Intake.AckProcess", new.PoolSize = 1, new.Enabled = 1, new.Production = prod
+                Set new.Comment = "Reads the answers that come to " _ a.service _ "; a refusal opens its case in Shutter"
+                For set = $LISTBUILD("Host", "Receiver", a.receivers), $LISTBUILD("Host", "Target", a.target), $LISTBUILD("Host", "Lookback", a.lookback) {
                     Set s = ##class(Ens.Config.Setting).%New(), s.Target = $LIST(set, 1), s.Name = $LIST(set, 2), s.Value = $LIST(set, 3)
                     Do new.Settings.Insert(s)
                 }
@@ -1243,10 +1423,11 @@ ClassMethod IntakeProblems(onboarded As %Boolean, production As %String, forward
 
 /// The namespaces Shutter watches: those onboarded here, and those a case names as its source. Each with its state and its
 /// problems in words, for the Doctor. {namespace, onboarded, exists, production, production_state, forwarder,
-/// alert_intake, pass_to, classes, credential, last_forward, last_forward_error, last_case, schemas_missing, problems, ok}.
+/// alert_intake, pass_to, classes, credential, last_forward, last_forward_error, last_case, schemas_missing, answer_feeds, notices,
+/// problems, ok}. notices is there while the site profile has them on: {route: "alert" or "mail", why}, either being a way and no fault.
 ClassMethod Watched() As %DynamicArray
 {
-    Set out = []
+    Set out = [], notices = ##class(Shutter.Util.GroupSettings).Notices().enabled
     Set ns = ""
     For { Set ns = $ORDER(^Shutter.Config("onboard", ns)) Quit:ns=""  Set seen(ns) = 1 }
     Try {
@@ -1295,6 +1476,8 @@ ClassMethod Watched() As %DynamicArray
         }
         Set w."operations_unwatched" = unwatched
         Set w."documents_mismatch" = ..DocumentSwitches(read)
+        Set w."answer_feeds" = ..AnswerFeeds(read, .feedProblems)
+        If notices, read.exists, read.error = "" Set route = ##class(Shutter.Util.Notices).Route(ns, .why), w.notices = {"route": (route), "why": (why)}
         Do w.%Set("removed", (seen(ns) '= 1) && $DATA(^Shutter.Config("onboardRemoved", ns)), "boolean")
         If read.error '= "" Do w.problems.%Push(read.error)
         If w.removed {
@@ -1310,6 +1493,8 @@ ClassMethod Watched() As %DynamicArray
             If w."last_forward_error" '= "" Do w.problems.%Push("The last forward was refused: " _ $EXTRACT(w."last_forward_error", 1, 200))
             If w."refused_72h" > 0 Do w.problems.%Push(w."refused_72h" _ " forwards refused in the last 72 hours, the last at " _ w."last_refused" _ ": those failures have no case. Search the event log for: Shutter did not take")
             Set di = w."documents_mismatch".%GetIterator()
+            While di.%GetNext(, .said) { Do w.problems.%Push(said) }
+            Set di = feedProblems.%GetIterator()
             While di.%GetNext(, .said) { Do w.problems.%Push(said) }
             If unwatched.%Size() > 0 Do w.problems.%Push("HL7 operations the alert intake does not hear, so their failures open no case: " _ unwatched.%ToJSON() _ ". Run the plan and the apply again")
         }
