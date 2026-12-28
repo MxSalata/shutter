@@ -18,7 +18,7 @@ the productions a hospital already runs; the README's `./install.sh --replay` is
 | An HL7 TCP receiver with a `watch` block and `engine_resend`, during an outage | Outage recovery (1.4.0): the messages that never arrived, any type, resent unchanged by the engine after one approval. Completed in the engine, as far as the declared `ack_level` and duplicate handling say; not verified at the receiver (section 11) |
 | FHIR, or anything else that isn't HL7 | No case. The Shutter Forwarder logs a warning in the event log; the alert route passes the alert on and leaves a trace line only |
 | Any receiver, a message over 2 MB | A warning in the event log and no case, except a document exception (section 9.10): the forwarder sends a qualifying MDM or report-carrying ORU as metadata only, so the 2 MB limit on a forwarded message doesn't apply to it and no copy is kept in Shutter. That limit is lifted and no more: a whole message posted to the intake is still refused over 2 MB |
-| Any receiver, a transport ACK and then lost downstream | Nothing: Shutter doesn't hear of it (section 10) |
+| Any receiver, a transport ACK and then lost downstream | Nothing: Shutter doesn't hear of it (section 10). From 1.6.0 it can wait for an application that answers on a feed of its own, and say when an answer is late (section 9.9) |
 
 A production review needs none of this configured. The drafted email is made when a person presses **Escalate to** its team on
 the case page (`POST /api/shutter/cases/{id}/escalations` through the API); until then the case has no draft.
@@ -761,9 +761,9 @@ namespace off, through the same helpers. The plan comes first and nothing change
 `Shutter_Configure`, and to apply or take off the same user as above. The credential stays a terminal line (9.3), so the password never passes through the app.
 
 **Before you start, for each receiver: know what a green message means there.** A completed message does not always mean the
-message was processed. **A message accepted by a transport ACK and then lost downstream raises nothing in Shutter today.** Section 9.9 says
-which level you get, what was measured on a stock operation, the settings, and how to bring in acknowledgements that arrive on a feed of
-their own.
+message was processed. **A message accepted by a transport ACK and then lost downstream raises nothing in Shutter,** unless its application
+answers on a feed of its own and you have Shutter wait for that. Section 9.9 says which level you get, what was measured on a stock operation,
+the settings, and how to bring in acknowledgements that arrive on a feed of their own.
 
 **9.1 Read the plan: this changes nothing.**
 
@@ -989,15 +989,15 @@ control id, with `AlertOnError` on, `FailureTimeout` 0 and `ResponseTimeout` 3. 
   bold cell in the table raises nothing.
 
 **An application ACK on a feed of its own.** Some receivers answer the connection at once and send their AA, AE or AR later, as a message of their own, to a
-service in your namespace. The engine has completed the message by then, and stock IRIS does not relate one to the other. To bring the negative ones in,
-`tests/e2e/onboard_site/` has a worked example you can copy (`OnbAck.Production.cls`, `OnbAck.AckProcess.cls`):
+service in your namespace. The engine has completed the message by then, and stock IRIS does not relate one to the other. To bring the negative ones in:
 
 1. **The service for the feed:** a stock HL7 service with **`IgnoreInboundAck` off** and `AckMode` `Never`. Measured: with the stock `IgnoreInboundAck` on,
    an AE on that service was dropped, no header reached its target, and no case opened.
-2. **A small process as its target,** naming in `Receiver` the item that delivered. On each message it calls
-   `##class(Shutter.Intake.AckMatch).ForwardFor(request, ..Receiver, .problem, .session)`. An answer goes to `Shutter Forwarder` with `SendRequestAsync`; a
-   `problem` goes to your alerts; and `OnResponse` tells `AlertProcess.ForwardAnswered`. It is about twenty lines. `AckMatch` comes with the mapping the apply
-   makes, so apply first.
+2. **The process `Shutter.Intake.AckProcess` as its target** (from 1.6.0; it comes with the mapping the apply makes, so apply first). `Receiver` names the
+   item that delivered, or several, separated by commas, when they answer on one feed. `Target` is the forwarder, `Shutter Forwarder` by default, and
+   `Lookback` how many of the item's messages it searches, 5000 by default. A refusal goes to the forwarder; what it cannot place goes to your alerts,
+   which must have someone reading them. Up to 1.5.3 this was a class you copied from `tests/e2e/onboard_site/` (`OnbAck.AckProcess.cls`): your copy keeps
+   working, and one of the two on a feed is enough.
 3. **Test it:** send a message, and send its AE to the feed.
 
 Measured, on a namespace onboarded as above, with a listener answering CA and an ORM sent through it:
@@ -1011,7 +1011,7 @@ Measured, on a namespace onboarded as above, with a listener answering CA and an
 | The same AE again, or the first one for a message whose failure on the connection already has its case | No second case and no alert; the second kind leaves a warning in the event log |
 | Another AE for a message that has its case, with other words | No second case, and one alert (from 1.5.3) |
 | AR naming a control id not found | No case, and an alert to your consumer naming the control id |
-| AE for a message that failed, was sent again (Resend in the trace, or Resubmit in Suspended Messages) and was taken | No second case, and one alert naming the control id and the header (from 1.5.3; before, nothing) |
+| AE for a message that failed, was sent again (Resend in the trace, or Resubmit in Suspended Messages) and was taken | With `Shutter.Intake.AckProcess`, a case of its own and no alert. With a copy of the example, no second case, and one alert naming the control id and the header (from 1.5.3; before, nothing) |
 | AE naming a control id two patients' messages were sent with | No case, and one alert naming both headers (from 1.5.3; before, a case on the newer message, which could be the wrong patient's). The same goes for one patient's two messages of different types |
 | AE naming a control id one patient's message was sent with twice, the sender having sent it again | A case on the newer one |
 
@@ -1025,7 +1025,39 @@ the rest of those ten minutes go into one alert with their number and up to eigh
 kind after its time, so on a feed that falls silent it waits; meanwhile each refusal it counts is a warning in the namespace's event log. A control id used again more than 5000
 messages later is not noticed: the newest message with it gets the case. Only ACKs on an HL7 service were tried, and only on stock TCP services.
 
-**Not there: waiting for an ACK that never comes.** Nothing times out a message whose application ACK has not arrived. This is planned, not built.
+**An answer that never comes (from 1.6.0).** Shutter can follow what a receiver was sent and what its application answered on that feed, and say so when
+an answer is late. It is off until the receiver's entry in the site profile asks for it, beside the `watch` it needs:
+
+```json
+"app_ack": { "mode": "measure", "feed": "Lab Answers" }
+```
+
+1. **Measure for a week.** `feed` is the item in the watched namespace that the answers are sent to. `GET /answers` then gives, by message type, how
+   many were sent, answered and refused, and how long the answers took. Many receivers answer some types and never others. It starts with what is sent
+   from then on.
+2. **Then turn it on,** with the types that are answered and a limit of your own, in minutes, 5 to 10080. After a week and 100 answers `GET /answers`
+   suggests one: twice the time in which 99 of 100 came, and at least half an hour. Nothing is copied into the profile for you.
+
+```json
+"app_ack": { "mode": "on", "feed": "Lab Answers", "types": ["ORM^O01"], "limit_minutes": 240 }
+```
+
+A message past its limit joins one group per receiver on the Incidents page, which says how many wait, whether others were answered meanwhile or the whole
+feed is silent, and not to send them again before the receiver has been checked. A late answer settles its message, and the group closes when none is left.
+What was measured in the last eight days is judged too, so the first group can hold older messages. A refusal that has no case after ten minutes, because
+its forward failed, joins a group of its own kind.
+
+- **It says when it cannot tell,** on the card, in the Doctor and as a notice: with fewer than 20 answers matched so far; when more than one in ten of the
+  last day's answers name no message it knows, or could be two messages'; when it is an hour behind; past 500,000 messages of one receiver; and when the
+  namespace cannot be read. It judges nothing then, nor while it catches up after a stop, nor for a while after the machine's clock moved.
+- **Every receiver that answers on a feed needs its own entry,** if only at `measure`. The answers of one with none count as answers that fit nothing.
+- **A receiver that sends a transport ACK and nothing else cannot be followed:** nothing it sends tells a filed message from a lost one.
+- An answer is matched by its MSA-2 and nothing else. Two different messages with one control id are left waiting, and counted.
+- A message still in its queue has no clock running, and one your purge took before its answer came counts as gone, not as unanswered.
+- It reads the headers of the receiver's item and of the feed, and of each message only MSH-9 and MSH-10, or MSA-1 and MSA-2. It takes no lock and writes
+  nothing in your namespace. Shutter keeps the control id and the times for seven days after the answer, never a patient's number.
+- A receiver that gives both answers on one connection loses the second in the engine, as above. For one in `measure` or `on`, Shutter counts the engine's
+  warnings, every ten minutes. It cannot read those answers, and with `StayConnected` 0 there is no warning to count.
 
 ### 9.10 Document exceptions
 
@@ -1073,8 +1105,9 @@ Say these plainly to whoever owns the feed.
   correction, and a person who reinvestigates a stopped case meets the same stop until they close it by hand, or, where it is only another visit's movement, an approver releases it on the case page for the rows they read.
 - **A forwarder sign-in can open a case for any receiver.** An invented movement goes to a person, as the source can't be proved, but a genuine message posted again passes
   that check, so at a tier that releases by policy (9.6) it can write with no approval. A user per namespace does not close this (section 3.5), so that password deserves an integration credential's care.
-- **A message accepted by a transport ACK and then lost downstream raises nothing in Shutter today.** The engine completed it, so no alert comes and no case
-  opens. The same goes for an operation with `GetReply` off, and for an application ACK that never arrives. A negative ACK on a feed of its own opens a case only with the process in 9.9.
+- **A message accepted by a transport ACK and then lost downstream raises nothing in Shutter,** unless its application answers on a feed of its own and the receiver's
+  `app_ack` waits for that (9.9). The engine completed it, so no alert comes and no case opens. The same goes for an operation with `GetReply` off. A negative ACK on
+  a feed of its own opens a case only with the process in 9.9.
 - **Non-ADT messages have no recovery.** Orders, results and documents open a case and escalate, and a person decides: the case says what the
   receiver did, since the message may be sound. They do not group: 5 failed results are 5 cases. A receiver with a `watch` block also gets one outage for the time it is down (section 11), and its cases are listed with it; without one, an outage is one case per message, not an incident.
 - **An MLLP operation retrying forever (`FailureTimeout` -1, the stock TCP operation's default, which the plan now warns of whether
@@ -1250,7 +1283,7 @@ listeners on the loopback address of a test instance:
   reply handling, Completed can mean a refusal or that nothing was awaited (section 9.9), so no level is shown: "IRIS marked
   this delivery Completed. Receiver acceptance has not been established." A whole-message ACK does not establish that every
   patient or result group was processed, and a product name cannot establish an installation's ACK, duplicate or correction
-  behaviour. A transport ACK followed by silence raises nothing in IRIS, so no case opens. A receiver's own suspense queue,
+  behaviour. A transport ACK followed by silence raises nothing in IRIS, so no case opens; what can be waited for is in 9.9. A receiver's own suspense queue,
   or a restore of it from backup, can undo a Completed: Shutter reads the engine, not the receiver.
 - **A hand entry at the receiver is invisible** over HL7. A declared `duplicates` behaviour is the site's word; after the
   receiver's own retention has passed, a duplicate may read there as a new message.
