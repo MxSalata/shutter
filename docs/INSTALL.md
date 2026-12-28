@@ -1106,9 +1106,9 @@ receiver's entry in the site profile asks for it, beside the `watch` it needs:
 1. **Start with no rules.** Every refusal from then on joins one group, which counts the codes the receiver gave. They show which rules to write. What
    was refused before the switch stays as it is, one case each. A code is shown when it is one word with a digit or an underscore in it and fewer than six
    digits. Anything else in that field could be a patient's number or name, so take it from the case. Of a document, only codes that your rules name are shown.
-2. **Then write the rules.** The first that fits wins. `code` is the receiver's ERR-3, whole. `phrase` is how MSA-3, ERR-7 or ERR-8 begins, in the same
-   letters, up to the end of a word. With both given, both must fit. Shutter never searches the middle of a text, so take the words from a case and leave out
-   the part that changes. A refusal the receiver's `duplicates` entry describes needs no rule.
+2. **Then write the rules.** The first that fits wins. `code` is the receiver's ERR-3, whole, or the code in an ERR-1 as HL7 before 2.5 has it. `phrase` is
+   how MSA-3, ERR-7 or ERR-8 begins, in the same letters, up to the end of a word. With both given, both must fit. Shutter never searches the middle of a
+   text, so take the words from a case and leave out the part that changes. A refusal the receiver's `duplicates` entry describes needs no rule.
 3. **Name the items that send this receiver its registrations** in `adt_items`. Without them Shutter looks at the receiver's own item.
 
 `cause` is one of `unknown_code`, `patient_not_found`, `demographics_mismatch`, `merge_failed`, `duplicate`, `character` and `other`. Three of them have Shutter look
