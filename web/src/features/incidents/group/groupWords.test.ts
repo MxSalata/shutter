@@ -196,6 +196,8 @@ describe('a message’s state', () => {
   it('names the person who settled it, or the server’s own words when nobody did', () => {
     expect(settledBy(sampleMessage(1, { by: 'A. Smith' }))).toBe('by A. Smith');
     expect(settledBy(sampleMessage(1, { by: 'the case closed' }))).toBe('the case closed');
+    expect(settledBy(sampleMessage(1, { by: 'a later try' }))).toBe('by a later try');
+    expect(settledBy(sampleMessage(1, { by: 'Group Watch' }))).toBe(''); // the receiver answered late
     expect(settledBy(sampleMessage(1))).toBe('');
   });
 });

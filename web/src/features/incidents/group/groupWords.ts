@@ -195,9 +195,9 @@ export const memberStatus = (m: Pick<GroupMessage, 'state'>): Status => ({
   label: MEMBER_LABEL[m.state] ?? m.state.replace(/_/g, ' '),
 });
 
-/** Who or what settled a message: "by A. Smith", or the server's own words when no person did. */
+/** Who or what settled a message: "by A. Smith", or the server's own words; nothing when the receiver's answer did. */
 export const settledBy = (m: Pick<GroupMessage, 'by'>) =>
-  !m.by ? '' : WITH_ITS_CASE.includes(m.by) ? m.by : `by ${m.by}`;
+  !m.by || m.by === BY_ITSELF ? '' : WITH_ITS_CASE.includes(m.by) ? m.by : `by ${m.by}`;
 
 const EVENT_LABEL: Record<string, string> = {
   handled_by_hand: 'a message typed in by hand',
