@@ -256,6 +256,17 @@ describe('question 20, the notices', () => {
     });
   });
 
+  it('say what the watched production needs before one reaches its alerts, once they are on', async () => {
+    show();
+    expect(screen.queryByRole('link', { name: 'Watched namespaces' })).toBeNull();
+    await userEvent.click(screen.getByRole('switch', { name: /^Send notices to the site's alert process/ }));
+    const link = screen.getByRole('link', { name: 'Watched namespaces' });
+    expect(link).toHaveAttribute('href', '/settings/namespaces');
+    expect(link.parentElement).toHaveTextContent(
+      'Once this is saved, plan and apply each namespace again under Watched namespaces. That adds the item that raises them, Shutter Notices; without it they go by email.',
+    );
+  });
+
   it('say so when nothing is ticked: no one is told of anything', async () => {
     show(site({ notices: { enabled: true, events: ['cause'] } }));
     await userEvent.click(screen.getByRole('checkbox', { name: NOTICE_LABELS.cause }));

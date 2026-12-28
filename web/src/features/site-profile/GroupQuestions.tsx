@@ -534,7 +534,15 @@ function Notices({ draft, setDraft, problem }: Answers) {
           </Checkbox.Group>
           {events.length === 0 ? (
             <Text size="sm">Nothing is ticked, so nobody is told of anything.</Text>
-          ) : null}
+          ) : (
+            <Text size="sm">
+              Once this is saved, plan and apply each namespace again under{' '}
+              <Anchor component={Link} to="/settings/namespaces" fz="inherit" underline="always">
+                Watched namespaces
+              </Anchor>
+              . That adds the item that raises them, Shutter Notices; without it they go by email.
+            </Text>
+          )}
           <NumberInput
             id="site-notices-approval_expiring_hours"
             label="Hours before an approval expires"
@@ -559,7 +567,7 @@ function Notices({ draft, setDraft, problem }: Answers) {
           ['notices.events', n?.events, 'all six'],
           ['notices.approval_expiring_hours', n?.approval_expiring_hours, String(EXPIRING_HOURS)],
         ]}
-        more="A notice is raised as an alert of the production Shutter watches, so it reaches the people today's alerts reach. Where that production has no such process it goes by email to the receiver's addresses. At most one for each receiver and subject in ten minutes; a card that is still open and has grown is told again after a day. In shadow mode none goes, unless notifications.shadow_delivery says enabled. An approval that waits less than twice the hours above is told of halfway. Reminders stay as they are: with both on, one approval can bring two messages."
+        more="A notice is raised as an alert of the production Shutter watches, so it reaches the people today's alerts reach. Where nothing there raises it or passes it on, it goes by email to the receiver's addresses. At most one for each receiver and subject in ten minutes; a card that is still open and has grown is told again after a day. In shadow mode none goes, unless notifications.shadow_delivery says enabled. An approval that waits less than twice the hours above is told of halfway. Reminders stay as they are: with both on, one approval can bring two messages."
       />
     </>
   );
