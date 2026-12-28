@@ -3884,7 +3884,8 @@ stored in that very second counts as later, so a change is read twice rather tha
   `refusal_causes` and `notices`, and `failure_census` takes `schedule_hours` and `routers`. 12: Group Watch in INSTALLITEMS, the new
   tables in the reset, two indexes built at the install, and closed groups purged by the retention task. 17.8: a record of a message
   typed in by hand closes Shutter's own copies too. 18: a recovery write whose answer is on record is not sent again when its
-  message comes round after a restart (`write_answered_before`).
+  message comes round after a restart (`write_answered_before`). 11: `Shutter.Intake.AckProcess`, the process for an acknowledgement
+  feed. 21.4: a case finished before a message's own time does not settle it.
 - v1.75, 28 Dec 2026: 15: the publisher learns a case's identifiers before any text leaves, and its answers live in
   `Shutter.Publish.Answers` (and the evidence tools' bodies in `Shutter.Util.CaseEvidence`), which the core has too. 18: a recovery write a restart cut off is answered `uncertain`
   (`write_cut_off`), never refused. 11: an acknowledgement that could answer two messages, or that refuses a resend, raises
