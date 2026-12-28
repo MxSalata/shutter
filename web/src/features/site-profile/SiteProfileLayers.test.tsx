@@ -186,6 +186,10 @@ describe('the questions', () => {
       'merges',
       'feed.prevent_failures',
       'further_messages.a08_location',
+      'receivers[0].refusal_causes',
+      'receivers[0].app_ack',
+      'failure_census.schedule_hours',
+      'notices.events',
     ];
     const plain = renderPage();
     await screen.findByRole('table', { name: 'Who releases each write' });
@@ -380,6 +384,7 @@ describe('On this page', () => {
       'Recovery, 14',
       'Reminders, 15',
       'An A08 location, 16',
+      'Groups, 17 to 20',
       'Our own scenarios',
       'Versions',
     ]);
@@ -486,8 +491,9 @@ describe('the word budget', () => {
     // limit was 2,000, which the page had reached, until the Orders and results card's 35 words more (2,035), and then
     // the section Our own scenarios: its heading, its intro and what it says on a site with none, 41 words (2,076), and
     // the header's button Export this site's guide (PDF), 5 words (2,081), and question 11's second switch, for typed
-    // answers in Set up the site, 17 words: the four together measure 2,098 words
-    expect(inPlain).toBeLessThanOrEqual(2100);
+    // answers in Set up the site, 17 words: the four together measure 2,098 words. 1.6.0's section Groups adds four
+    // questions, all off, with their switches and the two sentences that say what stays unread: 177 words (2,275)
+    expect(inPlain).toBeLessThanOrEqual(2280);
     expect(inTechnical).toBeGreaterThan(inPlain);
     expect(inTechnical).toBeLessThanOrEqual(Math.round(inPlain * 1.5));
   });

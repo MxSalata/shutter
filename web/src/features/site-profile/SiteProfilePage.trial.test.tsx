@@ -79,6 +79,8 @@ describe('SiteProfilePage in the trial', () => {
     expect(
       within(dialog).queryByText('This changes what Shutter does at this hospital from the next case.'),
     ).not.toBeInTheDocument();
+    // Nothing in the trial waits for a person's approval at a hospital, so no approval is counted
+    expect(within(dialog).queryByTestId('approvals-cancelled')).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save version 8' }));
     expect(await screen.findByText('Version 8 saved')).toBeInTheDocument();
     expect(screen.getByText('Saved in the trial. It lasts until you reload or leave.')).toBeInTheDocument();

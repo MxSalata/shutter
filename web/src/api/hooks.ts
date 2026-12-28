@@ -618,6 +618,36 @@ export function useIncidents(filters: IncidentFilters, enabled = true) {
   });
 }
 
+/** The approvals a save of the site profile meets (CONTRACTS 6.4), each count the total of its list. */
+export interface UnusedApprovals {
+  /** Cases approved and not yet sent: their approval names the version in force until now. */
+  approved: number;
+  /** Incidents whose plan waits for its approval or is being released: the plan names that version too. */
+  incidents: number;
+  /** Cases that wait for a person's approval. */
+  waiting: number;
+}
+
+/** Counted anew each time it is asked, for the review of a save: never a count kept from an earlier look. */
+export function useUnusedApprovals(enabled: boolean) {
+  return useQuery({
+    queryKey: ['approvals', 'unused'],
+    queryFn: async (): Promise<UnusedApprovals> => {
+      const total = async (path: string) => (await api.get<{ total: number }>(`${path}&limit=1`)).total;
+      const [approved, waiting, planned, releasing] = await Promise.all([
+        total('/cases?state=approved'),
+        total('/cases?state=awaiting_approval'),
+        total('/incidents?state=awaiting_approval'),
+        total('/incidents?state=releasing'),
+      ]);
+      return { approved, waiting, incidents: planned + releasing };
+    },
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
 export function useIncident(incidentId: string) {
   return useQuery({
     queryKey: keys.incident(incidentId),
