@@ -371,6 +371,7 @@ Method TestAnEntrySetAsideStoppedWhenItWasSuspended()
     Set ^Shutter.Catalogue.SiteEntryD(rid) = "not a list"
     Do $$$AssertEquals($CLASSMETHOD(site, "SetAside", id, "ut-admin", "its row is damaged", "terminal", .detail), "", "its row is written again: " _ detail)
     Do $$$AssertEquals(..Changes(id), expected, "and what changed is still listed")
+    Do $$$AssertEquals($CLASSMETHOD(site, "ById", id).CreatedBy, "ut-author", "the row written again says who made the entry, from its history")
     // Resumed and suspended again, only what changed since counts
     Do ..Proved(id, "resume")
     Do $$$AssertEquals(..Propose(id, "resume", [(..#FIRST)], .changes, .detail), "", "proposed: " _ detail)

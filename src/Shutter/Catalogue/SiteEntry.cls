@@ -1555,7 +1555,7 @@ ClassMethod Rebuild(rid As %String, id As %String, now As %String) As %Status [ 
     Set active = +active
     &sql(SELECT MAX(Version) INTO :draft FROM Shutter_Catalogue.SiteEntryVersion WHERE EntryId = :id AND Status = 'draft' AND Version > :active)
     Set draft = +draft
-    &sql(SELECT TOP 1 Actor, At INTO :createdBy, :createdAt FROM Shutter_Catalogue.SiteEntryEvent WHERE EntryId = :id AND Kind = 'created' ORDER BY ID)
+    &sql(SELECT TOP 1 Actor, "At" INTO :createdBy, :createdAt FROM Shutter_Catalogue.SiteEntryEvent WHERE EntryId = :id AND Kind = 'created' ORDER BY ID)
     Set v = $SELECT(active > 0: ##class(Shutter.Catalogue.SiteEntryVersion).Find(id, active), 1: "")
     Set content = $SELECT($ISOBJECT(v): v.Content(), 1: "")
     If $ISOBJECT(content) Set priority = +##class(Shutter.Util.Json).Str(content, "priority", 100)
