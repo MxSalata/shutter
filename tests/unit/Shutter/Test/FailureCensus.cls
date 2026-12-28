@@ -30,7 +30,7 @@ Method OnAfterAllTests() As %Status
     For { Set key = $ORDER(^Shutter.Group("mark", "census-counted", key)) Quit:key=""  Kill:key[..#ITEM ^Shutter.Group("mark", "census-counted", key) }
     Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Shutter_Store.Notice WHERE Receiver %STARTSWITH ?", ..#ITEM)
     Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Ens_Util.Log WHERE ConfigName %STARTSWITH ?", ..#ITEM)
-    Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Shutter_Intake.Forward WHERE Receiver %STARTSWITH ?", ..#ITEM)
+    Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Shutter_Intake.Forward WHERE Receiver %STARTSWITH ? OR FailureText = 'SECRETNAME'", ..#ITEM)
     Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Shutter_Intake.Forwarded WHERE State = ?", ..#ITEM)
     Quit $$$OK
 }
@@ -431,6 +431,7 @@ Method TestARunIsDueWhenItsWindowHasSettled()
 Method TestAfterAStopItCatchesUpOneWindowAtATime()
 {
     Set util = "Shutter.Util.CensusSchedule", s = ..Hourly(120)
+    Kill ^Shutter.Group("mark", "census-ns", $NAMESPACE)
     Set readTo = "2026-11-06T08:57:50Z", now = "2026-11-06T12:05:00Z", seen = ""
     For i = 1:1:10 {
         Set d = $CLASSMETHOD(util, "Due", readTo, now, s)
@@ -454,6 +455,12 @@ Method TestAfterAStopItCatchesUpOneWindowAtATime()
         Set runs = runs + 1, readTo = d.to
     }
     Do $$$AssertEquals(runs _ "|" _ left _ "|" _ readTo, "168|1|2026-11-14T00:00:00Z", "seven days of hours, one left-out span, up to now less the settle time")
+    // It is marked, said once in the event log, and the Doctor has it.
+    Set item = ..Fresh(), ^Shutter.Group("mark", "census", item) = "2026-11-06T00:00:00Z"
+    Set due = $CLASSMETHOD(util, "Plan", ..ScopeHere(item), "2026-11-14T00:02:10Z", s)
+    Do $$$AssertEquals(due.%Size() _ "|" _ due.%Get(0).from, "1|2026-11-07T00:00:00Z", "the plan starts seven days back")
+    Set line = $CLASSMETHOD(util, "Doctor", ..ScopeHere(item), s).receivers.%Get(0)
+    Do $$$AssertEquals(line."left_out".from _ "|" _ line."left_out".to, "2026-11-06T00:00:00Z|2026-11-07T00:00:00Z", "the Doctor says what was left out")
     // Polled at any moment, with stops in between: no second is skipped, read twice, or read before it has settled.
     Set at = "2026-11-06T00:00:00Z", readTo = "", last = "", bad = 0, runs = 0
     For i = 1:1:2000 {
@@ -507,7 +514,7 @@ Method TestAReceiverWithOnlyAWatchBlockIsCounted()
         {"name": "Neither"}]}
     Set got = "", iter = $CLASSMETHOD(util, "Scopes", p).%GetIterator()
     While iter.%GetNext(.i, .one) { Set got = got _ one.receiver _ "/" _ one.namespace _ "/" _ one.item _ ";" }
-    Do $$$AssertEquals(got, "Lab Out/UTWARD/Lab Out;Pathology/UTSITE/Path Out;Named/UTSITE/Named Out;", "the onboarded one, the watched one, the named one; no item twice, and never Shutter's own namespace")
+    Do $$$AssertEquals(got, "Lab Out/UTWARD/Lab Out;Named/UTSITE/Named Out;Pathology/UTSITE/Path Out;", "the onboarded one, the named one, the watched one; no item twice, and never Shutter's own namespace")
     Kill ^Shutter.Config("onboard")
     Merge ^Shutter.Config("onboard") = keep
 }
@@ -626,7 +633,11 @@ Method TestAForwardShutterRefusedIsCounted()
         If kind = "again" Do ..Forwarded(item, s, first, "refused"), ..Case(item, first, "FF" _ s)
     }
     Do ..RunNow(item)
-    Do $$$AssertEquals(..InGroup(item), want, "the refused one and the one that ended in an error, each by the delivery's own header")
+    // From a site's own process, which names the delivery itself and leaves the receiver out.
+    Set s = ..Session(), own = ..Header(item, s, 9, ..Body("FOWN"), , , , , 609), want = want _ "," _ own
+    Do ..Forwarded("", s, own, "refused")
+    Do ..RunNow(item)
+    Do $$$AssertEquals(..InGroup(item), want, "the refused ones and the one that ended in an error, each by the delivery's own header")
     Do ..RunNow(item)
     Do $$$AssertEquals(..InGroup(item), want, "read twice, there once")
 }
@@ -761,6 +772,21 @@ Method TestAPersonsRunOpensNoGroup()
     Set sc = ##class(Shutter.Util.FailureCensus).RunScope(item, $NAMESPACE, item, from, ##class(Shutter.Util.Time).NowUTC(), "ut", ..Settings(), .run)
     Do $$$AssertEquals(##class(%DynamicObject).%FromJSON(run.TotalsJson).none, 1, "it finds the failure")
     Do $$$AssertEquals(..InGroup(item), "none", "and opens no group")
+}
+
+/// The page's list has a person's runs, and of the runs on the schedule each receiver's last one, so that they don't push a
+/// person's off it.
+Method TestTheListKeepsAPersonsRuns()
+{
+    Set item = ..Fresh(), from = ##class(Shutter.Util.Time).FromNow(-900), to = ##class(Shutter.Util.Time).NowUTC(), n = 0, shown = ""
+    For user = "ut", "Group Watch", "Group Watch", "ut", "Group Watch" {
+        Set sc = ##class(Shutter.Util.FailureCensus).RunScope(item, $NAMESPACE, item, from, to, user, ..Settings(), .run)
+        Do $$$AssertStatusOK(sc, "a run by " _ user)
+        Set n = n + 1, made(run.%Id()) = n
+    }
+    Set ids = ##class(Shutter.Util.FailureCensus).Latest()
+    For i = 1:1:$LISTLENGTH(ids) { Set shown = shown _ $GET(made($LIST(ids, i))) }
+    Do $$$AssertEquals(shown, "541", "the newest first: the last one by itself, and both of the person's")
 }
 
 Method HeaderTime(id As %String) As %String

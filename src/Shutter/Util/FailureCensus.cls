@@ -66,29 +66,30 @@ ClassMethod Scheduled(profile As %DynamicObject = "") As %Boolean
 }
 
 /// Whether this build acts on schedule_hours and routers (CONTRACTS 21.4).
-Parameter SCHEDULEINBUILD = 0;
+Parameter SCHEDULEINBUILD = 1;
 
 /// Group Watch's part "census": starts the run that is due and puts what has no case in groups (CONTRACTS 21.8).
 ClassMethod PollSchedule() As %Status
 {
-    Quit $$$OK
+    Quit ##class(Shutter.Util.CensusSchedule).Poll()
 }
 
 /// The Doctor's lines for the scheduled census, {} for none.
 ClassMethod Doctor() As %DynamicObject
 {
-    Quit {}
+    Quit $SELECT(..Scheduled(): ##class(Shutter.Util.CensusSchedule).Doctor(..Scopes(), ..Settings()), 1: {})
 }
 
 /// The sentences of a no_case group's card, or an empty array for the ones Shutter.API.Groups has.
 ClassMethod GroupWords(group As Shutter.Store.Group) As %DynamicArray
 {
-    Quit []
+    Quit ##class(Shutter.Util.CensusSchedule).Words(group)
 }
 
 /// The receivers a census can run on: [{receiver, namespace, item}]. Only what onboarding registered, or a profile entry that
-/// names its namespace and item; never Shutter's own namespace, whose feed has no source to compare.
-ClassMethod Scopes() As %DynamicArray
+/// names its namespace and item, itself or in its watch block; never Shutter's own namespace, whose feed has no source to
+/// compare, and an item only once: a second name for it would find none of its cases.
+ClassMethod Scopes(profile As %DynamicObject = "") As %DynamicArray
 {
     Set out = [], ns = ""
     For {
@@ -98,19 +99,36 @@ ClassMethod Scopes() As %DynamicArray
         For {
             Set item = $ORDER(^Shutter.Config("onboard", ns, "receivers", item), 1, reported) Quit:item=""
             Set reported = $SELECT($GET(reported) = "": item, 1: reported)
-            If '$DATA(seen(reported)) Set seen(reported) = "" Do out.%Push({"receiver": (reported), "namespace": (ns), "item": (item)})
+            If '$DATA(seen(reported)) Set seen(reported) = "", taken($ZCONVERT(ns, "U"), item) = "" Do out.%Push({"receiver": (reported), "namespace": (ns), "item": (item)})
         }
     }
-    Set iter = ##class(Shutter.Store.SiteProfile).ReceiverNames().%GetIterator()
-    While iter.%GetNext(.i, .name) {
-        Continue:$DATA(seen(name))
-        Set entry = ##class(Shutter.Store.SiteProfile).Receiver(name)
-        Continue:'$ISOBJECT(entry)
-        Set ns = ##class(Shutter.Util.Json).Str(entry, "namespace"), item = ##class(Shutter.Util.Json).Str(entry, "item")
-        Continue:(ns="")||(item="")||($ZCONVERT(ns, "U")=$NAMESPACE)
-        Do out.%Push({"receiver": (name), "namespace": (ns), "item": (item)})
+    If '$ISOBJECT(profile) Set profile = ##class(Shutter.Store.SiteProfile).Current()
+    Quit:'$ISOBJECT(profile.%Get("receivers")) out
+    For own = 1, 0 {
+        Set iter = profile.receivers.%GetIterator()
+        While iter.%GetNext(.i, .entry) {
+            Continue:'$ISOBJECT(entry)
+            Set name = ##class(Shutter.Util.Json).Str(entry, "name"), from = $SELECT(own: entry, 1: entry.%Get("watch"))
+            Continue:(name="")||'$ISOBJECT(from)||$DATA(seen(name))
+            Set ns = ##class(Shutter.Util.Json).Str(from, "namespace"), item = ##class(Shutter.Util.Json).Str(from, "item")
+            Continue:(ns="")||(item="")||($ZCONVERT(ns, "U")=$NAMESPACE)
+            Continue:$DATA(taken($ZCONVERT(ns,"U"),item))
+            If 'own Set ns = $ZCONVERT(ns, "U")
+            Set seen(name) = "", taken($ZCONVERT(ns, "U"), item) = ""
+            Do out.%Push({"receiver": (name), "namespace": (ns), "item": (item)})
+        }
     }
     Quit out
+}
+
+/// The row ids of the runs the page lists, the newest first: the last 50. Of those the schedule made, each receiver's last one:
+/// an hourly schedule would otherwise push a person's own runs off the list within hours.
+ClassMethod Latest() As %List
+{
+    Set ids = "", by = ##class(Shutter.Util.CensusSchedule).#BY
+    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP 50 ID FROM Shutter_Store.CensusRun WHERE RequestedBy IS NULL OR RequestedBy <> ? OR ID IN (SELECT MAX(ID) FROM Shutter_Store.CensusRun WHERE RequestedBy = ? GROUP BY Receiver) ORDER BY ID DESC", by, by)
+    While rs.%Next() { Set ids = ids _ $LISTBUILD(rs.%Get("ID")) }
+    Quit ids
 }
 
 /// Whether a receiver is registered, with its namespace and item.
@@ -152,9 +170,11 @@ ClassMethod Run(receiver As %String, from As %String, to As %String, user As %St
     Quit ..RunScope(receiver, ns, item, from, to, user, settings, .run)
 }
 
-/// The run itself: Shutter's side, then the source, then the comparison, stored whatever it found.
-ClassMethod RunScope(receiver As %String, ns As %String, item As %String, from As %String, to As %String, user As %String, settings As %DynamicObject, Output run As Shutter.Store.CensusRun) As %Status
+/// The run itself: Shutter's side, then the source, then the comparison, stored whatever it found. For the census on a schedule,
+/// afterId goes on with a window a cap cut, and data and out give what was read and what it came to, "" when the run failed.
+ClassMethod RunScope(receiver As %String, ns As %String, item As %String, from As %String, to As %String, user As %String, settings As %DynamicObject, Output run As Shutter.Store.CensusRun, afterId As %Integer = 0, Output data As %DynamicObject, Output out As %DynamicObject) As %Status
 {
+    Set data = "", out = ""
     Set run = ##class(Shutter.Store.CensusRun).Begin(receiver, ns, item, from, to, user, settings."max_headers", .sc)
     If $$$ISERR(sc) Quit sc
     Try {
@@ -164,13 +184,16 @@ ClassMethod RunScope(receiver As %String, ns As %String, item As %String, from A
         While iter.%GetNext(.i, .c) {
             If '$DATA(seen(c.origin)) Set seen(c.origin) = "" Do ids.%Push(c.origin)
         }
-        Set data = ##class(Shutter.Util.CensusReader).Read(ns, item, ..Odbc(from), ..Odbc(to), settings."max_headers", ids)
+        Set data = ##class(Shutter.Util.CensusReader).Read(ns, item, ..Odbc(from), ..Odbc(to), settings."max_headers", ids, afterId)
+        // The end of a cut window is still only a part of it.
+        If afterId > 0 Do data.%Set("truncatedBefore", 1, "boolean")
         Do data.%Set("candidatesCapped", capped, "boolean")
         Do data.%Set("ownMessagesPurged", ..OwnMessagesPurged(from), "boolean")
         Set run.CutoffUTC = ##class(Shutter.Util.Time).NowUTC()
         Set out = ..Compare(data, cands, settings, run.CutoffUTC)
         Set sc = ..Store(run, data, out, ns, item)
     } Catch ex {
+        Set data = "", out = ""
         Set run.SourceError = $EXTRACT(ex.DisplayString(), 1, 400)
         Set run.ReasonsJson = ["census_failed"].%ToJSON()
         Set run.FinishedAt = ##class(Shutter.Util.Time).NowUTC()
@@ -181,14 +204,18 @@ ClassMethod RunScope(receiver As %String, ns As %String, item As %String, from A
 
 /// The cases Shutter holds for a receiver's failures since the window opened: [{origin, caseId, inWindow}], each header id
 /// a forward named. From the case rows, and from the intake's own messages, since a further failure of an open case's operation
-/// goes on that case and leaves its row naming only the first. capped says a cap stopped the read.
+/// goes on that case and leaves its row naming only the first. capped says a cap stopped the read. With no receiver, the cases of
+/// every receiver of the namespace.
 ClassMethod Candidates(ns As %String, receiver As %String, from As %String, to As %String, cap As %Integer, Output capped As %Boolean) As %DynamicArray
 {
     Set out = [], capped = 0, n = 0
-    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT CaseId, OriginHeaderId, OpenedAt, Receiver FROM Shutter_Store.""Case"" WHERE SourceNamespace = ? AND Receiver = ? AND OpenedAt >= ? ORDER BY ID", ns, receiver, from)
+    // UpdatedAt is never before OpenedAt, and it has an index.
+    Set where = "SourceNamespace = ? AND OpenedAt >= ? AND UpdatedAt >= ?", args = 3, args(1) = ns, args(2) = from, args(3) = from
+    If receiver '= "" Set where = where _ " AND Receiver = ?", args = 4, args(4) = receiver
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT CaseId, OriginHeaderId, OpenedAt, Receiver FROM Shutter_Store.""Case"" WHERE " _ where _ " ORDER BY ID", args...)
     If rs.%SQLCODE < 0 Throw ##class(%Exception.SQL).CreateFromSQLCODE(rs.%SQLCODE, rs.%Message)
     While rs.%Next() {
-        Continue:(rs.%Get("OriginHeaderId")="")||(rs.%Get("Receiver")'=receiver)
+        Continue:(rs.%Get("OriginHeaderId")="")||((receiver'="")&&(rs.%Get("Receiver")'=receiver))
         If n >= cap Set capped = 1 Quit
         Set n = n + 1, opened = rs.%Get("OpenedAt")
         Set c = {"origin": (rs.%Get("OriginHeaderId")), "caseId": (rs.%Get("CaseId"))}
@@ -204,7 +231,7 @@ ClassMethod Candidates(ns As %String, receiver As %String, from As %String, to A
         Set row = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT SourceNamespace, Receiver, OriginHeaderId FROM Shutter_Msg.ExternalIntake WHERE ID = ?", body)
         Continue:'row.%Next()
         Set origin = row.%Get("OriginHeaderId")
-        Continue:(origin="")||($ZCONVERT(row.%Get("SourceNamespace"), "U")'=$ZCONVERT(ns, "U"))||(row.%Get("Receiver")'=receiver)
+        Continue:(origin="")||($ZCONVERT(row.%Get("SourceNamespace"), "U")'=$ZCONVERT(ns, "U"))||((receiver'="")&&(row.%Get("Receiver")'=receiver))
         Set caseId = ..CaseOfIntakeSession(session)
         Continue:caseId=""||$DATA(seen(origin, caseId))
         If n >= cap Set capped = 1 Quit
@@ -293,7 +320,7 @@ ClassMethod Compare(data As %DynamicObject, cands As %DynamicArray, settings As 
             Set caseIter = link.cases.%GetIterator()
             While caseIter.%GetNext(.j, .caseId) { Set distinct(caseId) = "" }
         }
-        Do out.items.%Push({"deliveryHeaderId": (f.id), "sessionId": (f.session), "originHeaderId": "", "timeCreated": (f.time), "sourceStatus": (..StatusWord(f.status)), "bodyClass": (f.bodyClass), "family": (f.family), "resendOf": (f.resendOf), "caseIds": (..Joined(link.cases)), "linkQuality": (link.quality), "eligibility": (eligibility), "explanation": (code)})
+        Do out.items.%Push({"deliveryHeaderId": (f.id), "sessionId": (f.session), "originHeaderId": "", "timeCreated": (f.time), "sourceStatus": (..StatusWord(f.status)), "bodyClass": (f.bodyClass), "family": (f.family), "resendOf": (f.resendOf), "caseIds": (..Joined(link.cases)), "linkQuality": (link.quality), "eligibility": (eligibility), "explanation": (code), "controlId": (f.%Get("controlId")), "ended": (f.%Get("ended"))})
     }
     // A case whose origin is gone: the evidence is, not the case.
     Set iter = cands.%GetIterator()
@@ -309,7 +336,7 @@ ClassMethod Compare(data As %DynamicObject, cands As %DynamicArray, settings As 
     Set eligible = exact + none + ambiguous
     Set t = {"deliveries": (data.scanned), "completed": (data.completed), "notFinished": (data.notFinished), "failures": (failed), "eligible": (eligible), "exact": (exact), "none": (none), "ambiguous": (ambiguous), "excluded": (excluded), "unassessable": (unknown + orphans), "missingIds": (data.missingIds), "evidenceGaps": (data.missingIds + orphans + bodies), "distinctCases": (cases)}
     Do out.%Set("totals", t)
-    If data.%Get("truncated") Do out.reasons.%Push("header_cap_hit")
+    If data.%Get("truncated") || data.%Get("truncatedBefore") Do out.reasons.%Push("header_cap_hit")
     If data.%Get("candidatesCapped") Do out.reasons.%Push("case_cap_hit")
     If data.missingIds > 0 Do out.reasons.%Push("header_ids_missing")
     If data.%Get("reachesBack") Do out.reasons.%Push("window_older_than_kept_headers")
@@ -432,13 +459,13 @@ ClassMethod StatusWord(status As %Integer) As %String [ Private ]
 }
 
 /// An ISO UTC time in the message store's form.
-ClassMethod Odbc(iso As %String) As %String [ Private ]
+ClassMethod Odbc(iso As %String) As %String
 {
     Quit $TRANSLATE($PIECE(iso, "Z", 1), "T", " ")
 }
 
 /// A message store time as ISO UTC, to the second.
-ClassMethod Iso(odbc As %String) As %String [ Private ]
+ClassMethod Iso(odbc As %String) As %String
 {
     If odbc = "" Quit ""
     Quit $TRANSLATE($PIECE(odbc, ".", 1), " ", "T") _ "Z"

@@ -11,9 +11,9 @@ ClassMethod List() As %Status
     Set util = "Shutter.Util.FailureCensus", settings = $CLASSMETHOD(util, "Settings")
     Set r = {"statement": ($PARAMETER(util, "STATEMENT")), "maxWindowHours": (settings."max_window_hours"), "maxHeaders": (settings."max_headers"), "scopes": ($CLASSMETHOD(util, "Scopes")), "items": []}
     Do r.%Set("enabled", settings.%Get("enabled"), "boolean")
-    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP 50 ID FROM Shutter_Store.CensusRun ORDER BY ID DESC")
-    While rs.%Next() {
-        Set run = ##class(Shutter.Store.CensusRun).%OpenId(rs.%Get("ID"))
+    Set ids = ##class(Shutter.Util.FailureCensus).Latest()
+    For i = 1:1:$LISTLENGTH(ids) {
+        Set run = ##class(Shutter.Store.CensusRun).%OpenId($LIST(ids, i))
         If $ISOBJECT(run) Do r.items.%Push($CLASSMETHOD(util, "Report", run, 0))
     }
     Quit ..Json(r)
