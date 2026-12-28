@@ -1091,6 +1091,48 @@ A further message for the same order or report under another result status is sa
 
 The document itself stays in the source's message store, subject to that store's retention. If it's purged, the case stays and says so. Fields and codes: `docs/CONTRACTS.md`, section 11.2.
 
+### 9.12 Refusals with one cause (from 1.6.0)
+
+A receiver can refuse a hundred messages in a morning for one reason, such as a test code its table does not have. Shutter can put a receiver's
+refusals in one group for each cause on the Incidents page, with how many there are, who to call and what to check first. It is off until the
+receiver's entry in the site profile asks for it, beside the `watch` it needs:
+
+```json
+"refusal_causes": { "enabled": true, "adt_items": ["ADT to Lab"], "rules": [
+  { "id": "lab-code", "cause": "unknown_code", "label": "Test code not in the lab's table", "code": "103", "call": "Lab systems, 01632 960200" },
+  { "id": "no-patient", "cause": "patient_not_found", "label": "Patient not known", "phrase": "Patient not found" } ] }
+```
+
+1. **Start with no rules.** Every refusal from then on joins one group, which counts the codes the receiver gave. They show which rules to write. What
+   was refused before the switch stays as it is, one case each.
+2. **Then write the rules.** The first that fits wins. `code` is the receiver's ERR-3, whole. `phrase` is how MSA-3, ERR-7 or ERR-8 begins, in the same
+   letters, up to the end of a word. With both given, both must fit. Shutter never searches the middle of a text, so take the words from a case and leave out
+   the part that changes. A refusal the receiver's `duplicates` entry describes needs no rule.
+3. **Name the items that send this receiver its registrations** in `adt_items`. Without them Shutter looks at the receiver's own item.
+
+`cause` is one of `unknown_code`, `patient_not_found`, `demographics_mismatch`, `merge_failed`, `duplicate`, `character` and `other`. Three of them have Shutter look
+at what was sent before, in the last seven days, about the patient of each refused message:
+
+| Cause | What the message then says |
+| --- | --- |
+| `patient_not_found` | Whether an A28, A31, A01, A04, A05 or A08 for the patient failed on its way there or was accepted, with its header. With none it says how far back Shutter read, never that there is none: the patient may have come with the go-live bulk load |
+| `demographics_mismatch`, `merge_failed` | Whether the NHS number was also sent with another hospital number, naming the header and not the number. The receiver may have tried to merge the two by itself. Shutter merges and corrects nothing: the PAS team decides which record is right |
+
+Shutter sees a failed merge only when the receiver refuses the message. One that waits in the receiver's own queue can't be seen from here: check that queue too.
+
+**When the cause is mended,** send or type in what is still needed, then close the group, and its cases with it if you like. The next refusal for that
+cause opens a new group, which names the closed one. A group closes by itself when all its cases are closed.
+
+With the switch on, a refused admission or appointment (ADT, SIU) and a document notification (MDM T02) also show on their case what the receiver answered
+and what the engine holds, as orders and results do. A model is given none of that.
+
+- **On a feed of its own** (9.9) the receiver's words are in the answer, so `app_ack` must be at least `measure`. Else those refusals join the group with no cause.
+- **Some refusals join no group:** one on a case that was first opened for another failure, and one whose delivery Shutter could not find in the engine within
+  two minutes. The Doctor counts the second kind.
+- **What it reads:** while there are messages to look at, and every ten minutes at most, up to 5,000 headers of those items, for ten seconds at most, and of each
+  message MSH-9, PID-3 and MRG-1. It takes no lock and writes nothing in your namespace. The numbers are compared and not kept: a group holds your
+  rule's label, a code, header and case numbers, and times.
+
 ## 10. What a watched namespace does not get
 
 Say these plainly to whoever owns the feed.
