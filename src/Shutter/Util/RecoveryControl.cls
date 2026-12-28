@@ -301,6 +301,31 @@ ClassMethod CutOff(caseId As %String, operationKey As %String) As %String
     Quit $SELECT(sent '= "": sent, 1: "an unknown time")
 }
 
+/// When the case's current plan already has this write on record with its answer, 1 with the response the connector gives
+/// instead of sending; else 0. The connector asks right after CutOff: IRIS can stop once Finish has saved the answer and before
+/// the engine has marked the message as done, and the message comes round again. A refusal is given again, with its HTTP
+/// status. Any other answer is uncertain, since the permit holds neither the receiver's version nor its receipt: the case
+/// reads the receiver back. One of those counts before any refusal, because a receiver that has applied a write can refuse the
+/// same one afterwards. The call's end is known, so this stops nothing. A record that can't be read throws, as in CutOff.
+ClassMethod AnsweredBefore(caseId As %String, operationKey As %String, response As Shutter.Msg.WardResult) As %Boolean
+{
+    If caseId = "" Quit 0
+    Set case = ##class(Shutter.Store.Case).ByCaseId(caseId)
+    If '$ISOBJECT(case) || '$ISOBJECT(case.CurrentPlan) Quit 0
+    Set planId = case.CurrentPlan.%Id(), sent = "", outcome = "", status = "", refused = 0
+    &sql(SELECT TOP 1 AdmittedAt, Outcome, HttpStatus, CASE WHEN Outcome IN ('refused', 'version_conflict', 'unavailable', 'error') THEN 1 ELSE 0 END AS Refused
+        INTO :sent, :outcome, :status, :refused FROM Shutter_Store.DispatchPermit
+        WHERE CaseId = :caseId AND PlanId = :planId AND OperationKey = :operationKey AND ActionKind = 'recovery' AND State = 'answered'
+        ORDER BY Refused, ID DESC)
+    If SQLCODE < 0 $$$ThrowStatus($$$ERROR($$$GeneralError, "The recovery permits could not be read: SQLCODE " _ SQLCODE))
+    If SQLCODE '= 0 Quit 0
+    Set response.Outcome = $SELECT(refused: outcome, 1: "uncertain"), response.ReasonCode = "write_answered_before", response.HttpStatus = +status
+    Set answer = $CASE(outcome, "applied": "the receiver answered that it was applied", "already_committed": "the receiver answered that it held it already", "refused": "the receiver refused it", "version_conflict": "the receiver refused it, as its version had moved", "unavailable": "the receiver was not available", "error": "it ended in an error", : "its answer does not say whether it was applied")
+    Set response.Error = "This write was already " _ $SELECT(outcome = "unavailable": "tried", 1: "sent") _ " at " _ $SELECT(sent '= "": sent, 1: "an unknown time") _ ", and " _ answer _ $SELECT(+status: " (HTTP " _ status _ ")", 1: "") _ ". "
+    Set response.Error = response.Error _ $SELECT(refused: "That outcome is given again from the record, which holds no reason", 1: "The answer never reached the case, so the receiver is read back") _ ". Nothing was sent again"
+    Quit 1
+}
+
 /// The call has ended: its record takes the connector's outcome. An outcome of uncertain stays uncertain here too; it
 /// never reads as not sent. The case's own read-back goes on as before.
 ClassMethod Finish(permit As Shutter.Store.DispatchPermit, response As Shutter.Msg.WardResult)

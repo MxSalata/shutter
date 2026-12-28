@@ -923,7 +923,7 @@ Method TestARefusedWriteReadsRefusedAgain()
         Do $$$AssertEquals(..Posts(), posts, "handed over again: nothing on the wire")
         Do $$$AssertEquals(result.Outcome _ "|" _ result.HttpStatus, first.Outcome _ "|" _ first.HttpStatus, "and the same answer")
         Do $$$AssertEquals(result.ReasonCode, "write_answered_before", "named as the one on record")
-        Do $$$AssertTrue((result.Error [ "already sent") && (result.Error '[ "Not sent"), "in words that say it went: " _ result.Error)
+        Do $$$AssertTrue((result.Error [ ("already " _ $SELECT(first.Outcome = "unavailable": "tried", 1: "sent"))) && (result.Error '[ "Not sent"), "in words that say it went: " _ result.Error)
     }
     // A receiver nobody could reach has no status.
     Set c = ..PlannedCase(), write = ..Write(c.CaseId)
@@ -932,6 +932,7 @@ Method TestARefusedWriteReadsRefusedAgain()
     Do ##class(Shutter.Util.RecoveryControl).Finish(permit, never)
     Do ..Send(write, .result)
     Do $$$AssertEquals(result.Outcome _ "|" _ result.HttpStatus _ "|" _ ..Posts(), "unavailable|0|" _ posts, "a connection that never opened reads the same again: " _ result.Error)
+    Do $$$AssertTrue((result.Error [ "already tried") && (result.Error '[ "HTTP"), "as one that was tried, with no answer it did not get")
     Do $$$AssertEquals(##class(Shutter.Util.RecoveryControl).Read().stopped, 0, "and recovery is not stopped")
 }
 
