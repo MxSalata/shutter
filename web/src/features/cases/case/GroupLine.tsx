@@ -12,8 +12,8 @@ export function GroupLine({ groups }: { groups: CaseGroup[] | undefined }) {
     <Stack gap={4} mb="sm" data-testid="case-groups">
       {groups.map((g) => (
         <Stack gap={2} key={g.id}>
-          <Group gap={6} wrap="nowrap" align="baseline">
-            <IconStack2 size={14} aria-hidden style={{ flex: 'none', alignSelf: 'center' }} />
+          <Group gap={6} wrap="nowrap" align="flex-start">
+            <IconStack2 size={14} aria-hidden style={{ flex: 'none', marginTop: 3 }} />
             <Text size="sm">
               {groupLineWords(g)}{' '}
               <Anchor
