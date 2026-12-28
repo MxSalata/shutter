@@ -86,11 +86,11 @@ Method Decide(c As Shutter.Store.Case, minutes As %Numeric, again As %Boolean = 
 }
 
 /// So many more messages in a group of the receiver's.
-Method Grow(kind As %String, count As %Integer, ruleId As %String = "", cause As %String = "", receiver As %String = "") As Shutter.Store.Group
+Method Grow(kind As %String, count As %Integer, ruleId As %String = "", cause As %String = "", receiver As %String = "", ns As %String = {..#NS}) As Shutter.Store.Group
 {
     For i = 1:1:count {
-        Set message = {"namespace": (..#NS), "headerId": ($INCREMENT(^||n)), "controlId": "CTL-SECRET-9", "at": (..At(0)), "code": "103"}
-        Do $$$AssertStatusOK(##class(Shutter.Store.Group).Put({"kind": (kind), "receiver": ($SELECT(receiver = "": ..Receiver, 1: receiver)), "namespace": (..#NS), "ruleId": (ruleId), "cause": (cause), "label": "SITELABEL"}, message, .g), "a message in a group")
+        Set message = {"namespace": (ns), "headerId": ($INCREMENT(^||n)), "controlId": "CTL-SECRET-9", "at": (..At(0)), "code": "103"}
+        Do $$$AssertStatusOK(##class(Shutter.Store.Group).Put({"kind": (kind), "receiver": ($SELECT(receiver = "": ..Receiver, 1: receiver)), "namespace": (ns), "ruleId": (ruleId), "cause": (cause), "label": "SITELABEL"}, message, .g), "a message in a group")
     }
     If '$LISTFIND(..Groups, g.%Id()) Set ..Groups = ..Groups _ $LISTBUILD(g.%Id())
     Quit g
@@ -328,7 +328,7 @@ Method TestPrivacy()
     For i = 1:1:$GET(^||Notices("mail")) { Set seen = seen _ $LISTTOSTRING(^||Notices("mail", i), $CHAR(10)) _ $CHAR(10) }
     Do $$$AssertEquals($GET(^||Notices("mail")), 6, "each of the six events went by email too")
     Set seen = seen _ ##class(Shutter.Test.FakeNotices).Doctor().%ToJSON() _ $CHAR(10)
-    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Event, Subject, Receiver, Namespace, State, Route, Text, Problem FROM Shutter_Store.Notice WHERE Namespace = ? OR Subject %STARTSWITH ?", ..#NS, "case:" _ ^||Notices("cases"))
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Event, Subject, Receiver, Namespace, State, Route, Text, Problem FROM Shutter_Store.Notice WHERE Receiver %STARTSWITH ? OR Subject %STARTSWITH ?", ^||Notices("receivers"), "case:" _ ^||Notices("cases"))
     While rs.%Next() {
         For col = "Event", "Subject", "Receiver", "Namespace", "State", "Route", "Text", "Problem" { Set seen = seen _ rs.%Get(col) _ $CHAR(10) }
         Set event(rs.%Get("Event")) = "", state(rs.%Get("State")) = ""
@@ -342,6 +342,56 @@ Method TestPrivacy()
         // The run's own numbers can hold the code's digits, so it is looked for as a word.
         Do $$$AssertNotTrue($SELECT(secret = 103: $MATCH(seen, "(?s).*(^|[^0-9C-])103([^0-9]|$).*"), 1: seen [ secret), "nothing says " _ secret)
     }
+}
+
+/// A case's namespace is the forwarder's word for it, any 64 characters, and a group can take it from its cases. One that neither the
+/// profile nor the onboarding watches counts as none: no text of it goes anywhere, it is never switched to, and the notices about a
+/// receiver stay gathered however many names were made up.
+Method TestANamespaceNobodyWatches()
+{
+    Set sentence = "Ring 0800 496 0123 about the lab results", address = "https://sign-in.example/shutter?next=1", path = "^^/usr/irissys/mgr/"
+    Do ..Poll(0)
+    Do ..WaitingCase(1, , {"SourceNamespace": (sentence)}), ..WaitingCase(1, , {"SourceNamespace": (address)}), ..WaitingCase(1, , {"SourceNamespace": (path)}), ..WaitingCase(1, , {"SourceNamespace": ""})
+    Do ..Grow("cause", 1, "r1", "duplicate", , sentence), ..Grow("cause", 1, "r2", "duplicate", , address)
+    Do ..Poll(1)
+    Do $$$AssertEquals($GET(^||Notices("mail")), 2, "one email about the approvals and one about the refusals, whatever the names")
+    Do ..WaitingCase(2, , {"SourceNamespace": "ANOTHER NAME"}), ..Poll(2), ..Poll(10.9)
+    Do $$$AssertEquals($GET(^||Notices("mail")), 2, "another name gets no email of its own inside the ten minutes")
+    Do ..Poll(11.1)
+    Do $$$AssertEquals($GET(^||Notices("mail")), 3, "it is in the next")
+    Set seen = ""
+    For i = 1:1:$GET(^||Notices("mail")) { Set seen = seen _ $LISTTOSTRING(^||Notices("mail", i), $CHAR(10)) _ $CHAR(10) }
+    Do $$$AssertTrue(seen [ ("4 cases for " _ ..Receiver _ " wait"), "the four, one of them with no namespace at all: " _ seen)
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Receiver, Namespace, Route, Text, Problem FROM Shutter_Store.Notice WHERE Receiver %STARTSWITH ? OR Subject %STARTSWITH ?", ^||Notices("receivers"), "case:" _ ^||Notices("cases"))
+    While rs.%Next() { For col = "Receiver", "Namespace", "Route", "Text", "Problem" { Set seen = seen _ rs.%Get(col) _ $CHAR(10) } }
+    Set seen = seen _ ##class(Shutter.Test.FakeNotices).Doctor().%ToJSON() _ $LISTTOSTRING($GET(^||Notices("asked")))
+    For text = "0800 496", "RING 0800", "sign-in.example", "SIGN-IN", "irissys", "IRISSYS", "ANOTHER" { Do $$$AssertNotTrue(seen [ text, "no " _ text _ " in an email, a row, the Doctor or a namespace that was read") }
+}
+
+/// One the profile names, in the receiver's watch or as the onboarding drafted it, or that the onboarding wired still has the
+/// site's own alerts, in whatever case it is written.
+Method TestAWatchedNamespaceKeepsItsAlerts()
+{
+    Set mail = {"to": ["team@example.org"], "on": ["open"]}
+    For way = "watch", "namespace", "onboarded", "none" {
+        Set ..Receiver = ^||Notices("receivers") _ $INCREMENT(^||n), entry = {"name": (..Receiver), "mail": (mail)}
+        If way = "watch" Set entry.watch = {"namespace": "UnitNs", "item": "Out"}
+        If way = "namespace" Set entry.namespace = "unitns", entry.item = "Out"
+        Set ^||Notices("onboarded") = $SELECT(way = "onboarded": $LISTBUILD(..#NS), 1: "")
+        Do ..Profile({"receivers": [(entry)]})
+        Do ..WaitingCase(0), ..WaitingCase(0, , {"SourceNamespace": "UnitNs"})
+        Do ..Poll(0)
+        Set said = ..Due(.5)
+        Do $$$AssertEquals(said.%Size(), way '= "none", way _ ": " _ said.%ToJSON())
+        If way '= "none" Do $$$AssertTrue(said.%Get(0) [ ("2 cases for " _ ..Receiver), "both are its own, as one notice: " _ said.%Get(0))
+        Do ..Poll(1)
+    }
+    Do $$$AssertEquals($GET(^||Notices("mail")), 1, "and only the one nobody watches went by email")
+    // The profile's spelling of it is the engine's for a receiver that cannot be judged too.
+    Set ..Receiver = ^||Notices("receivers") _ $INCREMENT(^||n)
+    Do ..Profile({"receivers": [{"name": (..Receiver), "mail": (mail), "watch": {"namespace": "UnitNs", "item": "Out"}}]})
+    Set ^||Notices("cantJudge") = [{"receiver": (..Receiver), "why": "x"}].%ToJSON()
+    Do $$$AssertEquals(..PollAndRaise(2).%Size(), 1, "told as an alert there")
 }
 
 /// The job that raises an alert ends before it remembers it: the next one raises it again. Twice at most, never none.
