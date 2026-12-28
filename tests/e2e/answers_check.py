@@ -9,15 +9,17 @@ each message with a transport accept, and its application answers on a feed of i
 A stock instance of its own, with Shutter and no demo; no model and no API key. The first form takes about 35 minutes, nearly all of
 it waiting: the shortest limit a profile takes is five minutes, and a refusal is given ten to have its case. --backlog has so many
 messages sent and answered while Shutter is stopped, and measures how it catches up. --load measures what the index costs a
-feed: the same number of messages with it off and on, in turn. It wants a quiet machine, and prints the machine's load beside
-each run. Exit status 0, 1 when a check failed, 3 when the rig broke.
+feed: so many messages in one go, with the index switched on and off every half minute. It says how sure that is, and ends with
+3 when the machine was too busy for an answer. Exit status 0, 1 when a check failed, 3 when the rig broke.
 """
 import argparse
 import json
 import os
 import re
+import statistics
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,6 +29,10 @@ from rig import Rig, RigBroken, WORK  # noqa: E402
 NS, LIMIT = "RIGANSWERS", 5
 ORDERS, TWO, BOTH, DIRECT, TWICE = 7801, 7802, 7806, 7804, 7805
 LAB = 7901
+# What the load is made of. Not orders: for a message whose type has no reply in its schema, as an order has none, the engine's own
+# HL7 operation takes a lock on the schemas that it never gives back. After 32,766 of them in one job each further one fails with
+# <MAX LOCKS>, although the receiver has taken it (seen on 2027.1 build 109; 2026.2 leaves the same lock).
+LOADED = "ADT^A08^ADT_A01"
 passed, failed = 0, []
 
 
@@ -91,9 +97,10 @@ Do p.Items.Insert(i) Set sc=p.%Save() Set:sc sc=p.SaveToClass() Set:sc sc=##clas
             raise RigBroken("the process on the feed was not added: " + out[-500:])
 
     def declare(self, mode):
-        """The receivers' entries, as a person saves them. Direct Out's application answers on the connection, and is not waited for."""
+        """The receivers' entries, as a person saves them; mode "" for none that waits for an answer. Direct Out's application answers on
+        the connection, and is not waited for."""
         entries = []
-        for name, level, app in (("Lab Out", "commit", mode), ("Lab Two Out", "commit", mode), ("Twice Out", "commit", "measure"), ("Direct Out", "application", "")):
+        for name, level, app in (("Lab Out", "commit", mode), ("Lab Two Out", "commit", mode), ("Twice Out", "commit", mode and "measure"), ("Direct Out", "application", "")):
             entry = {"name": name, "system": "A made-up laboratory", "category": "orders_results", "tier": 3, "watch": {"namespace": NS, "item": name}, "ack_level": level, "call": "01632 960123", "runbook": "Ring the laboratory first"}
             if app:
                 entry["app_ack"] = {"mode": app, "feed": "Lab Answers"}
@@ -118,10 +125,19 @@ While rs.%Next() {{ Write !,"<<<",rs.%GetData(1),"|",rs.%GetData(2),"|",rs.%GetD
 While rs.%Next() {{ Write !,"<<<",rs.%GetData(1),"|",rs.%GetData(2),">>>",! }}"""
         return {k: int(n) for k, n in (x.split("|") for x in self.read_rows(self.SHUTTER, code))}
 
+    def completed(self, after=None):
+        """How many messages to Lab Out the engine has completed since a header, or, without one, the newest header there is."""
+        what = "MAX(ID) FROM Ens.MessageHeader" if after is None else f"COUNT(*) FROM Ens.MessageHeader WHERE TargetConfigName='Lab Out' AND Status=9 AND ID>{after}"
+        return int(self.rows(NS, f"""Set rs=##class(%SQL.Statement).%ExecDirect(,"SELECT {what}") Do rs.%Next() Write !,"<<<",+rs.%GetData(1),">>>",!""")[0])
+
     def spent(self):
         """Group Watch's job, and the seconds of a processor it has used. A restart starts both again."""
         job = self.jobs(self.SHUTTER)["Group Watch"]
         return job, int(subprocess.run(["docker", "exec", self.ctr, "ps", "-o", "cputimes=", "-p", job], capture_output=True, text=True, check=True).stdout)
+
+    def used(self):
+        """The seconds of a processor the whole instance has used. Unlike the time it took, that says something on a busy machine too."""
+        return int(re.search(r"usage_usec (\d+)", subprocess.run(["docker", "exec", self.ctr, "cat", "/sys/fs/cgroup/cpu.stat"], capture_output=True, text=True, check=True).stdout).group(1)) / 1e6
 
     def a_row(self):
         """Bytes the index's two globals take in the database, for each row of its table."""
@@ -302,14 +318,23 @@ def the_day(rig, a):
     check("and nothing in the log from Group Watch", said == [], said[-3:])
 
 
-def the_backlog(rig, a, count):
+def asked(rig, path):
+    """One answer of the API with a sign-in of its own: the measurements wait longer than a sign-in lasts."""
+    with rig.api() as a:
+        code, r = a.get(path)
+    if code != 200:
+        raise RigBroken(f"GET {path}: {code} {r}")
+    return r
+
+
+def the_backlog(rig, count):
     """So many messages sent and answered while Shutter was stopped: how long it takes to have read them, and what that costs."""
     step(f"{count} messages were sent and answered while Shutter was stopped")
     rig.load_classes(NS, ("AnsSite.Backlog",))
     rig.declare("measure")
-    if not rig.wait_until(lambda: (a.get("/answers")[1]["receivers"] or [{}])[0].get("since"), 60):
+    if not rig.wait_until(lambda: (asked(rig, "/answers")["receivers"] or [{}])[0].get("since"), 60):
         raise RigBroken("the switch did not go on")
-    astray = lambda: [a.get("/answers")[1]["receivers"][0][k] for k in ("unmatched", "ambiguous", "gone", "unreadable")]  # noqa: E731
+    astray = lambda: [asked(rig, "/answers")["receivers"][0][k] for k in ("unmatched", "ambiguous", "gone", "unreadable")]  # noqa: E731
     first = astray()
     rig.asked_until_done(rig.SHUTTER, "StopProduction(60,1)", "stop")
     began = time.time()
@@ -322,41 +347,70 @@ def the_backlog(rig, a, count):
     took, after = time.time() - began, rig.spent()
     check("all are read, and each has its answer", ok, rig.states("OK-K"))
     print(json.dumps({"seconds": round(took), "a_second": round(count / took, 1), "watch_cpu": after[1] - before[1] if after[0] == before[0] else None, "bytes_a_row": rig.a_row(), "load": round(os.getloadavg()[0], 2)}), flush=True)
-    asked = time.time()
     last = astray()
-    print(f"   GET /answers over them: {time.time() - asked:.1f} s")
     check("and nothing went astray", last == first, (first, last))
 
 
-def the_load(rig, a, count, rounds):
-    """The same messages, each answered on the feed, with the index off and on in turn (off, on, on, off, ...)."""
-    step(f"{count} messages a run, with the index off and on")
-    order = [["off", "measure"], ["measure", "off"]]
-    runs, n = [], 0
-    for r in range(rounds):
-        for mode in order[r % 2]:
-            n += 1
-            rig.declare(mode)
-            time.sleep(12)
-            load = os.getloadavg()[0]
-            before = rig.spent()
-            began = time.time()
-            taken = rig.flood(ORDERS, count, f"OK-L{n}X", timeout=7200)
-            if not rig.wait_until(lambda: rig.queue(NS, "Lab Out") == 0, 3600, 1):
-                raise RigBroken("the queue did not empty")
-            all_sent = time.time() - began
-            runs.append({"mode": mode, "seconds_in": taken, "seconds_out": round(all_sent, 1), "a_second": round(count / all_sent, 1), "load_before": round(load, 2), "load_after": round(os.getloadavg()[0], 2)})
-            if mode != "off":
-                if not rig.wait_until(lambda: rig.states(f"OK-L{n}X") == {"confirmed": count}, 7200, 10):
-                    raise RigBroken("the index did not catch up: " + str(rig.states(f"OK-L{n}X")))
-                after = rig.spent()
-                runs[-1].update(caught_up=round(time.time() - began, 1), watch_cpu=after[1] - before[1] if after[0] == before[0] else None, bytes_a_row=rig.a_row())
-            print(json.dumps(runs[-1]), flush=True)
-    pick = lambda mode: [x["a_second"] for x in runs if x["mode"] == mode]  # noqa: E731
-    off, on = sum(pick("off")) / rounds, sum(pick("measure")) / rounds
-    print(f"\n{count} messages a run: {off:.1f} a second without the index, {on:.1f} with it, {100 * (off - on) / off:+.1f}% slower")
-    check("no more than 2% slower", (off - on) / off <= 0.02, runs)
-    check("no group: nothing is judged in measure, and every message has its answer", a.get("/groups?state=all")[1]["items"] == [], a.get("/groups?state=all"))
+def the_load(rig, count, rounds):
+    """A feed as fast as it goes, each message answered, with the index switched on and off in turn. Each stretch with it is held
+    against the two beside it, so that what else the machine does matters less than between one run and the next."""
+    step(f"{count} messages in one go, {rounds} time{'' if rounds == 1 else 's'}, with the index on and off in turn")
+    groups = lambda: [(g["id"], g["state"], g["openCount"]) for g in asked(rig, "/groups?state=all")["items"]]  # noqa: E731
+    # All of it: sent, taken by the laboratory, answered by its application, and read by the process on the feed.
+    through = lambda: rig.queue(NS, "Lab Out") + json.loads(rig.read_in_container("cat", f"{WORK}/lab-state.json"))["to_say"] + rig.queue(NS, "Lab Answers") == 0  # noqa: E731
+
+    def switch(mode):
+        rig.declare(mode)
+        if mode:
+            on = lambda: asked(rig, "/answers")["receivers"][0]["since"]  # noqa: E731
+        else:
+            on = lambda: not next(p for p in asked(rig, "/groups")["parts"] if p["name"] == "answers")["lastAt"]  # noqa: E731
+        if not rig.wait_until(on, 60):
+            raise RigBroken("the switch did not go " + ("on" if mode else "off"))
+        if not mode:
+            # What it left would be dropped as it goes on again, and that is no part of what a feed costs. Its marks go too, so that the
+            # time it began then is not read as this one's.
+            rig.session(rig.SHUTTER, 'Do ##class(Shutter.Store.SentMessage).%KillExtent() Kill ^Shutter.Group("mark","answers")')
+
+    def reading():
+        """The instance's own seconds, the newest header of the site's namespace, and the seconds of a processor the instance has used."""
+        seconds, header = rig.rows(NS, 'Write !,"<<<",$ZHOROLOG,">>>",!,"<<<",^Ens.MessageHeaderD,">>>",!')
+        return float(seconds), int(header), rig.used()
+
+    before, slower, dearer = groups(), [], []
+    for n in range(1, rounds + 1):
+        switch("")
+        last, mode, runs = rig.completed(), "", []
+        feed = threading.Thread(target=rig.flood, args=(ORDERS, count, f"OK-L{n}X", LOADED, 7200))
+        feed.start()
+        while True:
+            a = reading()
+            time.sleep(20)
+            b = reading()
+            if not feed.is_alive():
+                break
+            # Two headers a message: to the laboratory, and its answer.
+            done = (b[1] - a[1]) / 2
+            runs.append((mode, done / (b[0] - a[0]), 1000 * (b[2] - a[2]) / done))
+            print(f"   {'on ' if mode else 'off'} {runs[-1][1]:6.1f} messages a second, {runs[-1][2]:.2f} s of a processor a thousand; the machine's load {os.getloadavg()[0]:.1f}", flush=True)
+            mode = "" if mode else "measure"
+            switch(mode)
+        feed.join()
+        if not rig.wait_until(through, 600, 2) or not rig.wait_until(lambda: rig.completed(last) == count, 60, 2):
+            raise RigBroken(f"the engine completed {rig.completed(last)} of {count}, or not all of their answers came in")
+        for i in range(1, len(runs) - 1):
+            if runs[i][0]:
+                beside = [(x + y) / 2 for x, y in zip(runs[i - 1][1:], runs[i + 1][1:])]
+                slower.append(100 * (1 - runs[i][1] / beside[0]))
+                dearer.append(100 * (runs[i][2] / beside[1] - 1))
+    if len(slower) < 3:
+        raise RigBroken(f"too few messages to compare: {len(slower)} stretches with the index")
+    (slow, error), (dear, about) = ((statistics.mean(x), 2 * statistics.stdev(x) / len(x) ** 0.5) for x in (slower, dearer))
+    print(f"\n{len(slower)} stretches with the index, each beside two without: the feed {slow:+.1f}% slower, give or take {error:.1f}; {dear:+.1f}% more of a processor a message, give or take {about:.1f}")
+    check("no group: nothing is judged in measure", groups() == before, (before, groups()))
+    if error > 2:
+        raise RigBroken("this machine was too busy to say whether that is more than 2%: use a quieter one, or more messages")
+    check("no more than 2% slower", slow <= 2, slower)
 
 
 def main():
@@ -368,8 +422,8 @@ def main():
     ap.add_argument("--keep", action="store_true", help="leave the instance up")
     ap.add_argument("--reuse", action="store_true", help="an instance a run with --keep left up")
     ap.add_argument("--backlog", type=int, default=0, help="measure how it catches up with this many messages")
-    ap.add_argument("--load", type=int, default=0, help="measure the cost of the index with this many messages a run")
-    ap.add_argument("--rounds", type=int, default=2)
+    ap.add_argument("--load", type=int, default=0, help="measure what the index costs a feed of this many messages")
+    ap.add_argument("--rounds", type=int, default=1)
     args = ap.parse_args()
     rig = AnswersRig(args.ctr, args.port, args.image, args.module)
     try:
@@ -379,12 +433,12 @@ def main():
             rig.install()
             rig.add_answers()
         rig.lab_up()
-        with rig.api() as a:
-            if args.backlog:
-                the_backlog(rig, a, args.backlog)
-            if args.load:
-                the_load(rig, a, args.load, args.rounds)
-            if not args.backlog and not args.load:
+        if args.backlog:
+            the_backlog(rig, args.backlog)
+        if args.load:
+            the_load(rig, args.load, args.rounds)
+        if not args.backlog and not args.load:
+            with rig.api() as a:
                 the_day(rig, a)
     except RigBroken as e:
         print(f"RIG BROKEN: {e}", file=sys.stderr)
