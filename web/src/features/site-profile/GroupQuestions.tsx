@@ -320,7 +320,7 @@ function LaterAnswers({ draft, setDraft, problem }: Answers) {
       ) : null}
       <QuestionDetails
         keys={draft.receivers.map((r, i) => [`receivers[${i}].app_ack`, r.app_ack, 'off'])}
-        more="Measure first. The Incidents page then shows for seven days how many messages were answered and how long it took, and suggests a time. Shutter waits only for the types named here, since many receivers answer some types and never others. A receiver that only takes delivery of a message, and never answers from its application, stays unseen: Shutter can't tell whether it filed it."
+        more="Measure first. The Incidents page then shows for seven days how many messages were answered and how long it took, and suggests a time. Shutter waits only for the types named here, since many receivers answer some types and never others. When you turn waiting on, what was measured in the last eight days is judged too. Where several receivers answer on one feed, each needs at least Measure: the answers of one that is off fit no message, and with too many of those nothing is judged. A receiver that only takes delivery of a message, and never answers from its application, stays unseen: Shutter can't tell whether it filed it."
       />
     </>
   );
