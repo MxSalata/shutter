@@ -252,6 +252,12 @@ Method TestAfterAClose()
     Do $$$AssertEquals(..Members(again), c.CaseId _ "|103", "a new group with the new refusal alone")
     Set previous = $SELECT($ISOBJECT(again): ##class(Shutter.API.Groups).One(again).%Get("previous"), 1: "")
     Do $$$AssertEquals($SELECT($ISOBJECT(previous): previous.closedBy _ "|" _ previous.reason, 1: "none"), "A. Smith|table fixed", "that names the closed one")
+    // It counts from the close, so since when the switch is on would say something else. Turned off and on again later, that is what it counts from.
+    Set g.ClosedAt = ..At(65)
+    Do $$$AssertStatusOK(g.%Save(), "closed at 08:01:05 by the test's clock")
+    Do $$$AssertNotTrue(..CardOf(again, 125) [ "since", ..CardOf(again, 125))
+    Do ..Poll(130, , 1)
+    Do $$$AssertTrue(..CardOf(again, 140) [ "since 08:02", "off and on again at 08:02:10: " _ ..CardOf(again, 140))
 }
 
 /// A write to the groups that takes too long is an error of this poll, and the case is there for the next.

@@ -354,9 +354,9 @@ ClassMethod GroupWords(group As Shutter.Store.Group, profile As %DynamicObject =
     Set count = +$GET(count), one = (count = 1)
     Set label = $SELECT(group.Label '= "": group.Label, 1: $REPLACE(group.Cause, "_", " "))
     Do words.%Push(name _ " refused " _ count _ " message" _ $SELECT(one: "", 1: "s") _ $SELECT(group.RuleId = "": ", and no rule of the site's names the cause.", 1: " for one cause: " _ label _ "."))
-    // Since when: only while the switch is new, and only on the problem's first group.
+    // Since when: only while the switch is new, and only on the problem's first group since it went on.
     Set started = $LISTGET($GET(^Shutter.Group("mark", "causes", "receiver", name)), 2)
-    If (started '= "") && (group.PreviousId = "") && (##class(Shutter.Util.Time).MillisBetween(started, now) < (..#NEWDAYS * 86400000)) {
+    If (started '= "") && (##class(Shutter.Util.Time).MillisBetween(started, now) < (..#NEWDAYS * 86400000)) && ..FirstSince(group, started) {
         Do words.%Push("Refusals are counted since " _ ##class(Shutter.Util.AnswerIndex).Shown(started, now) _ ", when this was turned on. Earlier ones are in no group.")
     }
     If group.RuleId = "" Do ..UnreadWords(words, group, profile)
@@ -364,6 +364,15 @@ ClassMethod GroupWords(group As Shutter.Store.Group, profile As %DynamicObject =
     If group.Cause = "duplicate" Do words.%Push("Check there what became of " _ $SELECT(one: "it", 1: "them") _ " before anyone sends " _ $SELECT(one: "it", 1: "them") _ " again.")
     If group.Cause = "character" Do words.%Push("Each case shows where its message holds such a character and what went out.")
     Quit words
+}
+
+/// Whether a group is its problem's first since a time: it follows none, or one that was closed before.
+ClassMethod FirstSince(group As Shutter.Store.Group, started As %String) As %Boolean [ Private ]
+{
+    Quit:group.PreviousId="" 1
+    Set last = ##class(Shutter.Store.Group).%OpenId(group.PreviousId)
+    Quit:'$ISOBJECT(last) 0
+    Quit ##class(Shutter.Util.Time).MillisBetween(last.ClosedAt, started) >= 0
 }
 
 /// For refusals no rule fits: those whose words were never read, and what would have them read.
