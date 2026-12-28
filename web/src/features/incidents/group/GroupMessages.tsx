@@ -1,4 +1,4 @@
-import { Group, List, Pagination, Stack, Text } from '@mantine/core';
+import { Anchor, Box, Group, List, Pagination, Stack, Text } from '@mantine/core';
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
 import { useCan } from '@/api/hooks';
@@ -79,9 +79,13 @@ function Messages({ group: g }: { group: MessageGroup }) {
               {range}
             </Text>
           ) : null}
-          <List
-            listStyleType="none"
-            className="group-messages"
+          <Box
+            component="ul"
+            // Safari forgets that a list with no bullets is one
+            role="list"
+            m={0}
+            p={0}
+            style={{ listStyle: 'none' }}
             aria-label={pages > 1 ? undefined : range}
             aria-labelledby={pages > 1 ? rangeId : undefined}
           >
@@ -94,7 +98,7 @@ function Messages({ group: g }: { group: MessageGroup }) {
                 mayAct={can.approve}
               />
             ))}
-          </List>
+          </Box>
         </>
       ) : (
         <Text size="sm" c="dimmed">
@@ -116,7 +120,10 @@ function Messages({ group: g }: { group: MessageGroup }) {
   );
 }
 
-/** One message: what the Message Viewer needs, its case, and what was seen of the patient. Its state shows once it is done. */
+/**
+ * One message: what the Message Viewer needs, then its case, when it was sent and its code, how it ended once it is done,
+ * and what was seen of the patient. An open one carries no badge: they come first, and each has its act.
+ */
 function Message({
   group: g,
   message: m,
@@ -132,7 +139,13 @@ function Message({
   const seen = seenWords(m.seen, g.receiver);
   const by = settledBy(m);
   return (
-    <List.Item>
+    <Box
+      component="li"
+      py="xs"
+      style={{
+        borderTop: 'calc(0.0625rem * var(--mantine-scale)) solid var(--mantine-color-default-border)',
+      }}
+    >
       <Group gap="xs" justify="space-between" wrap="wrap">
         <Group gap={6} wrap="wrap">
           <Text size="sm" span>
@@ -140,6 +153,13 @@ function Message({
             {m.namespace !== g.namespace ? ` in ${m.namespace}` : ''})
           </Text>
           {m.state !== 'open' ? <StatusBadge tone={status.tone} label={status.label} /> : null}
+          {m.state !== 'open' && (by || m.stateAt) ? (
+            <Text size="xs" c="dimmed" component="div">
+              {by}
+              {by && m.stateAt ? ', ' : null}
+              {m.stateAt ? <Time iso={m.stateAt} /> : null}
+            </Text>
+          ) : null}
         </Group>
         {mayAct && g.state === 'open' && m.acts.includes('handled_by_hand') ? (
           <GroupAct
@@ -152,40 +172,49 @@ function Message({
           />
         ) : null}
       </Group>
-      <Group gap="xs" wrap="wrap">
-        <Text size="xs" c="dimmed">
-          {m.caseId ? (
-            <>
-              Case <Link to={`/cases/${encodeURIComponent(m.caseId)}`}>{m.caseId}</Link>
-            </>
-          ) : (
-            'No case'
-          )}
-        </Text>
-        {m.at ? <Timestamp iso={m.at} size="xs" c="dimmed" short focusable={false} /> : null}
-        {m.code ? <CodeChip>{cutCode(m.code)}</CodeChip> : null}
-        {by ? (
-          <Text size="xs" c="dimmed">
-            {by}
-          </Text>
+      <Text size="xs" c="dimmed" component="div">
+        {m.caseId ? (
+          <>
+            Case{' '}
+            <Anchor
+              component={Link}
+              to={`/cases/${encodeURIComponent(m.caseId)}`}
+              fz="inherit"
+              underline="always"
+            >
+              {m.caseId}
+            </Anchor>
+          </>
+        ) : (
+          'No case'
+        )}
+        {m.at ? (
+          <>
+            , sent <Time iso={m.at} />
+          </>
         ) : null}
-        {by && m.stateAt ? <Timestamp iso={m.stateAt} size="xs" c="dimmed" short focusable={false} /> : null}
-        {seen.some((text) => shared.has(text)) ? (
-          <Text size="xs" c="dimmed">
-            {seenLabel(m.seen)}
-          </Text>
+        {seen.some((text) => shared.has(text)) ? `, ${seenLabel(m.seen)}` : null}
+        {m.code ? (
+          <>
+            , code <CodeChip fz="inherit">{cutCode(m.code)}</CodeChip>
+          </>
         ) : null}
-      </Group>
+      </Text>
       {seen
         .filter((text) => !shared.has(text))
         .map((text) => (
-          <Text key={text} size="sm">
+          <Text key={text} size="sm" mt={4}>
             {text}
           </Text>
         ))}
-    </List.Item>
+    </Box>
   );
 }
+
+/** A time inside a row's line: the card names the zone once, in Since. */
+const Time = ({ iso }: { iso: string }) => (
+  <Timestamp iso={iso} span size="xs" c="dimmed" zone={false} focusable={false} />
+);
 
 /** What people did with the group, the newest first: when it opened stands on the card already. */
 function Done({ events }: { events: MessageGroupDetail['events'] }) {
@@ -200,8 +229,8 @@ function Done({ events }: { events: MessageGroupDetail['events'] }) {
       <List size="sm" spacing={2} aria-labelledby={titleId}>
         {done.slice(0, EVENTS_SHOWN).map((e, i) => (
           <List.Item key={i}>
-            <Timestamp iso={e.at} short focusable={false} />
-            {e.by ? `, ${e.by}` : ''}. {eventWords(e)}
+            <Timestamp iso={e.at} zone={false} focusable={false} />
+            {e.by ? `, ${e.by}` : ''}: {eventWords(e)}
           </List.Item>
         ))}
       </List>

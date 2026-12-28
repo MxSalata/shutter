@@ -230,8 +230,8 @@ describe('the messages', () => {
     expect(first).toHaveTextContent(/failed on 2 Jan 2025 14:10 \(header 4650\)/);
     expect(second).toHaveTextContent('Control id not read (header 4702)');
     expect(second).toHaveTextContent('No case');
-    expect(third).toHaveTextContent('Typed in by hand');
-    expect(third).toHaveTextContent('by A. Smith');
+    expect(within(third).getByText('Typed in by hand')).toBeInTheDocument();
+    expect(within(third).getByText(/^by A\. Smith/)).toHaveTextContent(/^by A\. Smith, 27 Dec, 15:00:00$/);
     expect(within(third).queryByRole('button')).toBeNull();
   });
 
@@ -245,7 +245,7 @@ describe('the messages', () => {
     const all = await screen.findAllByText(/which is as far back as Shutter read/);
     expect(all).toHaveLength(1);
     expect(all[0]).toHaveTextContent(/^3 of these messages: No A28 or other registration/);
-    expect(screen.getAllByText('No registration seen')).toHaveLength(3);
+    expect(screen.getAllByText(/, no registration seen/)).toHaveLength(3);
   });
 
   it('list what people did with the group', async () => {

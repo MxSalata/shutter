@@ -68,7 +68,7 @@ describe('the answers of a receiver', () => {
     show({ answers: answersOf(sampleAnswers()) });
     const lab = within(await of('Lab'));
     expect(lab.getByText(/Suggested limit: 228 minutes \(3 h 48 min\)/)).toBeInTheDocument();
-    expect(lab.getByText(/Shutter never sets it/)).toBeInTheDocument();
+    expect(lab.getByText(/No limit is in force\. Shutter never sets it/)).toBeInTheDocument();
     await user.click(lab.getByRole('button', { name: 'Copy 228' }));
     expect(await lab.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
     expect(await navigator.clipboard.readText()).toBe('228');
@@ -100,6 +100,7 @@ describe('the answers of a receiver', () => {
     expect(
       lab.getByText(/A message with no answer after 240 minutes \(4 hours\) goes into a group/),
     ).toBeInTheDocument();
+    expect(lab.getByText(/The limit in force is 240 minutes \(4 hours\)/)).toBeInTheDocument();
   });
 
   it('say when Shutter is still catching up', async () => {
@@ -133,7 +134,8 @@ describe('the answers of a receiver', () => {
         sampleAnswers({ receiver: '<b>Lab</b>', state: 'cant_judge', why: '<img src=x> of its answers' }),
       ),
     });
-    expect(await screen.findByText(/<img src=x> of its answers/)).toBeInTheDocument();
+    // In the notice above the groups, and on the receiver's own card
+    expect(await screen.findAllByText(/<img src=x> of its answers/)).toHaveLength(2);
     expect(container.querySelector('b, img')).toBeNull();
   });
 });
@@ -162,7 +164,13 @@ describe('a watch that has gone blind', () => {
     expect(blind.className).toBe(fault.className);
     const card = screen.getByTestId('group');
     expect(blind.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(await of('Lab')).getByText("Can't judge")).toBeInTheDocument();
+    const lab = within(await of('Lab'));
+    expect(lab.getByText("Can't judge")).toBeInTheDocument();
+    expect(
+      lab.getByText(
+        /34% of its answers name no message Shutter sent\. Nothing is judged until this is mended/,
+      ),
+    ).toBeInTheDocument();
   });
 });
 

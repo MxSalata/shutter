@@ -91,8 +91,8 @@ export function messagesLabel(g: Pick<MessageGroup, 'listed' | 'overflow'>): str
 }
 
 const SEEN_LABEL: Record<string, string> = {
-  none: 'No registration seen',
-  not_read: 'Registrations not read',
+  none: 'no registration seen',
+  not_read: 'registrations not read',
 };
 
 /** The short form of what stands on many messages alike; the sentence itself is then said once, above them. */
@@ -159,15 +159,15 @@ export const settledBy = (m: Pick<GroupMessage, 'by'>) =>
   !m.by ? '' : WITH_ITS_CASE.includes(m.by) ? m.by : `by ${m.by}`;
 
 const EVENT_LABEL: Record<string, string> = {
-  handled_by_hand: 'Typed in by hand',
-  close_cases: 'Its cases closed',
-  closed: 'Closed',
+  handled_by_hand: 'a message typed in by hand',
+  close_cases: 'its cases closed',
+  closed: 'the group closed',
 };
 
-/** One thing done with the group: what, then the server's detail. */
+/** One thing done with the group, after its time and its person: what, then the server's detail in its own words. */
 export function eventWords(e: { kind: string; detail?: string }): string {
   const what = EVENT_LABEL[e.kind] ?? e.kind.replace(/_/g, ' ');
-  return e.detail ? `${what}: ${e.detail}` : what;
+  return e.detail ? `${what}. ${e.detail}` : what;
 }
 
 const HELD = 'waits for an approval or is still moving';
@@ -334,7 +334,7 @@ export function answersLine(a: ReceiverAnswers): string {
     case 'catching_up':
       return 'Shutter is reading what was sent and answered before now. Nothing is judged until it has.';
     case 'cant_judge':
-      return 'Nothing is judged until this is mended.';
+      return `${a.why ? `${a.why}. ` : ''}Nothing is judged until this is mended.`;
     default:
       return '';
   }

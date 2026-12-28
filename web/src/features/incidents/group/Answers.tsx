@@ -1,4 +1,4 @@
-import { Button, Card, CopyButton, Group, Stack, Table, Text, Title } from '@mantine/core';
+import { Anchor, Button, Card, CopyButton, Group, Stack, Table, Text, Title } from '@mantine/core';
 import { IconCheck, IconCopy } from '@tabler/icons-react';
 import { Link } from 'react-router';
 import { CodeChip } from '@/components/CodeChip';
@@ -155,8 +155,15 @@ function Suggestion({ answers: a }: { answers: ReceiverAnswers }) {
         </CopyButton>
       </Group>
       <Text size="sm">
-        Twice the time in which 99% of its answers came, and at least 30 minutes. Shutter never sets it: enter
-        it in the <Link to="/site-profile#answers">site profile</Link>.
+        Twice the time in which 99% of its answers came, and at least 30 minutes.{' '}
+        {a.mode === 'on' && a.limitMinutes
+          ? `The limit in force is ${limitWords(a.limitMinutes)}.`
+          : 'No limit is in force.'}{' '}
+        Shutter never sets it: enter it in the{' '}
+        <Anchor component={Link} to="/site-profile" fz="inherit" underline="always">
+          site profile
+        </Anchor>
+        .
       </Text>
     </Stack>
   );

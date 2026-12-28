@@ -1,4 +1,4 @@
-import { Card, Group, Stack, Text, Title } from '@mantine/core';
+import { Box, Card, Group, Stack, Text, Title } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { useCan } from '@/api/hooks';
 import { CodeChip } from '@/components/CodeChip';
@@ -75,7 +75,10 @@ export function GroupCard({ group: g }: { group: MessageGroup }) {
           ))}
           {g.state === 'closed' ? <Text size="sm">{closedLine(g)}</Text> : null}
         </Stack>
-        <KeyValueList rows={rows} labelWidth={110} />
+        {/* The table's own cell padding would set the labels in from the sentences above them */}
+        <Box mx="calc(var(--mantine-spacing-xs) * -1)">
+          <KeyValueList rows={rows} labelWidth={110} />
+        </Box>
         <GroupMessages group={g} />
         {closing ? (
           <Text size="sm" role="status">
