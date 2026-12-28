@@ -299,7 +299,7 @@ Method TestAVerifierErrorAfterASentWriteIsUnknown()
     Do ..Verifying(.wf, .case)
     Do ..Fail(wf, "fhir:verify", "the verifier could not be reached")
     Do $$$AssertEquals(case.State _ "|" _ case.Headline, "escalated|Escalated: the update's outcome is unknown", "the case goes to a person")
-    Do $$$AssertEquals(..Event(case, "escalated"), "A FHIR item failed after the update was sent: ERROR #5001: the verifier could not be reached. Whether the receiver applied it is unknown; a person checks at the receiver (FHIR_WRITE_OUTCOME_UNKNOWN)", "in these words")
+    Do $$$AssertEquals(..Event(case, "escalated"), "A FHIR item failed after the update was sent: " _ $SYSTEM.Status.GetErrorText($$$ERROR($$$GeneralError, "the verifier could not be reached")) _ ". Whether the receiver applied it is unknown; a person checks at the receiver (FHIR_WRITE_OUTCOME_UNKNOWN)", "in these words")
     Do $$$AssertEquals(##class(Shutter.Store.Approval).%OpenId(wf.ApprovalId).Revoked, 1, "the approval is void")
     Do $$$AssertEquals(..Code(case), "FHIR_WRITE_OUTCOME_UNKNOWN", "the reason")
 
@@ -322,7 +322,7 @@ Method TestAVerifierErrorAfterASentWriteIsUnknown()
     Do ..Approved(.wf, .case)
     Do ..Fail(wf, "fhir:gate:dispatch", "the FHIR gate is not there")
     Do $$$AssertEquals(case.State _ "|" _ case.Headline, "blocked|Blocked: a FHIR item failed", "an item's error before the write blocks the case")
-    Do $$$AssertEquals(..Event(case, "blocked"), "A FHIR item answered with an error before anything was sent: ERROR #5001: the FHIR gate is not there (FHIR_ITEM_ERROR)", "in these words")
+    Do $$$AssertEquals(..Event(case, "blocked"), "A FHIR item answered with an error before anything was sent: " _ $SYSTEM.Status.GetErrorText($$$ERROR($$$GeneralError, "the FHIR gate is not there")) _ " (FHIR_ITEM_ERROR)", "in these words")
     Do $$$AssertEquals(##class(Shutter.Store.Approval).%OpenId(wf.ApprovalId).Revoked _ " " _ ..Code(case), "1 FHIR_ITEM_ERROR", "the approval is void, and the reason is the item's error")
 
     // The gate that answers what it could not decide, with no decision: the same stop.

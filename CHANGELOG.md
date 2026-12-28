@@ -72,6 +72,11 @@ ever go back.
 - **A sign-out the server did not confirm says so** on the sign-in page, with a button that tries again, and no page of
   the app opens in that tab before somebody signs in. The browser forgot the person all the same, but on a shared
   computer the session could still be open.
+- **On an IRIS that doesn't speak English, Shutter understands the engine's errors.** IRIS writes its event log in the
+  server's language, and Shutter knew some of those errors by their English words alone. So after an outage it offered
+  nothing for the resend, and a case whose message never left stopped for a person: safe, and of little help. It now asks
+  IRIS for its words in every language it has. Tried whole on an IRIS in German. On any IRIS, the production review no
+  longer takes a running production for a stopped one when the browser asks for another language.
 - **A text made to be slow to search no longer holds up a published answer** (AI Hub build). A search has a limit, and
   what was not searched is withheld.
 - **A message with thousands of patient names or numbers no longer holds up the other cases.** Learning 5,000 names for the

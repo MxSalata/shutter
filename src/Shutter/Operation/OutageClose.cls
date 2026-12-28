@@ -494,7 +494,7 @@ ClassMethod AlertKind(text As %String) As %String
 {
     If $MATCH(text, "^(Queue\w*Alert|\w+Alert):.*") Quit $PIECE(text, ":", 1)
     If text [ "InactivityTimeout" Quit "InactivityTimeout"
-    If $EXTRACT(text, 1, 6) = "ERROR " Quit "AlertOnError"
+    If ($EXTRACT(text, 1, 6) = "ERROR ") || ##class(Shutter.Util.EngineWords).IsError(text) Quit "AlertOnError"
     Quit "alert"
 }
 

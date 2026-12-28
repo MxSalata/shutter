@@ -238,7 +238,7 @@ ClassMethod Classify(response As Shutter.Msg.WardResult, sc As %Status, parsed A
     If +status = 0 {
         // No HTTP response at all (the connector stores +StatusCode, so that reads 0, never empty): refused connections
         // never sent anything; anything else is unknown.
-        Set msg = $SELECT($$$ISERR(sc): $SYSTEM.Status.GetErrorText(sc), 1: "no response")
+        Set msg = $SELECT($$$ISERR(sc): $SYSTEM.Status.GetErrorText(sc, "en"), 1: "no response")
         Set response.Error = msg
         // The status codes first (A12): 6059 is a socket that never opened, so nothing was sent; the wording of the
         // message is the fallback.

@@ -166,7 +166,7 @@ ClassMethod RunOne(request As Shutter.Msg.ScheduledCensus, now As %String = "", 
     }
     If $$$ISERR(sc) {
         Set was = $GET(^Shutter.Group("mark", part, name, "problem"))
-        Set words = $EXTRACT($REPLACE($SYSTEM.Status.GetErrorText(sc), "ERROR #5001: ", ""), 1, 200)
+        Set words = $EXTRACT($REPLACE($SYSTEM.Status.GetErrorText(sc, "en"), "ERROR #5001: ", ""), 1, 200)
         Set ^Shutter.Group("mark", part, name, "problem") = $LISTBUILD(words, $SELECT(was = "": now, 1: $LIST(was, 2)), now, found.run)
     } Else {
         Kill ^Shutter.Group("mark", part, name, "problem")

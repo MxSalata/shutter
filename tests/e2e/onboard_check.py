@@ -1181,7 +1181,7 @@ check("the policy goes back", profile_edit(policy_back) == 200)
 # ---- the guard and the reload ----
 step("A load in a live namespace is refused; a reload keeps everything")
 out = session("DOCUMENTS", f'Set sc=$SYSTEM.OBJ.Load("{HOME}/pkg/src/Shutter/Setup.cls","ck-d")\nSet sc=##class(Shutter.Setup).InstallStatus("",1) Write !,"[guard] ",$SELECT(sc:"ok",1:$SYSTEM.Status.GetErrorText(sc)),!\nSet sc=$SYSTEM.OBJ.Delete("Shutter.Setup","-d")')
-check("an install in DOCUMENTS refuses, and says why", "[guard] ERROR" in out and "would stop it" in out, out[-500:])
+check("an install in DOCUMENTS refuses, and says why", "[guard] " in out and "[guard] ok" not in out and "would stop it" in out, out[-500:])
 check("and DOCUMENTS still runs", value("DOCUMENTS", '##class(Ens.Director).GetProductionStatus(.n,.s)_n_"|"_s').endswith("OnbDocs.Production|1"))
 jobs_before = jobs("PATHOLOGY")
 out = session("SHUTTER", f'Set sc=##class(%IPM.Main).Shell("load {TARGET} -Ddemo=0") Write !,"RESULT: ",$SELECT(sc:"ok",1:$SYSTEM.Status.GetErrorText(sc)),!', 500)

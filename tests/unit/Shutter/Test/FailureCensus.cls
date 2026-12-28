@@ -800,21 +800,25 @@ Method TestARoutersRefusalIsToldFromOrdinaryFiltering()
 {
     Set router = ..Fresh(), item = ..Fresh(), want = ""
     Set refused = "ERROR <Ens>ErrGeneral: Not forwarding message 3 with message body Id=2, Doc Identifier=SECRETNAME, SessionId=3 because of validation failure: ERROR <EnsEDI>ErrMapRequired: Missing required PID element at segment 3 (PV1)"
-    For kind = "stock", "alert", "handler", "nothing", "transform", "target", "deleted" {
+    // An IRIS in another language has its own word for an error in front, and English after it.
+    Set german = "FEHLER" _ $EXTRACT(refused, 6, *)
+    For kind = "stock", "alert", "handler", "german", "quoted", "nothing", "transform", "target", "deleted" {
         Set s = ..Session(), body = ..Body("R" _ kind), failed = $LISTFIND($LISTBUILD("transform", "target", "deleted"), kind) > 0
         Set h = ..Header(router, s, $SELECT(failed: 8, 1: 9), body, , , , , 600)
         If (kind = "stock") || (kind = "handler") Do ..LogRow(router, 2, "OnError", refused, s, h)
         If kind = "alert" Do ..LogRow(router, 6, "SendAlert", refused _ " (alert request ID=1)", s, h)
+        If kind = "german" Do ..LogRow(router, 2, "OnError", german, s, h)
+        If kind = "quoted" Do ..LogRow(router, 2, "OnError", "Seen: " _ refused, s, h)
         If kind = "handler" Do ..Header("UT Bad Messages", s, 9, body, , , , , 599)
         If kind = "transform" Do ..LogRow(router, 2, "doOneAction", "ERROR <Ens>ErrException: <CLASS DOES NOT EXIST>doOneAction+26^EnsLib.MsgRouter.RoutingEngine.1 *Spike.NoSuchTransform", s, h)
         If kind = "target" Do ..LogRow(router, 2, "SendRequestAsyncInternal", "ERROR <Ens>ErrBusinessDispatchNameNotRegistered: Business dispatch name 'No Such Item' is not registered to run", s, h)
         If failed Do ..LogRow(router, 2, "MessageHeaderHandler", "ERROR <Ens>ErrBPTerminated: Terminating BP " _ router _ " # due to error: ERROR #5809", s, h, "Ens.Actor")
-        If 'failed && (kind '= "nothing") Set want = want _ $SELECT(want = "": "", 1: ",") _ h
+        If 'failed && (kind '= "nothing") && (kind '= "quoted") Set want = want _ $SELECT(want = "": "", 1: ",") _ h
         // Both rows for one message, and a site's own item that logs the alert's words again.
         If kind = "stock" Do ..LogRow(router, 6, "SendAlert", refused _ " (alert request ID=2)", s, h), ..LogRow(router _ " Mailer", 2, "OnMessage", refused, s, h, "Ens.BusinessOperation")
     }
     Do ..RunNow(item)
-    Do $$$AssertEquals(..InGroup(router, 1), want, "the refused ones, each once: stock, with alerts on, with a bad-message handler")
+    Do $$$AssertEquals(..InGroup(router, 1), want, "the refused ones, each once: stock, with alerts on, with a bad-message handler, from an IRIS in German")
     Do $$$AssertEquals(..InGroup(router _ " Mailer", 1), "none", "an item that is no router has no refusals")
     Set g = ##class(Shutter.Store.Group).Active("no_case", router, "router:" _ $NAMESPACE)
     If $ISOBJECT(g) {

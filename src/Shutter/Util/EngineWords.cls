@@ -2,6 +2,8 @@
 /// the arguments, so a caller reads the instance first and judges here, and the tables are tested with no instance state.
 /// Classify in Shutter.Intake.AlertProcess keeps its own meanings: it chooses a case's kind, and this chooses what may be said
 /// or listed. Every receiver wording in the tests was made up for them.
+/// IRIS writes its errors in the server's language, and the codes in them are the same in each. The one thing read from the
+/// instance is how it words two of them in the other languages (Translated, ErrorWords), once in a process.
 Class Shutter.Util.EngineWords
 {
 
@@ -20,7 +22,7 @@ Parameter REASONNONOMSA = "replies with no MSA (no :~ that stops them)";
 /// The engine's own value when an operation's ReplyCodeActions is empty.
 Parameter STOCKREPLYACTIONS = ":?R=RF,:?E=S,:~=S,:?A=C,:*=S,:I?=W,:T?=C";
 
-/// A failed connect, the whole of its words up to the optional alert suffix.
+/// A failed connect, the whole of its words up to the optional alert suffix, where IRIS speaks English.
 Parameter CONNECTEXPIRED = "ERROR <Ens>ErrOutConnectExpired: TCP Connect timeout period \(\d+\) expired for [^\s()]+:\d+";
 
 /// What the engine writes around a last attempt's words when FailureTimeout runs out.
@@ -65,9 +67,80 @@ ClassMethod RowKind(row As %DynamicObject) As %String [ Private ]
     If (text [ "ErrOutConnectionLost") && (text [ "HL7 Read") Quit "reached_receiver"
     If (text [ "ErrTCPTerminatedReadTimeoutExpired") || (text [ "Suspending HL7 Message") Quit "reached_receiver"
     If (text [ "Retrying HL7 Message") || (text [ "MSA code '") || (text [ "MSA|") Quit "reached_receiver"
-    If $MATCH(text, ..#CONNECTEXPIRED _ ..#ALERTSUFFIX) Quit "never_opened"
-    If $MATCH(text, ..#FAILURETIMEOUT _ ..#CONNECTEXPIRED _ ..#ALERTSUFFIX) Quit "never_opened"
+    If ..NeverOpened(text) Quit "never_opened"
     Quit "unknown"
+}
+
+/// Whether the words are the engine's for a connection that never opened, all of them, in English or as IRIS says them in one
+/// of its other languages. The code is in every language's words, so a row without it is not looked at again.
+ClassMethod NeverOpened(text As %String) As %Boolean [ Private ]
+{
+    Quit:text'["<Ens>ErrOutConnectExpired: " 0
+    Quit:$MATCH(text, ..#CONNECTEXPIRED _ ..#ALERTSUFFIX) 1
+    Quit:$MATCH(text, ..#FAILURETIMEOUT _ ..#CONNECTEXPIRED _ ..#ALERTSUFFIX) 1
+    Set patterns = ..Translated()
+    For i = 1:1:$LISTLENGTH(patterns) { Return:$MATCH(text, $LIST(patterns, i)) 1 }
+    Quit 0
+}
+
+/// CONNECTEXPIRED, and FAILURETIMEOUT around it, in each language IRIS has its engine's words in: a list of patterns, made from
+/// the words IRIS gives for the two errors when it is asked in that language. An instance that can't be asked gives none, and
+/// a row in another language then stays unknown.
+ClassMethod Translated() As %List [ Private ]
+{
+    Quit:$DATA(^||Shutter.EngineWords("translated"), list) list
+    Set list = ""
+    Try {
+        Set connect = $SYSTEM.Status.Error("<Ens>ErrOutConnectExpired", $CHAR(1), "TCP", $CHAR(2))
+        Set timeout = $SYSTEM.Status.Error("<Ens>ErrFailureTimeout", $CHAR(1), $CHAR(4), $CHAR(3))
+        Set languages = ##class(%Library.MessageDictionary).GetLanguages("Ens")
+        For i = 1:1:languages.Count() {
+            Set opened = ..PatternOf($SYSTEM.Status.GetErrorText(connect, languages.GetAt(i)))
+            Set around = ..PatternOf($SYSTEM.Status.GetErrorText(timeout, languages.GetAt(i)))
+            Set list = list _ $LISTBUILD(opened _ ..#ALERTSUFFIX, $REPLACE(around, $CHAR(4), "\E" _ opened _ "\Q") _ ..#ALERTSUFFIX)
+        }
+    } Catch ex {
+        Set list = ""
+    }
+    Set ^||Shutter.EngineWords("translated") = list
+    Quit list
+}
+
+/// Words as a pattern that takes them as they stand, with a number for $CHAR(1), an address for $CHAR(2) and a class's name for
+/// $CHAR(3), as in the two parameters.
+ClassMethod PatternOf(words As %String) As %String [ Private ]
+{
+    Set words = $REPLACE(words, $CHAR(1), "\E\d+\Q")
+    Set words = $REPLACE(words, $CHAR(2), "\E[^\s()]+:\d+\Q")
+    Quit "\Q" _ $REPLACE(words, $CHAR(3), "\E[%\w.]+\Q") _ "\E"
+}
+
+/// The word IRIS starts an error with, in each of its languages ("ERROR", "FEHLER"): a list. What follows it is the code, and
+/// after an <Ens>ErrGeneral the engine's own sentence, which is English in every language.
+ClassMethod ErrorWords() As %List
+{
+    Quit:$DATA(^||Shutter.EngineWords("error"), list) list
+    Set list = $LISTBUILD("ERROR")
+    Try {
+        Set status = $SYSTEM.Status.Error(5001, "x")
+        Set languages = ##class(%Library.MessageDictionary).GetLanguages("Ens")
+        For i = 1:1:languages.Count() {
+            Set word = $PIECE($SYSTEM.Status.GetErrorText(status, languages.GetAt(i)), " ", 1)
+            If (word '= "") && '$LISTFIND(list, word) Set list = list _ $LISTBUILD(word)
+        }
+    } Catch ex {
+        Set list = $LISTBUILD("ERROR")
+    }
+    Set ^||Shutter.EngineWords("error") = list
+    Quit list
+}
+
+/// Whether a text starts as an error of IRIS's own: its word for one, then a code ("ERROR #5001", "FEHLER <Ens>ErrGeneral").
+ClassMethod IsError(text As %String) As %Boolean
+{
+    Set code = $PIECE(text, " ", 2)
+    If (code '? 1"#"1N.E) && (code '? 1"<"1.(1A,1N,1"%",1".")1">"1(1A,1N).E) Quit 0
+    Quit $LISTFIND(..ErrorWords(), $PIECE(text, " ", 1)) > 0
 }
 
 /// What a Completed header can honestly claim at this item: application, commit, connection or not_established. The

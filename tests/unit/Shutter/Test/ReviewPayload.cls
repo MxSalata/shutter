@@ -301,6 +301,11 @@ Method TestModelSignature()
     Do $$$AssertEquals($CLASSMETHOD(m, "ModelSignature", "ERROR #5001"), "ERROR #5001", "an error number is kept")
     Do $$$AssertEquals($CLASSMETHOD(m, "ModelSignature", "ERROR <Ens>ErrBPTerminated"), "ERROR <Ens>ErrBPTerminated", "an Ens error code is kept")
     Do $$$AssertEquals($CLASSMETHOD(m, "ModelSignature", "ERROR <%ObjectErrors>InvalidOref"), "ERROR <%ObjectErrors>InvalidOref", "a % domain is kept")
+    Do $$$AssertEquals($CLASSMETHOD(m, "ModelSignature", "FEHLER #5001"), "FEHLER #5001", "a number as an IRIS in German writes it")
+    Do $$$AssertEquals($CLASSMETHOD(m, "ModelSignature", "FEHLER <Ens>ErrBPTerminated"), "FEHLER <Ens>ErrBPTerminated", "and a code")
+    For text = "ZEBEDEE #5001", "FEHLER #5001 ZEBEDEE", "FEHLER <Ens>ErrBPTerminated ZEBEDEE" {
+        Do $$$AssertTrue($EXTRACT($CLASSMETHOD(m, "ModelSignature", text), 1, 15) = "[withheld text ", "withheld: a word that isn't IRIS's own, or words after the code (" _ text _ ")")
+    }
     Set text = "Patient ZEBEDEE, TESTPATIENT (MRN T9990001) not found"
     Set shown = $CLASSMETHOD(m, "ModelSignature", text)
     Do $$$AssertTrue($EXTRACT(shown, 1, 15) = "[withheld text ", "free text is withheld: " _ shown)

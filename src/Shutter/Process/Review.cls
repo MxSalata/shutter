@@ -230,8 +230,9 @@ ClassMethod WithheldWords(finding As %DynamicObject, key As %String, signature A
 ClassMethod ModelSignature(signature As %String) As %String
 {
     If signature = "" Quit ""
-    If signature ? 1"ERROR #"1.N Quit signature
-    If signature ? 1"ERROR <"1.(1A,1N,1"%",1".")1">"1.(1A,1N) Quit signature
+    // IRIS's word for an error is one of a short list, whatever its language, and a code is all that may follow it.
+    Set code = $PIECE(signature, " ", 2, *)
+    If (code ? 1"#"1.N) || (code ? 1"<"1.(1A,1N,1"%",1".")1">"1.(1A,1N)), ##class(Shutter.Util.EngineWords).IsError(signature) Quit signature
     Quit ..Withheld(signature)
 }
 

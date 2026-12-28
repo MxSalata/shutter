@@ -389,6 +389,18 @@ Method TestReaderReadsThisNamespace()
     Do $$$AssertEquals(data.error, "", "no error")
 }
 
+/// A production's state is one of the engine's English words, whatever language IRIS shows it in.
+Method TestProductionStateIsEnglish()
+{
+    Set list = ##class(Shutter.Util.ProductionReader).Productions($NAMESPACE), running = ##class(Ens.Director).IsProductionRunning(.name)
+    Do $$$AssertTrue(list.%Size() > 0, "this namespace has productions")
+    Set iter = list.%GetIterator()
+    While iter.%GetNext(.i, .p) {
+        Set want = $SELECT('running || (p.production '= name): $LISTBUILD("stopped", "suspended", "troubled"), 1: $LISTBUILD("running"))
+        Do $$$AssertTrue($LISTFIND(want, p.state) > 0, p.production _ " is " _ p.state)
+    }
+}
+
 /// A namespace that is not there gives one finding and a result, never an error.
 Method TestRunOnAnUnknownNamespace()
 {

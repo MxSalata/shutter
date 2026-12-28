@@ -10,8 +10,9 @@ Class Shutter.Util.CensusReader Extends %RegisteredObject
 /// error flag set is one too. The others are not finished yet.
 Parameter FAILEDSTATUSES = ",4,5,7,8,";
 
-/// How a router's own log row begins when its validation refuses a message, and what it then names.
-Parameter REFUSED = "ERROR <Ens>ErrGeneral: Not forwarding message ";
+/// How a router's own log row goes on when its validation refuses a message, after IRIS's word for an error, and what it then
+/// names.
+Parameter REFUSED = " <Ens>ErrGeneral: Not forwarding message ";
 
 Parameter BECAUSE = " because of validation failure";
 
@@ -373,13 +374,13 @@ ClassMethod Forwards(ns As %String, fromOdbc As %String, toOdbc As %String, max 
 /// "logFrom", "firstHeader", "refusals": [{"router", "header", "time"}]}. The router writes the row itself, of type error, or alert
 /// when it raises one, and its header reads Completed in either, as it does when no rule matched, which leaves no row. A router that
 /// failed (a missing transform or target) writes other words and leaves its header in Error. The row's text can hold what the
-/// message held, so nothing of it is returned. The words are the engine's English ones. logFrom is the oldest row the log still
-/// has, firstHeader the first message of the window: a log that starts later has lost rows.
+/// message held, so nothing of it is returned. The words are the engine's, English in every language but for the first. logFrom
+/// is the oldest row the log still has, firstHeader the first message of the window: a log that starts later has lost rows.
 ClassMethod Refusals(ns As %String, fromOdbc As %String, toOdbc As %String, max As %Integer) As %DynamicObject
 {
     #define Check(%rs) If %rs.%SQLCODE < 0 { Throw ##class(%Exception.SQL).CreateFromSQLCODE(%rs.%SQLCODE, %rs.%Message) }
     // Read here: the class itself is not in every watched namespace.
-    Set begins = ..#REFUSED, because = ..#BECAUSE
+    Set refused = ..#REFUSED, because = ..#BECAUSE, errors = ##class(Shutter.Util.EngineWords).ErrorWords()
     Set out = {"error": "", "logFrom": "", "firstHeader": "", "refusals": []}
     Do out.%Set("readable", 0, "boolean"), out.%Set("truncated", 0, "boolean")
     Try {
@@ -391,7 +392,8 @@ ClassMethod Refusals(ns As %String, fromOdbc As %String, toOdbc As %String, max 
         $$$Check(rs)
         While rs.%Next(.nextSc) {
             Set text = rs.%Get("Text"), router = rs.%Get("ConfigName"), header = rs.%Get("MessageId")
-            Continue:($EXTRACT(text,1,$LENGTH(begins))'=begins)||(text'[because)||(router="")||(header="")
+            Set word = $PIECE(text, " ", 1)
+            Continue:($EXTRACT(text,$LENGTH(word)+1,$LENGTH(word)+$LENGTH(refused))'=refused)||'$LISTFIND(errors,word)||(text'[because)||(router="")||(header="")
             // A row of the item itself: another item that logs the alert's words again is no router.
             If '$DATA(routers(router)) {
                 Set routers(router) = 0, cls = ""

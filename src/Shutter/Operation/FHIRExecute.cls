@@ -217,7 +217,7 @@ ClassMethod Classify(sc As %Status, status As %Integer, etag As %String, locatio
     If status = 0 {
         // The status codes first: 6059 is a socket that never opened, so nothing was sent; the wording of the
         // message is the fallback (as Shutter.Operation.Ward's Classify reads it).
-        Set msg = $SELECT($$$ISERR(sc): $SYSTEM.Status.GetErrorText(sc), 1: "no response")
+        Set msg = $SELECT($$$ISERR(sc): $SYSTEM.Status.GetErrorText(sc, "en"), 1: "no response")
         Set diagnostics = $EXTRACT(msg, 1, 300)
         Set codes = $SELECT($$$ISERR(sc): $SYSTEM.Status.GetErrorCodes(sc), 1: "")
         Set lower = $ZCONVERT(msg, "L")

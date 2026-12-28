@@ -64,11 +64,12 @@ ClassMethod Productions(namespace As %String) As %DynamicArray
         If '##class(%SYS.Namespace).Exists(namespace) Quit
         New $NAMESPACE
         Set $NAMESPACE = namespace
-        Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Production, Status, StatusEnum FROM Ens_Config.Production_ProductionStatus()")
+        Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Production, StatusEnum FROM Ens_Config.Production_ProductionStatus()")
         While rs.%Next() {
             Set p = {}
             Set p.production = rs.%Get("Production")
-            Set p.state = $ZCONVERT(rs.%Get("Status"), "L")
+            // The state's word in English: the query's own Status is in the language of the server, or of the browser.
+            Set p.state = $ZCONVERT(##class(Ens.Config.Production).ProductionStateToText(rs.%Get("StatusEnum"), 0), "L")
             Do out.%Push(p)
         }
     } Catch ex {
@@ -259,10 +260,10 @@ ClassMethod Collect(namespace As %String, production As %String, windowFrom As %
         Set data.defaultSettings = ds
         // The state, from the status query (no production lock).
         Set state = "unknown", other = 0
-        Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Production, Status, StatusEnum FROM Ens_Config.Production_ProductionStatus()")
+        Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Production, StatusEnum FROM Ens_Config.Production_ProductionStatus()")
         While rs.%Next() {
             If rs.%Get("Production") = production {
-                Set state = $ZCONVERT(rs.%Get("Status"), "L")
+                Set state = $ZCONVERT(##class(Ens.Config.Production).ProductionStateToText(rs.%Get("StatusEnum"), 0), "L")
             } ElseIf +rs.%Get("StatusEnum") = 1 {
                 Set other = 1
             }

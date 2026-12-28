@@ -88,6 +88,50 @@ Method TestAttemptsRowWithNoMessageId()
     Do $$$AssertEquals(##class(Shutter.Util.EngineWords).Attempts(rows), "unknown", "and a row with no such member at all")
 }
 
+/// The same rows as IRIS words them in each of its languages, asked of IRIS itself: a server that doesn't speak English writes
+/// its event log in its own language, and the row an alert leaves carries those words too.
+Method TestAttemptsInEveryLanguage()
+{
+    Set ew = "Shutter.Util.EngineWords", languages = ##class(%Library.MessageDictionary).GetLanguages("Ens")
+    Do $$$AssertTrue(languages.Count() > 9, "IRIS has the engine's words in " _ languages.Count() _ " languages")
+    For i = 1:1:languages.Count() {
+        Set l = languages.GetAt(i), alert = " (alert request ID=126)"
+        Set connect = ..Said(l, "ErrOutConnectExpired", 5, "TCP", "127.0.0.1:7202"), around = ..Around(l, connect)
+        Set read = ..Said(l, "ErrOutConnectionLost", "HL7 Read", "127.0.0.1:7202", "x"), write = ..Said(l, "ErrOutConnectionLost", "HL7 Write", "127.0.0.1:7202", "x")
+        Do $$$AssertEquals($CLASSMETHOD(ew, "Attempts", ..Rows(connect, connect _ alert, around, around _ alert)), "never_opened", l _ ": a failed connect in all four forms: " _ $ZCONVERT(around, "O", "JSON"))
+        Do $$$AssertEquals($CLASSMETHOD(ew, "Attempts", ..Rows(connect, read)), "reached_receiver", l _ ": a lost read beside it")
+        Do $$$AssertEquals($CLASSMETHOD(ew, "Attempts", ..Rows(around _ " and then something else")), "unknown", l _ ": more after the words")
+        Do $$$AssertEquals($CLASSMETHOD(ew, "Attempts", ..Rows("Note: " _ connect)), "unknown", l _ ": something before them")
+        Do $$$AssertEquals($CLASSMETHOD(ew, "Attempts", ..Rows(..Around(l, write))), "unknown", l _ ": FailureTimeout around a lost write")
+    }
+}
+
+/// One of the engine's errors in a language, as its log would have it.
+ClassMethod Said(language As %String, id As %String, args... As %String) As %String
+{
+    Quit $SYSTEM.Status.GetErrorText($SYSTEM.Status.Error("<Ens>" _ id, args...), language)
+}
+
+/// FailureTimeout around a last attempt's words, which are in the server's language already.
+ClassMethod Around(language As %String, words As %String) As %String
+{
+    Quit ..Said(language, "ErrFailureTimeout", 25, words, "EnsLib.HL7.Operation.TCPOperation")
+}
+
+/// What reads as an error of IRIS's own: its word for one in any of its languages, then a code.
+Method TestIsError()
+{
+    Set ew = "Shutter.Util.EngineWords", words = $CLASSMETHOD(ew, "ErrorWords"), languages = ##class(%Library.MessageDictionary).GetLanguages("Ens")
+    Do $$$AssertTrue($LISTFIND(words, "ERROR") && $LISTFIND(words, "FEHLER"), "the words themselves: " _ $LISTTOSTRING(words))
+    For i = 1:1:languages.Count() {
+        Set l = languages.GetAt(i)
+        Do $$$AssertTrue($CLASSMETHOD(ew, "IsError", $SYSTEM.Status.GetErrorText($$$ERROR($$$GeneralError, "x"), l)) && $CLASSMETHOD(ew, "IsError", ..Said(l, "ErrGeneral", "x")), l _ ": a number and an Ens code")
+    }
+    For text = "", "ERROR", "Error in the feed", "FEHLER im Feed", "Note: ERROR #5001: x", "ERROR: x", "#5001: x", "HINT #5001: x", "ERROR <Ens> no code" {
+        Do $$$AssertNotTrue($CLASSMETHOD(ew, "IsError", text), "not one: '" _ text _ "'")
+    }
+}
+
 Method TestAttemptsNoRows()
 {
     Do $$$AssertEquals(##class(Shutter.Util.EngineWords).Attempts([]), "no_rows", "an empty list")

@@ -398,8 +398,8 @@ ClassMethod SettingAnswer(setting As %String, read As %String, value As %String,
     Quit {"source": "class_default", "value": (..Effective(setting, literal, isStock)), "why": ""}
 }
 
-/// Whether the error text is the engine's exact answer for a setting it doesn't offer. Stock's own wording, including its
-/// unbalanced quote after the item's name; anything else about the same setting is some other failure.
+/// Whether the error text, read in English, is the engine's exact answer for a setting it doesn't offer. Stock's own wording,
+/// including its unbalanced quote after the item's name; anything else about the same setting is some other failure.
 ClassMethod IsNoSetting(text As %String, setting As %String, item As %String) As %Boolean
 {
     Set start = "ERROR <Ens>ErrGeneral: No Setting '" _ setting _ "' found for config item '" _ item _ " in Production '"
@@ -431,7 +431,8 @@ ClassMethod ReadSetting(ns As %String, item As %String, setting As %String, Outp
                 Set target = type, value = answer
                 Quit
             }
-            Set text = $SYSTEM.Status.GetErrorText(sc)
+            // In English, whatever language IRIS speaks here.
+            Set text = $SYSTEM.Status.GetErrorText(sc, "en")
             // The check on the words is inline: this method's own class may not exist in this namespace.
             Set start = "ERROR <Ens>ErrGeneral: No Setting '" _ setting _ "' found for config item '" _ item _ " in Production '"
             If $EXTRACT(text, 1, $LENGTH(start)) '= start {

@@ -298,7 +298,9 @@ Method TestAlertKind()
     Do $$$AssertEquals($CLASSMETHOD(c, "AlertKind", "QueueCountAlert: Queue count of '3' exceeded for host 'Unit Out'"), "QueueCountAlert", "queue count")
     Do $$$AssertEquals($CLASSMETHOD(c, "AlertKind", "ERROR <Ens>ErrOutConnectExpired: TCP Connect timeout period (5) expired for 127.0.0.1:7712"), "AlertOnError", "an error raised as an alert")
     Do $$$AssertEquals($CLASSMETHOD(c, "AlertKind", "InactivityTimeout of 60 seconds exceeded for 'Unit Out'"), "InactivityTimeout", "inactivity")
+    Do $$$AssertEquals($CLASSMETHOD(c, "AlertKind", "FEHLER <Ens>ErrOutConnectExpired: TCP Verbindungstimeout (5) ist abgelaufen"), "AlertOnError", "the same from an IRIS in German")
     Do $$$AssertEquals($CLASSMETHOD(c, "AlertKind", "something else"), "alert", "anything else")
+    Do $$$AssertEquals($CLASSMETHOD(c, "AlertKind", "Error in the feed"), "alert", "a site's own words")
 }
 
 Method TestMoreThanOnce()
