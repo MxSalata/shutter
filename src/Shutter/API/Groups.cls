@@ -10,6 +10,9 @@ Parameter MAXBODY = 8192;
 /// The messages on one page of GET /groups/:id.
 Parameter PAGESIZE = 100;
 
+/// The cases one close_cases asks to close, at most.
+Parameter CLOSEATONCE = 200;
+
 /// GET /groups: {"items", "parts"}, the newest group first; state is open or all (the newest 200 closed ones).
 ClassMethod List(state As %String = "open") As %DynamicObject
 {
@@ -78,7 +81,7 @@ ClassMethod Member(m As Shutter.Store.GroupMember, g As Shutter.Store.Group) As 
     Do o.%Set("seen", "", "null")
     If m.Seen '= "" Set o.seen = {}.%FromJSON(m.Seen)
     Set o.acts = []
-    If (g.State = "open") && (m.State = "open") && $PARAMETER("Shutter.Util.HandEntry", "INBUILD") Do o.acts.%Push("handled_by_hand")
+    If (g.State = "open") && (m.State = "open") && ##class(Shutter.Util.HandEntry).Takes(g) Do o.acts.%Push("handled_by_hand")
     Quit o
 }
 
@@ -130,38 +133,82 @@ ClassMethod Words(g As Shutter.Store.Group, listed As %Integer) As %DynamicArray
     Quit words
 }
 
-/// What a person may do with the group now.
+/// What a person may do with the group now. close_cases is listed while a linked case can be closed.
 ClassMethod Acts(g As Shutter.Store.Group) As %DynamicArray
 {
-    Quit $SELECT(g.State = "open": ["close"], 1: [])
+    Quit:g.State'="open" []
+    Quit $SELECT(..Linked(g.%Id(), 1, .left).%Size(): ["close", "close_cases"], 1: ["close"])
 }
 
-/// POST /groups/:id/acts: the HTTP status, with reply the group (One) or the error object.
+/// The group's linked cases that a person can close, oldest first and at most max: their row ids. left counts the other linked cases
+/// that are not finished: those past max, and those waiting for an approval or still moving. A case counts once, and only for a
+/// message that is open or was typed in, since the case of a message that ended otherwise is about something else by now.
+ClassMethod Linked(groupId As %String, max As %Integer, Output left As %Integer) As %DynamicArray [ Private ]
+{
+    Set ids = [], left = 0
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT ID, State FROM Shutter_Store.""Case"" WHERE CaseId IN (SELECT CaseId FROM Shutter_Store.GroupMember WHERE GroupId = ? AND State IN ('open', 'handled_by_hand')) AND State <> 'resolved' AND (State <> 'failed' OR Disposition IS NULL OR Disposition <> 'abandoned') ORDER BY ID", groupId)
+    If rs.%SQLCODE < 0 $$$ThrowStatus($$$ERROR($$$GeneralError, "The group's cases could not be read: SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message))
+    While rs.%Next() {
+        If (ids.%Size() < max) && $LISTFIND($LISTBUILD("escalated", "blocked", "failed"), rs.%Get("State")) { Do ids.%Push(rs.%Get("ID")) } Else { Set left = left + 1 }
+    }
+    Quit ids
+}
+
+/// POST /groups/:id/acts: the HTTP status, with reply the group (One) or the error object. close and close_cases take a reason,
+/// handled_by_hand the message and a note. handled_by_hand adds notDone, what did not follow its record; close_cases adds closing.
 ClassMethod Act(g As Shutter.Store.Group, body As %DynamicObject, by As %String, Output reply As %DynamicObject) As %String
 {
-    Set text = "Shutter.Store.Group", act = $CLASSMETHOD(text, "Text", body, "act"), reply = ""
+    Set text = "Shutter.Store.Group", act = $CLASSMETHOD(text, "Text", body, "act"), reply = "", extra = {}
     If g.State '= "open" Set reply = {"error": "wrong_state", "detail": ("Group " _ g.%Id() _ " is closed")} Quit "409 Conflict"
-    Set allowed = ..Acts(g), known = 0
-    Set iter = allowed.%GetIterator()
-    While iter.%GetNext(.i, .one) { Set:one=act known = 1 }
-    If 'known Set reply = {"error": "bad_request", "detail": ("act must be one of " _ allowed.%ToJSON())} Quit "400 Bad Request"
+    If '$LISTFIND($LISTBUILD("close", "close_cases", "handled_by_hand"), act) Set reply = {"error": "bad_request", "detail": ("act must be one of " _ ..Acts(g).%ToJSON() _ ", or handled_by_hand for a message that lists it")} Quit "400 Bad Request"
     If body.%GetTypeOf("version") '= "number" Set reply = {"error": "bad_request", "detail": "version is needed: the version of the group you read"} Quit "400 Bad Request"
     If body.version '= +g.Version {
         Set reply = {"error": "version_changed", "detail": "The group has moved on: read it again"}
         Do reply.%Set("currentVersion", +g.Version, "number")
         Quit "409 Conflict"
     }
-    Set reason = $ZSTRIP($CLASSMETHOD(text, "Text", body, "reason"), "<>W")
-    If reason = "" Set reply = {"error": "bad_request", "detail": "A close needs a reason"} Quit "400 Bad Request"
-    If $LENGTH(reason) > 1000 Set reply = {"error": "bad_request", "detail": "reason is longer than 1000 characters"} Quit "400 Bad Request"
-    Set sc = ##class(Shutter.Store.Group).Close(g.%Id(), body.version, reason, by, .moved)
-    If $$$ISERR(sc) {
-        Set reply = {"error": ($SELECT(moved: "version_changed", 1: "wrong_state")), "detail": ($SYSTEM.Status.GetErrorText(sc))}
-        Quit "409 Conflict"
+    If act = "handled_by_hand" {
+        Set status = ##class(Shutter.Util.HandEntry).ForMember(g, $CLASSMETHOD(text, "Text", body, "namespace"), $CLASSMETHOD(text, "Text", body, "headerId"), $CLASSMETHOD(text, "Text", body, "note"), by, .reply)
+        If +status '= 200 Quit status
+        Set extra = reply
+    } Else {
+        Set reason = $ZSTRIP($CLASSMETHOD(text, "Text", body, "reason"), "<>W")
+        If reason = "" Set reply = {"error": "bad_request", "detail": "A close needs a reason"} Quit "400 Bad Request"
+        If $LENGTH(reason) > 1000 Set reply = {"error": "bad_request", "detail": "reason is longer than 1000 characters"} Quit "400 Bad Request"
+        If act = "close_cases" {
+            Set extra = {"closing": (..CloseCases(g.%Id(), reason, by))}
+        } Else {
+            Set sc = ##class(Shutter.Store.Group).Close(g.%Id(), body.version, reason, by, .moved)
+            If $$$ISERR(sc) {
+                Set reply = {"error": ($SELECT(moved: "version_changed", 1: "wrong_state")), "detail": ($SYSTEM.Status.GetErrorText(sc))}
+                Quit "409 Conflict"
+            }
+        }
     }
     Do g.%Reload()
     Set reply = ..One(g)
+    Set it = extra.%GetIterator()
+    While it.%GetNext(.key, .value) { Do reply.%Set(key, value) }
     Quit "200 OK"
+}
+
+/// Asks for the group's linked cases to be closed by hand, CLOSEATONCE at a time: {"asked", "left"}, how many were asked now and how many
+/// linked cases stay open. A case waiting for an approval, or still moving, is never asked. Each asked case closes on its own, as one
+/// closed on its page does, and says which group it was closed with; its message then settles in the group. Nothing is written about
+/// the message itself: a message typed in is recorded one by one.
+ClassMethod CloseCases(groupId As %String, reason As %String, by As %String) As %DynamicObject [ Private ]
+{
+    Set ids = ..Linked(groupId, ..#CLOSEATONCE, .left), asked = 0, service = ""
+    Set it = ids.%GetIterator()
+    While it.%GetNext(.i, .id) {
+        Set case = ##class(Shutter.Store.Case).%OpenId(id)
+        Continue:'$ISOBJECT(case)||(case.State="resolved")
+        If ##class(Shutter.API.Outages).AskToClose(case, reason _ " (closed with the other cases of group " _ groupId _ ")", by, .service) { Set asked = asked + 1 } Else { Set left = left + 1 }
+    }
+    If asked > 0 Do ##class(Shutter.Store.GroupEvent).Add(groupId, "close_cases", asked _ " case" _ $SELECT(asked = 1: "", 1: "s") _ " asked to close, " _ left _ " left: " _ reason, by)
+    Set o = {}
+    Do o.%Set("asked", asked, "number"), o.%Set("left", left, "number")
+    Quit o
 }
 
 /// A text, or null when empty.

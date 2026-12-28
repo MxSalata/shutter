@@ -426,7 +426,9 @@ ClassMethod Tally(o As %DynamicObject) As %DynamicObject
         Set ci = o.lists.closed.%GetIterator()
         While ci.%GetNext(, .r) {
             Set h = ..S(r, "headerId")
-            Continue:(h="")||$DATA(last(h))
+            Continue:h=""
+            Set:$DATA(alias(h)) h = alias(h)
+            Continue:$DATA(last(h))
             // Closed by a ledger row of another outage: counted as settled, but not as one of this outage's sends.
             Set last(h) = {"state": ($SELECT(..S(r, "closure") = "handled_by_hand": "handled_by_hand", 1: "closed_as_present")), "listed": 1}
         }
@@ -610,16 +612,12 @@ ClassMethod HandledByHand(row As Shutter.Store.Outage, body As %DynamicObject, b
     If 'listed Set reply = {"error": "bad_request", "detail": ("Header " _ headerId _ " does not list handled_by_hand: this receiver refuses duplicates, and its own answer closes a message it holds")} Quit "400 Bad Request"
     If note = "" Set reply = {"error": "bad_request", "detail": "A note is needed: what was checked at the receiver, and with whom"} Quit "400 Bad Request"
     If $LENGTH(note) > 1000 Set reply = {"error": "bad_request", "detail": "note is longer than 1000 characters"} Quit "400 Bad Request"
-    Set now = ##class(Shutter.Util.Time).NowUTC()
-    Set words = $EXTRACT("Handled by hand, recorded by " _ by _ " at " _ ..Clock(now) _ ": " _ note _ ". Shutter sent nothing for it.", 1, 1000)
-    Set rec = ##class(Shutter.Store.ResendRecord).%New()
-    Set rec.RunId = "H" _ row.%Id(), rec.Position = 0, rec.OutageId = row.%Id(), rec.Namespace = row.Namespace, rec.Item = row.Item
-    Set rec.OriginHeaderId = headerId, rec.ControlId = ..S(found, "controlId"), rec.State = "handled_by_hand", rec.RecordedBy = by
-    Set rec.EndedAt = now, rec.Words = words
+    // The one writer of these rows (Shutter.Util.HandEntry): under the message's first header, and once.
     Set cases = ##class(Shutter.Util.ResendSet).CasesOf(row.Namespace, [(found)])
-    Set:cases'="" rec.CaseId = $LIST(cases, 1)
-    Set sc = rec.%Save()
+    Set sc = ##class(Shutter.Util.HandEntry).Record(row.Namespace, row.Item, headerId, ..S(found, "controlId"), $LISTGET(cases, 1), "H" _ row.%Id(), note, by, .recordId, .who)
+    If $ISOBJECT(who) Set reply = {"error": "wrong_state", "detail": (##class(Shutter.Util.HandEntry).Already(who))} Quit "409 Conflict"
     If $$$ISERR(sc) Set reply = {"error": "wrong_state", "detail": ("The record could not be written: " _ $SYSTEM.Status.GetErrorText(sc))} Quit "409 Conflict"
+    Set rec = ##class(Shutter.Store.ResendRecord).%OpenId(recordId), words = rec.Words, now = rec.EndedAt
     Set closedRow = {}.%FromJSON(found.%ToJSON())
     Set closedRow.reason = words, closedRow.closure = "handled_by_hand", closedRow.closedBy = by, closedRow.closedAt = now, closedRow.acts = []
     Set closed = row.GetList("ListClosed")
@@ -636,7 +634,7 @@ ClassMethod HandledByHand(row As Shutter.Store.Outage, body As %DynamicObject, b
     Set fields = {"ListOffered": (stored), "ListClosed": (closed), "SetDigest": (##class(Shutter.Util.ResendSet).Digest(stored)), "Version": (row.Version + 1), "ReadAgainAt": (now)}
     Set sc = row.Advance(row.State, "handled by hand: " _ $SELECT(found.controlId '= "": "control id " _ found.controlId _ ", ", 1: "") _ "header " _ headerId _ ", recorded by " _ by _ ": " _ note, by, fields, "handled_by_hand", .moved)
     If $$$ISERR(sc) || 'moved {
-        Do ##class(Shutter.Store.ResendRecord).%DeleteId(rec.%Id())
+        Do ##class(Shutter.Store.ResendRecord).%DeleteId(recordId)
         Set reply = {"error": "version_changed", "detail": "The outage moved on while it was read: read it again", "currentVersion": (+row.Version)}
         Quit "409 Conflict"
     }
@@ -645,28 +643,50 @@ ClassMethod HandledByHand(row As Shutter.Store.Outage, body As %DynamicObject, b
     Quit "200 OK"
 }
 
-/// The message's own cases (its origin's, by ResendSet.CaseRows) closed by hand with words, as POST /cases/{id}/close does:
-/// through the Case Workflow item when the production runs, so an open approval task is cancelled; else directly.
-ClassMethod CloseCasesByHand(ns As %String, headerId As %String, words As %String, by As %String)
+/// The message's own cases closed by hand with words: those that name one of its headers (ResendSet.CaseRows) and caseId, the one a
+/// group's message names, which may name another header of its session. left has a sentence for each case that stays open. Such a
+/// case gets the words as a note, so whoever decides on it next reads that the data is in already.
+ClassMethod CloseCasesByHand(ns As %String, headerId As %String, words As %String, by As %String, caseId As %String = "", Output left As %DynamicArray)
 {
-    Set rows = ##class(Shutter.Util.ResendSet).CaseRows(ns, headerId)
-    Set iter = rows.%GetIterator()
-    While iter.%GetNext(, .one) {
-        Continue:one.state="resolved"
-        Set service = ""
-        Set sc = ##class(Ens.Director).CreateBusinessService("Shutter API", .service)
-        If $$$ISOK(sc) && $ISOBJECT(service) {
-            Set msg = ##class(Shutter.Msg.CaseClose).%New()
-            Set msg.CaseId = one.caseId, msg.Reason = words, msg.Actor = by
-            Set service.Target = "Case Workflow", service.Async = 1
-            Set sc = service.ProcessInput(msg)
-            Continue:$$$ISOK(sc)
-        }
-        Set case = ##class(Shutter.Store.Case).%OpenId(one.id)
-        Continue:'$ISOBJECT(case)
-        Set sc = ##class(Shutter.Store.Case).CloseByHand(case, words, by)
-        If $$$ISERR(sc) Do case.Note("note", words _ " (the case stays " _ case.State _ ": " _ $SYSTEM.Status.GetErrorText(sc) _ ")", by)
+    Set left = [], ids = "", service = "", headers = ##class(Shutter.Util.HandEntry).Headers(ns, headerId)
+    For i = 1:1:$LISTLENGTH(headers) {
+        Set iter = ##class(Shutter.Util.ResendSet).CaseRows(ns, $LIST(headers, i)).%GetIterator()
+        While iter.%GetNext(, .one) { Set:'$LISTFIND(ids, one.id) ids = ids _ $LISTBUILD(one.id) }
     }
+    Set named = $SELECT(caseId = "": "", 1: ##class(Shutter.Store.Case).ByCaseId(caseId))
+    If $ISOBJECT(named) && '$LISTFIND(ids, named.%Id()) Set ids = ids _ $LISTBUILD(named.%Id())
+    For i = 1:1:$LISTLENGTH(ids) {
+        Set case = ##class(Shutter.Store.Case).%OpenId($LIST(ids, i))
+        Continue:'$ISOBJECT(case)
+        Do case.%Reload()
+        Continue:case.State="resolved"
+        Continue:..AskToClose(case, words, by, .service, .why)
+        Do case.Note("note", words _ " (the case stays " _ case.State _ ": " _ why _ ")", by)
+        Do left.%Push("Case " _ case.CaseId _ " is not closed: " _ why _ ".")
+    }
+}
+
+/// Asks for one case to be closed by hand, as POST /cases/{id}/close does: through the Case Workflow item when the production runs, so
+/// an open approval task is cancelled; else directly. 1 when it was asked or closed; else 0, and why says what stands in the way.
+/// service is kept between calls.
+ClassMethod AskToClose(case As Shutter.Store.Case, reason As %String, by As %String, ByRef service As Ens.BusinessService, Output why As %String) As %Boolean
+{
+    Set why = ""
+    If '$LISTFIND($LISTBUILD("escalated", "blocked", "failed"), case.State) {
+        Set why = $CASE(case.State, "awaiting_approval": "it is waiting for an approval, so its plan has to be decided first", "resolved": "it is closed already", : "Shutter is still working on it")
+        Quit 0
+    }
+    If '$ISOBJECT($GET(service)) Set sc = ##class(Ens.Director).CreateBusinessService("Shutter API", .service)
+    If $ISOBJECT($GET(service)) {
+        Set msg = ##class(Shutter.Msg.CaseClose).%New()
+        Set msg.CaseId = case.CaseId, msg.Reason = reason, msg.Actor = by
+        Set service.Target = "Case Workflow", service.Async = 1
+        Set sc = service.ProcessInput(msg)
+        Quit:$$$ISOK(sc) 1
+    }
+    Set sc = ##class(Shutter.Store.Case).CloseByHand(case, reason, by)
+    If $$$ISERR(sc) Set why = $SYSTEM.Status.GetErrorText(sc)
+    Quit $$$ISOK(sc)
 }
 
 /// A person's act on an outage: pause until a time, or close with a reason. Answers the HTTP status, and in reply the outage

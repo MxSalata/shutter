@@ -183,10 +183,11 @@ ClassMethod Place(ns As %String, h As %DynamicObject, row As %DynamicObject) As 
 }
 
 /// Whether a ledger row closed <var>headerId</var> without a send of its own (closed_as_present or handled_by_hand): the
-/// row's closure, closedBy, closedAt and reason are set from it.
+/// row's closure, closedBy, closedAt and reason are set from it. A person's record is under the message's first header
+/// (Shutter.Util.HandEntry), so it closes Shutter's copies of it too.
 ClassMethod Closed(ns As %String, headerId As %String, row As %DynamicObject) As %Boolean
 {
-    Set c = ##class(Shutter.Store.ResendRecord).ClosedFor(ns, headerId)
+    Set c = ##class(Shutter.Store.ResendRecord).ClosedFor(ns, headerId, $LISTBUILD(##class(Shutter.Util.HandEntry).First(ns, headerId)))
     Quit:'$ISOBJECT(c) 0
     Set row.closure = c.closure, row.closedBy = c.by, row.closedAt = c.at
     Set row.reason = ##class(Shutter.Util.Json).Str(c, "words")
