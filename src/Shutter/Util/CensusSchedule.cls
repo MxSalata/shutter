@@ -401,10 +401,11 @@ ClassMethod Add(problem As %DynamicObject, header As %String, controlId As %Stri
     &sql(SELECT COUNT(*) INTO :n FROM Shutter_Store."Case" WHERE SourceNamespace = :ns AND OriginHeaderId = :header)
     If SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "The cases could not be read: SQLCODE " _ SQLCODE)
     Quit:n>0 $$$OK
-    &sql(SELECT COUNT(*) INTO :n FROM Shutter_Store.ResendRecord
-         WHERE Namespace = :ns AND (NewHeaderId = :header OR (OriginHeaderId = :header AND State IN ('completed', 'closed_as_present', 'handled_by_hand'))))
+    &sql(SELECT COUNT(*) INTO :n FROM Shutter_Store.ResendRecord WHERE Namespace = :ns AND NewHeaderId = :header)
     If SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "The resend ledger could not be read: SQLCODE " _ SQLCODE)
     Quit:n>0 $$$OK
+    Set state = ..Settled(ns, header, .by, .sc)
+    Quit:$$$ISERR(sc)||(state'="") sc
     Set found.noCase = found.noCase + 1
     Quit:$DATA(^Shutter.Group("mark","census-counted",key,ns,header)) $$$OK
     &sql(SELECT COUNT(*) INTO :n FROM Shutter_Store.GroupMember m, Shutter_Store.ProblemGroup g
@@ -456,19 +457,39 @@ ClassMethod Look(now As %String) As %Status
     Quit all
 }
 
-/// A group's messages that an outage's resend delivered, or found at the receiver, since they were counted, and those a person
-/// recorded there as typed in by hand: nobody should go and send them again.
+/// A group's messages that the resend ledger has settled since they were counted: nobody should go and send them again.
 ClassMethod FromLedger(groupId As %String) As %Status [ Private ]
 {
-    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT m.Namespace, m.HeaderId, r.State, r.RecordedBy FROM Shutter_Store.GroupMember m, Shutter_Store.ResendRecord r WHERE m.GroupId = ? AND m.State = 'open' AND r.Namespace = m.Namespace AND r.OriginHeaderId = m.HeaderId AND r.State IN ('completed', 'closed_as_present', 'handled_by_hand')", groupId)
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT m.Namespace, m.HeaderId FROM Shutter_Store.GroupMember m WHERE m.GroupId = ? AND m.State = 'open' AND EXISTS (SELECT 1 FROM Shutter_Store.ResendRecord r WHERE r.Namespace = m.Namespace AND r.OriginHeaderId = m.HeaderId)", groupId)
     If rs.%SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "The resend ledger could not be read: SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message)
     Set sc = $$$OK
     While rs.%Next() {
-        Set hand = (rs.%Get("State") = "handled_by_hand")
-        Set sc = ##class(Shutter.Store.Group).Settle(groupId, rs.%Get("Namespace"), rs.%Get("HeaderId"), $SELECT(hand: "handled_by_hand", 1: "closed"), $SELECT(hand: rs.%Get("RecordedBy"), 1: "Shutter's resend"), "", .moved)
+        Set state = ..Settled(rs.%Get("Namespace"), rs.%Get("HeaderId"), .by, .sc)
+        Quit:$$$ISERR(sc)
+        Continue:state=""
+        Set sc = ##class(Shutter.Store.Group).Settle(groupId, rs.%Get("Namespace"), rs.%Get("HeaderId"), state, by, "", .moved)
         Quit:$$$ISERR(sc)
     }
     Quit sc
+}
+
+/// How the resend ledger has settled a delivery (CONTRACTS 17.8): "closed" when an outage's resend delivered it or found it at the
+/// receiver, "handled_by_hand" when a person recorded it as typed in, by that person, or "". A copy that failed can be sent again
+/// in its turn, under the copy's own header, so the copies are followed.
+ClassMethod Settled(ns As %String, header As %String, Output by As %String, Output sc As %Status) As %String [ Private ]
+{
+    Set by = "", sc = $$$OK, state = "", all = $LISTBUILD(header), n = 0
+    While (state = "") && ($LISTLENGTH(all) > n) {
+        Set n = n + 1
+        Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT State, NewHeaderId, RecordedBy FROM Shutter_Store.ResendRecord WHERE Namespace = ? AND OriginHeaderId = ? ORDER BY ID", ns, $LIST(all, n))
+        If rs.%SQLCODE < 0 Set sc = $$$ERROR($$$GeneralError, "The resend ledger could not be read: SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message) Quit
+        While rs.%Next() {
+            Set copy = rs.%Get("NewHeaderId")
+            If rs.%Get("State") = "handled_by_hand" { Set state = "handled_by_hand", by = rs.%Get("RecordedBy") } ElseIf $LISTFIND($LISTBUILD("completed", "closed_as_present"), rs.%Get("State")) && (state = "") { Set state = "closed", by = "Shutter's resend" }
+            If (copy '= "") && '$LISTFIND(all, copy) Set all = all _ $LISTBUILD(copy)
+        }
+    }
+    Quit state
 }
 
 /// The deliveries to an item that have a case opened since from, by the census's own link (Shutter.Util.FailureCensus.Link):

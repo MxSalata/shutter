@@ -580,6 +580,13 @@ Method TestWhatTheResendLedgerSettledIsNotShownAsLeft()
         Set text = text _ m.State _ " by " _ m.By _ ","
     }
     Do $$$AssertEquals(text, "closed by Shutter's resend,closed by Shutter's resend,handled_by_hand by ut person,", "and each says how")
+    // A copy that failed was sent again in its turn, and that one got through: its row is under the copy.
+    Do ..Resent(item, h("copy"), "completed")
+    Do $$$AssertStatusOK(##class(Shutter.Util.CensusSchedule).Look(##class(Shutter.Util.Time).FromNow(240)), "the census looks again")
+    Do ##class(Shutter.Store.Group).SettleAll(.closed)
+    Do $$$AssertEquals(..InGroup(item), "none", "a message that got through by the copy of its copy goes out too, and the group closes")
+    Do ..RunNow(item)
+    Do $$$AssertEquals(..InGroup(item), "none", "and read again it opens no new one")
 }
 
 /// A row of the ledger of an outage's resends.
