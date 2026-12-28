@@ -695,7 +695,7 @@ Method TestAForwardShutterRefusedIsCounted()
 {
     Set item = ..Fresh(), want = ""
     For kind = "refused", "error", "taken", "again" {
-        Set s = ..Session(), first = ..Header("UT Router", s, 9, ..Body("F" _ kind), , , , , 610), delivery = ..Header(item, s, 9, ..Body("FD" _ kind), , , , , 609)
+        Set s = ..Session(), first = ..Header("UT Router", s, 9, ..Body("F" _ kind), , , , , 610), delivery = ..Header(item, s, 9, ..Body("FD" _ kind), , , , , $SELECT(kind = "error": 9001, 1: 609))
         Do ..Forwarded(item, s, first, kind)
         If (kind = "refused") || (kind = "error") Set want = want _ $SELECT(want = "": "", 1: ",") _ delivery
         // Refused once, and taken the second time.
@@ -730,29 +730,66 @@ Method TestAHeldMessageShutterRefusedIsCounted()
     For id = held(0), held(1), again.%Id() { Set h = ##class(Ens.MessageHeader).%OpenId(id), h.SourceConfigName = "UT Census Source" Do h.%Save() }
 }
 
+/// Shutter was away, so a forward was given up, and the same delivery was tried again and taken: by a person, or by the engine, which
+/// can alert while it is still trying. That it ended long after its forward tells it from one that read completed as it failed.
+Method TestADeliveryTakenAfterItsForwardIsNotLeft()
+{
+    Set item = ..Fresh()
+    For kind = "refused", "error" {
+        Set s = ..Session(), h = ..Header(item, s, 9, ..Body("R" _ kind), , , $SELECT(kind = "refused": "Resubmitted", 1: ""), , 610)
+        Set again = ##class(Ens.MessageHeader).%OpenId(h), again.TimeProcessed = ..Ago(300)
+        Do $$$AssertStatusOK(again.%Save(), "it ended later"), ..Forwarded(item, s, h, kind)
+    }
+    Do ..RunNow(item)
+    Do $$$AssertEquals(..InGroup(item), "none", "the receiver took both since")
+    Do ..Forwarded(item, s, h, "refused", 299), ..RunNow(item)
+    Do $$$AssertEquals(..InGroup(item), h, "told of once more as it ended: it failed that time too")
+    // Still being tried when it came in.
+    Set s = ..Session(), trying = ..Header(item, s, 2, ..Body("Rtrying"), , , , , 610)
+    Do ..Forwarded(item, s, trying, "refused"), ..RunNow(item)
+    Do $$$AssertEquals(..InGroup(item), h _ "," _ trying, "one the engine still tries is in, since nobody took its alert")
+    Set again = ##class(Ens.MessageHeader).%OpenId(trying), again.Status = 9, again.TimeProcessed = ..Ago(200)
+    Do again.%Save(), ..RunNow(item)
+    Do $$$AssertEquals(..InGroup(item), h, "and it leaves when the receiver took it")
+    Set m = ##class(Shutter.Store.GroupMember).%OpenId(##class(Shutter.Store.GroupMember).IdOf(##class(Shutter.Store.Group).Active("no_case", item).%Id(), $NAMESPACE, trying))
+    Do $$$AssertEquals(m.State _ " by " _ m.By, "closed by a later try", "and it says how")
+}
+
+/// The engine's record of what was sent again is read for every receiver's group, also for an item the profile does not name, which
+/// has no run of its own.
+Method TestOneSentAgainAtAnItemTheProfileDoesNotName()
+{
+    Set item = ..Fresh(), other = ..Fresh(), s = ..Session(), h = ..Failed(other, s, "U1")
+    Do ..Forwarded(other, s, h, "refused"), ..RunNow(item)
+    Do $$$AssertEquals(..InGroup(other), h, "its refused forward is counted under the item")
+    Do ..Header(other, s, 9, ..Body("U1"), , , "Resent " _ h, , 300), ..RunNow(item)
+    Do ##class(Shutter.Store.Group).SettleAll(.closed)
+    Do $$$AssertEquals(..InGroup(other), "none", "it leaves when a copy was taken, and the group closes")
+}
+
 /// A forward of the session's first header, as a process hands it over, and what came of it.
-Method Forwarded(item As %String, session As %Integer, origin As %String, kind As %String)
+Method Forwarded(item As %String, session As %Integer, origin As %String, kind As %String, ago As %Integer = 605)
 {
     Set f = ##class(Shutter.Intake.Forward).%New()
     Set f.HeaderId = origin, f.Receiver = item, f.FailureKind = "rejected", f.FailureText = "SECRETNAME"
     Do $$$AssertStatusOK(f.%Save(), "a forward")
-    Set h = ..Header("Shutter Forwarder", session, $SELECT(kind = "error": 8, 1: 9), f.%Id(), "Shutter.Intake.Forward", (kind = "error"), , , 605)
+    Set h = ..Header("Shutter Forwarder", session, $SELECT(kind = "error": 8, 1: 9), f.%Id(), "Shutter.Intake.Forward", (kind = "error"), , , ago)
     If kind = "error" {
         // It was kept and tried again for hours before it ended: the window it counts in is the one it ended in.
         Set sent = ##class(Ens.MessageHeader).%OpenId(h), sent.TimeCreated = ..Ago(9000)
         Do $$$AssertStatusOK(sent.%Save(), "sent long before")
         Quit
     }
-    Do ..Answered(h, session, (kind = "refused"))
+    Do ..Answered(h, session, (kind = "refused"), ago - 1)
 }
 
 /// The forwarder's answer to one header.
-Method Answered(h As %String, session As %Integer, refused As %Boolean)
+Method Answered(h As %String, session As %Integer, refused As %Boolean, ago As %Integer = 604)
 {
     Set r = ##class(Shutter.Intake.Forwarded).%New()
     Set r.State = ..#ITEM, r.Error = $SELECT(refused: "HTTP 400 SECRETNAME", 1: ""), r.CaseId = $SELECT(refused: "", 1: "C-UT")
     Do $$$AssertStatusOK(r.%Save(), "its answer")
-    Set reply = ##class(Ens.MessageHeader).%OpenId(..Header("UT Router", session, 9, r.%Id(), "Shutter.Intake.Forwarded", , , 2, 604))
+    Set reply = ##class(Ens.MessageHeader).%OpenId(..Header("UT Router", session, 9, r.%Id(), "Shutter.Intake.Forwarded", , , 2, ago))
     Set reply.CorrespondingMessageId = h
     Do $$$AssertStatusOK(reply.%Save(), "for that forward")
 }

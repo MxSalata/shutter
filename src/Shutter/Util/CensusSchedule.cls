@@ -13,7 +13,7 @@
 /// how many there was no room to keep; "left" what a long stop left out, $LB(from, to); "last" the last run, $LB(run, ended,
 /// completeness, how many had no case, the reasons as JSON); "problem" why it could not read, $LB(words, since, tried, run).
 /// Beside them census-counted holds the messages a full group counted without a row, census-completed those whose delivery read
-/// completed when they came in, and census-look when a group was last compared with the cases and the resend ledger.
+/// completed as it failed, and census-look when a group was last compared with the cases and the resend ledger.
 Class Shutter.Util.CensusSchedule Extends %RegisteredObject
 {
 
@@ -30,6 +30,9 @@ Parameter SENDAGAIN = 3600;
 
 /// Seconds between two comparisons of a group with the cases.
 Parameter LOOKEVERY = 60;
+
+/// Seconds between a failure's forward and the end of its delivery: the engine alerts while the delivery is ending.
+Parameter ENDING = 5;
 
 /// Who a run on the schedule was asked by.
 Parameter BY = "Group Watch";
@@ -210,8 +213,6 @@ ClassMethod OfReceiver(request As Shutter.Msg.ScheduledCensus, now As %String, s
     }
     Set sc = ..Take(problem, out.items, data.unfinished, now, settings, found, .later)
     Quit:$$$ISERR(sc) sc
-    Set sc = ..SentAgain(problem)
-    Quit:$$$ISERR(sc) sc
     // Those to look at again, as many as one run may read: the oldest, and how many there was no room for. The new ones go in
     // before the others go out, so a run cut off in between loses none.
     Set id = "", n = 0
@@ -227,7 +228,7 @@ ClassMethod OfReceiver(request As Shutter.Msg.ScheduledCensus, now As %String, s
     Quit $$$OK
 }
 
-/// The failures with no case into the receiver's group, but for one that somebody sent again since and that the receiver took: it is
+/// The failures with no case into the receiver's group, but for one that was sent again since and that the receiver took: it is
 /// left to nobody. One that ended less than settle_seconds ago is left for later, since its case may be on its way, and so is a
 /// delivery that has not ended.
 ClassMethod Take(problem As %DynamicObject, items As %DynamicArray, unfinished As %DynamicArray, now As %String, settings As %DynamicObject, found As %DynamicObject, ByRef later) As %Status [ Private ]
@@ -257,30 +258,8 @@ ClassMethod Take(problem As %DynamicObject, items As %DynamicArray, unfinished A
     Quit sc
 }
 
-/// The messages of a receiver's open group that somebody has sent again since from the engine's own pages, and that the receiver
-/// took. Read with each run of the receiver. One that read completed before it came in, by its forward, needs a copy that was taken.
-ClassMethod SentAgain(problem As %DynamicObject) As %Status [ Private ]
-{
-    Set group = ##class(Shutter.Store.Group).Active("no_case", problem.receiver), ns = problem.namespace, ids = [], sc = $$$OK
-    Quit:'$ISOBJECT(group) $$$OK
-    Set id = group.%Id(), key = ##class(Shutter.Store.Group).Key("no_case", problem.receiver)
-    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT HeaderId FROM Shutter_Store.GroupMember WHERE GroupId = ? AND Namespace = ? AND State = 'open' ORDER BY ID", id, ns)
-    If rs.%SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "The group's messages could not be read: SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message)
-    While rs.%Next() { Do ids.%Push(rs.%Get("HeaderId")) }
-    Quit:ids.%Size()=0 $$$OK
-    Set since = ##class(Shutter.Util.CensusReader).TakenSince(ns, problem.item, ids)
-    If 'since.readable Quit $$$ERROR($$$GeneralError, since.error)
-    Set iter = since.taken.%GetIterator()
-    While iter.%GetNext(.header, .by) {
-        Continue:(by=header)&&$DATA(^Shutter.Group("mark","census-completed",key,ns,header))
-        Set sc = ##class(Shutter.Store.Group).Settle(id, ns, header, "closed", "a resend", "", .moved)
-        Quit:$$$ISERR(sc)
-    }
-    Quit sc
-}
-
 /// A namespace's window: the forwards that did not reach Shutter or that it refused, and with routers on what a router's validation
-/// refused.
+/// refused. Then what the receivers have taken since.
 ClassMethod OfNamespace(request As Shutter.Msg.ScheduledCensus, now As %String, settings As %DynamicObject, found As %DynamicObject) As %Status [ Private ]
 {
     Set ns = request.Namespace, refusals = []
@@ -299,7 +278,9 @@ ClassMethod OfNamespace(request As Shutter.Msg.ScheduledCensus, now As %String, 
     Quit:$$$ISERR(sc) sc
     If found.reasons.%Size() > 0 Set found.completeness = "incomplete"
     // Also with routers off: a group outlives its switch, and a refusal can come by its handler's forward.
-    Quit ..TakeRefusals(ns, refusals, now, settings, found)
+    Set sc = ..TakeRefusals(ns, refusals, now, settings, found)
+    Quit:$$$ISERR(sc) sc
+    Quit ..SentAgain(ns)
 }
 
 /// Each refused forward into its receiver's group, by the delivery's own header, unless the message has a case after all: a second
@@ -323,7 +304,7 @@ ClassMethod TakeForwards(ns As %String, forwards As %DynamicArray, refusals As %
             Set d = ##class(Shutter.Util.EngineRead).DeliveryHeader(ns, f.origin, item)
             Set header = $SELECT(d.answer = "found": d.headerId, 1: f.origin)
         }
-        Set receivers(name) = item, receivers(name, header) = f.origin
+        Set receivers(name) = item, receivers(name, header) = f.origin, told(name, header) = f.time
         If (oldest = "") || (oldest ]] f.time) Set oldest = f.time
     }
     If $DATA(gone) Do found.reasons.%Push("forward_without_receiver")
@@ -344,11 +325,49 @@ ClassMethod TakeForwards(ns As %String, forwards As %DynamicArray, refusals As %
         Set problem = ..Problem(name, ns, item), key = ##class(Shutter.Store.Group).Key("no_case", name)
         Set iter = ids.%GetIterator()
         While iter.%GetNext(.i, .header) {
-            Set h = seen.headers.%Get(header), copy = since.taken.%Get(header)
-            Continue:(copy'="")&&(copy'=header)
-            // The engine shows it as completed though it failed, so that it completed will not settle it.
-            If h.completed Set ^Shutter.Group("mark", "census-completed", key, ns, header) = ""
+            Set h = seen.headers.%Get(header), by = since.taken.%Get(header)
+            // Taken since: a copy of it, or itself, when it ended long after its last forward.
+            Continue:(by'="")&&(by'=header)
+            Continue:(by=header)&&(..Seconds(told(name,header),h.ended)>..#ENDING)
             Set sc = ..Add(problem, header, h.controlId, h.time, found)
+            Quit:$$$ISERR(sc)
+            // It read completed as it failed, so that it completed will not settle it.
+            If h.completed Set ^Shutter.Group("mark", "census-completed", key, ns, header) = ""
+        }
+        Quit:$$$ISERR(sc)
+    }
+    Quit sc
+}
+
+/// From one of the engine's times to another, in seconds.
+ClassMethod Seconds(from As %String, to As %String) As %Numeric [ Private ]
+{
+    Quit:(from="")||(to="") 0
+    Quit ##class(Shutter.Util.Time).SecondsBetween(##class(Shutter.Util.FailureCensus).Iso(from), ##class(Shutter.Util.FailureCensus).Iso(to))
+}
+
+/// The messages of the receivers' open groups that the receiver has taken since: a copy that somebody sent from the engine's own
+/// pages, or the delivery itself, run again by a person or by the engine. One that read completed as it failed needs a copy. Not a
+/// router's: a message sent to it again reads completed whether it sent it on or not.
+ClassMethod SentAgain(ns As %String) As %Status [ Private ]
+{
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT g.ID, g.Item, g.RuleId, g.ProblemKey, m.HeaderId FROM Shutter_Store.ProblemGroup g, Shutter_Store.GroupMember m WHERE g.Kind = 'no_case' AND g.State = 'open' AND m.GroupId = g.ID AND m.Namespace = ? AND m.State = 'open' ORDER BY m.ID", ns)
+    If rs.%SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "The groups' messages could not be read: SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message)
+    While rs.%Next() {
+        Continue:$EXTRACT(rs.%Get("RuleId"),1,7)="router:"
+        Set id = rs.%Get("ID")
+        If '$DATA(groups(id)) Set groups(id) = $LISTBUILD(rs.%Get("Item"), rs.%Get("ProblemKey")), ids(id) = []
+        Do ids(id).%Push(rs.%Get("HeaderId"))
+    }
+    Set id = "", sc = $$$OK
+    For {
+        Set id = $ORDER(groups(id), 1, group) Quit:id=""
+        Set since = ##class(Shutter.Util.CensusReader).TakenSince(ns, $LIST(group, 1), ids(id))
+        If 'since.readable Set sc = $$$ERROR($$$GeneralError, since.error) Quit
+        Set iter = since.taken.%GetIterator()
+        While iter.%GetNext(.header, .by) {
+            Continue:(by=header)&&$DATA(^Shutter.Group("mark","census-completed",$LIST(group,2),ns,header))
+            Set sc = ##class(Shutter.Store.Group).Settle(id, ns, header, "closed", $SELECT(by = header: "a later try", 1: "a resend"), "", .moved)
             Quit:$$$ISERR(sc)
         }
         Quit:$$$ISERR(sc)
@@ -485,10 +504,15 @@ ClassMethod Look(now As %String) As %Status
         }
         If $$$ISERR(sc) { Set all = $$$ADDSC(all, sc) } Else { Set ^Shutter.Group("mark", "census-look", id) = now }
     }
-    // What was kept for a group goes with it.
+    // What was kept for a group goes with it. Asked again, since a group can have opened while the others were compared.
     For part = "census-look", "census-counted", "census-completed" {
         Set k = ""
-        For { Set k = $ORDER(^Shutter.Group("mark", part, k)) Quit:k=""  Kill:'$DATA(open(k)) ^Shutter.Group("mark", part, k) }
+        For {
+            Set k = $ORDER(^Shutter.Group("mark", part, k)) Quit:k=""
+            Continue:$DATA(open(k))
+            &sql(SELECT COUNT(*) INTO :n FROM Shutter_Store.ProblemGroup WHERE ActiveKey = :k)
+            If (SQLCODE = 0) && (n = 0) Kill ^Shutter.Group("mark", part, k)
+        }
     }
     Quit all
 }
