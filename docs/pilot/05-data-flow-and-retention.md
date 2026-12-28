@@ -29,6 +29,7 @@ With no provider key, recorded runs are replayed for the shipped scenarios, a ca
 | Escalation emails | The text, and an `.eml` file with no SMTP server | Text removed 90 days after the case closed; the row stays. `0` keeps it |
 | Recordings of agent runs | What a model saw and said, in tokens | Not purged by the retention task |
 | Production reviews | May quote an HL7 segment | Not purged |
+| Groups of messages that share a problem (1.6.0, off by default) | The site's own name for the problem, a receiver's code, header, control and case ids, times, and the reasons people typed. No patient's number and none of the receiver's words | Removed 30 days after the group closed |
 
 Not checked at this release: how long the message index and the Workflow inbox keep their rows. Check them on your instance. REST reads aren't audited by Shutter: what's recorded is whatever your IRIS auditing records.
 

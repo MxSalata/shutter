@@ -13688,7 +13688,76 @@
                         "object",
                         "null"
                       ],
-                      "description": "What Shutter saw about the patient's registrations for this case's message: a word, header ids and times."
+                      "description": "What was sent to the receiver before about the patient of this case's message (CONTRACTS 21.5): words, header ids and times, never an identifier of the patient. null until Shutter has looked.",
+                      "properties": {
+                        "word": {
+                          "type": "string",
+                          "enum": [
+                            "failed",
+                            "accepted",
+                            "none",
+                            "not_read",
+                            "second_number"
+                          ]
+                        },
+                        "headerId": {
+                          "type": "string",
+                          "description": "The registration's header"
+                        },
+                        "at": {
+                          "type": "string"
+                        },
+                        "event": {
+                          "type": "string",
+                          "description": "A28, A31, A01, A04, A05 or A08"
+                        },
+                        "after": {
+                          "type": "boolean",
+                          "description": "The registration went after the message"
+                        },
+                        "caseId": {
+                          "type": "string",
+                          "description": "The case of a registration that failed"
+                        },
+                        "since": {
+                          "type": "string",
+                          "description": "How far back Shutter read, when it saw none"
+                        },
+                        "why": {
+                          "type": "string",
+                          "enum": [
+                            "no_message",
+                            "no_identifier",
+                            "several_patients",
+                            "empty",
+                            "no_items",
+                            "queued",
+                            "no_nhs",
+                            "no_hospital_number",
+                            "unread_numbers",
+                            "unread_messages"
+                          ],
+                          "description": "Why it could not be told"
+                        },
+                        "secondHeaderId": {
+                          "type": "string",
+                          "description": "The header of a message with the same NHS number and another hospital number"
+                        },
+                        "secondAt": {
+                          "type": "string"
+                        },
+                        "of": {
+                          "type": "string",
+                          "enum": [
+                            "result",
+                            "message"
+                          ],
+                          "description": "What the refused message was, when it is no order"
+                        }
+                      },
+                      "required": [
+                        "word"
+                      ]
                     }
                   },
                   "required": [
@@ -21752,7 +21821,76 @@
               "object",
               "null"
             ],
-            "description": "What Shutter saw about the patient's registrations: a word, header ids and times."
+            "description": "What was sent to the receiver before about the patient of the message (CONTRACTS 21.5): words, header ids and times, never an identifier of the patient. null until Shutter has looked.",
+            "properties": {
+              "word": {
+                "type": "string",
+                "enum": [
+                  "failed",
+                  "accepted",
+                  "none",
+                  "not_read",
+                  "second_number"
+                ]
+              },
+              "headerId": {
+                "type": "string",
+                "description": "The registration's header"
+              },
+              "at": {
+                "type": "string"
+              },
+              "event": {
+                "type": "string",
+                "description": "A28, A31, A01, A04, A05 or A08"
+              },
+              "after": {
+                "type": "boolean",
+                "description": "The registration went after the message"
+              },
+              "caseId": {
+                "type": "string",
+                "description": "The case of a registration that failed"
+              },
+              "since": {
+                "type": "string",
+                "description": "How far back Shutter read, when it saw none"
+              },
+              "why": {
+                "type": "string",
+                "enum": [
+                  "no_message",
+                  "no_identifier",
+                  "several_patients",
+                  "empty",
+                  "no_items",
+                  "queued",
+                  "no_nhs",
+                  "no_hospital_number",
+                  "unread_numbers",
+                  "unread_messages"
+                ],
+                "description": "Why it could not be told"
+              },
+              "secondHeaderId": {
+                "type": "string",
+                "description": "The header of a message with the same NHS number and another hospital number"
+              },
+              "secondAt": {
+                "type": "string"
+              },
+              "of": {
+                "type": "string",
+                "enum": [
+                  "result",
+                  "message"
+                ],
+                "description": "What the refused message was, when it is no order"
+              }
+            },
+            "required": [
+              "word"
+            ]
           },
           "acts": {
             "type": "array",

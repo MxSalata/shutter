@@ -3765,7 +3765,7 @@ In Shutter's namespace only. Names of receivers, namespaces, items, headers and 
 | `CasePurged(caseId)`, `PurgeClosedBefore(cutoff)` | what `Case.PurgeCase` and the retention task call |
 
 - **`Shutter.Store.GroupMember`**, one row per message, unique on group, namespace and header. `CaseId` is the public id (`C-000042`).
-  `Seen` is JSON of ids and times, set by `Note(memberId, seen)`: `{word, headerId, at, since, secondHeaderId, secondAt}`.
+  `Seen` is JSON of ids and times, set by `Note(memberId, seen)`: `{word, headerId, at, event, after, caseId, since, why, of, secondHeaderId, secondAt}` (21.5).
 - **`Shutter.Store.GroupEvent`**: `Add(groupId, kind, detail, by)`, `Of(groupId)`. Kinds: `opened`, `handled_by_hand`, `close_cases`, `closed`.
 - **`Shutter.Store.SentMessage`** (21.6) and **`Shutter.Store.Notice`** (21.7) are written by one part each.
 
@@ -3852,7 +3852,47 @@ The parts of 21.5 to 21.8 have their classes here with empty methods; the pieces
 
 ### 21.5 Causes
 
-`Put` with kind `cause`, `ruleId` and `cause` of the first rule that matches, both empty when none does; one message per case; `code` the receiver's.
+`Shutter.Util.RefusalCause.Poll` walks Shutter's cases by row id, 500 a poll, from the newest there was when the switch went on, each when it is five seconds old. A
+case whose `FailureOutcome` is `rejected` at a receiver that has it on is `Put` with kind `cause`, its delivery's own header (`EngineRead.DeliveryHeader`) and `at` its `OpenedAt`.
+`ruleId`, `cause`, `label` and `call` are the rule's; `runbook`, and `call` where the rule has none, the receiver's. With no rule that fits, `ruleId` and `cause` are empty: one
+group a receiver, which counts the codes. What is refused while the switch is off is in no group later.
+
+**The match.** `Match(reply, rules, duplicates)`, pure: the first rule that fits, or "". `reply` is as `ReplyWords` gives it. `code` equals an ERR-3; `phrase` is MSA-3, ERR-7 or ERR-8,
+whole or from its beginning to the end of a word, in the same letters; with both given both must fit; MSA-1 is AE, AR, CE or CR. What the receiver is declared to say of a
+duplicate (`duplicates` with `behaviour` `refuses`) is tried first and gives the cause `duplicate` with the rule id `declared_duplicate`. That test is the resend's own
+(`EngineResend.Declared`) and answers as before: AE or AR, the code or the phrase, the phrase in MSA-3 only.
+
+**Where the words come from.** The engine's log row of the delivery, else a document case's `refusal`, else `FailureText`; for a refusal on a feed of its own (reason `ack_...`) the
+answer message, by `SentMessage.AnswerHeaderId`. A case whose delivery or answer is not there yet waits, that case alone, for two minutes. Then one without an answer joins the group with no
+rule, and one without a delivery joins none: the Doctor counts it. A case still `detected` with no outcome waits the same way.
+
+**The code.** `code` is the rule's, else the first ERR-3 that can be shown, since that field is the receiver's text and could hold a number or a name. It is one word with a digit or an underscore
+in it, has fewer than six digits whatever marks stand between them, and neither holds one of the case's own ids nor has its five digits in one, compared without marks. For a document's case (one with
+a document block, or an MDM) it is only a code that one of the receiver's rules names.
+
+**What was sent before** (`Shutter.Util.PatientSeen`), for the open messages. For `patient_not_found`: the newest A28, A31, A01, A04, A05 or A08 with the same number and authority sent to the
+receiver's `adt_items`, or to its own item when none is named; an accepted one goes before a failed one. For `merge_failed` and `demographics_mismatch`: the newest message the receiver took
+with the same NHS number and another hospital number, of an authority the refused message has a number of. One pass answers for every message that waits. It reads at most 5,000
+headers and 7 days in about 10 seconds, looking at the time after each message, and a receiver has at most one in 10 minutes. A refused message the time was over for has no `Seen` yet
+and comes first in the next pass. Of a PID-3 or MRG-1 the first 50 numbers are read. `none`, and `since` for the other question, are said only where every message went by was
+read whole. A message with `none`, `failed`, a queued registration or one of the two `unread_` reasons is looked at again in the later passes, for 7 days. `Seen` holds:
+
+| `word` | With |
+|---|---|
+| `failed`, `accepted` | the registration's `headerId`, `at` and `event`; `after`, true when it went after the message; the failed one's `caseId` |
+| `none` | `since`: how far back it read. It never says that there is no registration |
+| `not_read` | `why`: `no_message`, `no_identifier`, `several_patients`, `empty`, `no_items`, `unread_numbers` (the refused message has more than 50 numbers), `unread_messages` (one that went there could not be read, or not whole), or `queued` with `headerId` and `event` |
+| `second_number` | `secondHeaderId` and `secondAt`; or `since`, when none was seen; or `why`: `no_message`, `several_patients`, `empty`, `no_nhs`, `no_hospital_number`, `unread_numbers`, `unread_messages` |
+
+`of` is `result` or `message` when the refused message is no order. The identifiers are compared in the process's memory and are kept nowhere.
+
+**The card's `words`:** how many for which cause; since when it counts, for the switch's first seven days; what was seen of the patients; and for `merge_failed` and
+`demographics_mismatch` always that a merge waiting in the receiver's own queue can't be seen from here. The Doctor's `groups.causes`: `{receivers: [{receiver, rules, open, no_rule_fits,
+not_placed, notes}], waiting}`.
+
+**Findings.** At a receiver with it on, a refused ADT or SIU and an MDM^T02 also have the `findings` item that orders and results have (v1.51), with no OBX part. The words of a refusal on a
+feed come from the answer. For a document whose TXA-18 is restricted, or whose message can't be read any more, the reply keeps only MSA-1, MSA-2 when it is the message's own control id, a code
+and a place with no number of more than three digits, and a table of HL7's; `custody.words` says why, and that the words are in the Message Viewer. A model is given none of it.
 
 ### 21.6 Answers
 

@@ -340,7 +340,7 @@ Before enabling it:
 - **Decide the data flow.** Live agents send evidence to the configured provider, Anthropic by default. Known case identifiers become per-case tokens, demographics are dropped, and notes become flags unless free text is enabled. Identifiers appearing only in receiver or engine free text can still reach the model.
 - **Keep the provider off if required.** Omitting a key on a new instance leaves no provider. A previously configured provider stays until `SELECT Shutter.Setup_ClearProvider()` removes it.
 
-The failure census can compare watched failures with opened cases. A redacted case bundle supports audit and handover; warehouse history can inform a person without enabling writes.
+A receiver's refusals with one cause can share a group on the Incidents page, with who to call ([the install guide, 9.12](https://github.com/MxSalata/shutter/blob/main/docs/INSTALL.md#9-onboarding-several-namespaces); off by default). The failure census can compare watched failures with opened cases. A redacted case bundle supports audit and handover; warehouse history can inform a person without enabling writes.
 
 **A trust's own scenarios can stop a case, and never release one.** A site entry sends the trust's own pattern (a ward, a receiver, a sending system) to a person with the trust's instructions; it has no field that could allow a resend or a closure. One person writes it and proves it on stored cases, a second approves the exact version, through the API in this release ([CONTRACTS 6.8](https://github.com/MxSalata/shutter/blob/main/docs/CONTRACTS.md#68-a-sites-own-entries-v166)). [A worked example](https://github.com/MxSalata/shutter/blob/main/docs/readme/local-rules.md) follows one rule from the case to its approval.
 
