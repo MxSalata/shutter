@@ -40,9 +40,16 @@ ClassMethod CantJudge() As %DynamicArray
     Quit [].%FromJSON($GET(^||Notices("cantJudge"), "[]"))
 }
 
+/// The test's service runs in this namespace and stands for the one in the watched namespace.
+ClassMethod DueFor(ns As %String) As %DynamicArray
+{
+    Quit ##super($SELECT(ns = $NAMESPACE: "UNITNS", 1: ns))
+}
+
 ClassMethod Route(ns As %String, Output why As %String) As %String
 {
     Set why = $GET(^||Notices("why"))
+    Quit:ns="" "mail"
     Quit $GET(^||Notices("route", ns), "alert")
 }
 

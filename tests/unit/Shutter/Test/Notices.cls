@@ -43,7 +43,7 @@ Method Profile(over As %DynamicObject = "", names As %DynamicArray = "")
     Set p = {"notices": {"enabled": true}, "feed": {"time_zone": "Europe/London"}, "reminders": {"sign_in_url": "https://shutter.example/shutter/"}, "mail": {"allowed_domains": ["example.org"]}, "receivers": []}
     If '$ISOBJECT(names) Set names = [(..Receiver)]
     Set it = names.%GetIterator()
-    While it.%GetNext(, .name) { Do p.receivers.%Push({"name": (name), "mail": {"to": ["team@example.org"], "on": ["open"]}}) }
+    While it.%GetNext(, .name) { Do p.receivers.%Push({"name": (name), "watch": {"namespace": (..#NS), "item": "Out"}, "mail": {"to": ["team@example.org"], "on": ["open"]}}) }
     If $ISOBJECT(over) { Set it = over.%GetIterator() While it.%GetNext(.k, .v) { Do p.%Set(k, v) } }
     Set ^||Notices("profile") = p.%ToJSON()
 }
@@ -250,7 +250,7 @@ Method TestGathering()
         }
     }
     Do $$$AssertEquals(count, 2, "two notices for five approvals")
-    Do $$$AssertEquals($GET(at(1)) _ "," _ $GET(at(2)), "0,10", "the first at once, the second ten minutes on")
+    Do $$$AssertEquals($GET(at(1)) _ "," _ $GET(at(2)), "0,11", "the first at once, the second at the first poll ten minutes after it was raised")
     Do $$$AssertTrue($GET(text(1)) [ ("1 case for " _ ..Receiver _ " waits"), $GET(text(1)))
     Do $$$AssertTrue($GET(text(2)) [ ("4 cases for " _ ..Receiver _ " wait for an approval. The first expires on 28 Dec at 10:02. " _ case(2) _ ", " _ case(4) _ ", " _ case(6) _ ", " _ case(8) _ "."), $GET(text(2)))
     Do $$$AssertEquals($GET(others), "3 ", "the other receiver's at once")
@@ -326,7 +326,7 @@ Method TestPrivacy()
         Set seen = seen _ ..Poll(start + 32, 0) _ $CHAR(10)
     }
     For i = 1:1:$GET(^||Notices("mail")) { Set seen = seen _ $LISTTOSTRING(^||Notices("mail", i), $CHAR(10)) _ $CHAR(10) }
-    Do $$$AssertTrue($GET(^||Notices("mail")) >= 7, "every event went by email too: " _ $GET(^||Notices("mail")))
+    Do $$$AssertEquals($GET(^||Notices("mail")), 6, "each of the six events went by email too")
     Set seen = seen _ ##class(Shutter.Test.FakeNotices).Doctor().%ToJSON() _ $CHAR(10)
     Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Event, Subject, Receiver, Namespace, State, Route, Text, Problem FROM Shutter_Store.Notice WHERE Namespace = ? OR Subject %STARTSWITH ?", ..#NS, "case:" _ ^||Notices("cases"))
     While rs.%Next() {
@@ -396,7 +396,7 @@ Method TestDecidedBeforeItIsRaised()
     Do $$$AssertEquals(said.%Size(), 1, "one notice")
     Do $$$AssertTrue((said.%Get(0) [ ("1 case for " _ ..Receiver _ " waits")) && (said.%Get(0) [ b.CaseId) && (said.%Get(0) '[ a.CaseId), said.%Get(0))
     Do ..Poll(2)
-    Do $$$AssertEquals(..Rows(), "approval_waiting raised alert, approval_waiting raised alert", "both were in the notice when it went")
+    Do $$$AssertEquals(..Rows(), "approval_waiting raised alert, approval_waiting raised alert", "the notice is settled as a whole")
 }
 
 /// No alert in five minutes: the email, to the receiver's own addresses, that says why. A namespace with no way to anybody: at once.
@@ -437,7 +437,7 @@ Method TestNoAddress()
     Set c = ..WaitingCase(0)
     Set said = ..Poll(0, 0)
     Do $$$AssertTrue((said [ ..Receiver) && (said [ "no address"), "the page's line: " _ said)
-    Do $$$AssertEquals($GET(^||Notices("mail")) _ "|" _ ..Rows(), "|approval_waiting not_sent mail", "nothing was handed to the mail")
+    Do $$$AssertEquals($GET(^||Notices("mail")) _ "|" _ ..Rows(), "|approval_waiting not_sent none", "nothing was handed to the mail")
     Set doctor = ##class(Shutter.Test.FakeNotices).Doctor()
     Do $$$AssertTrue($ISOBJECT(doctor.%Get("not_sent")) && (doctor.%ToJSON() [ "no address") && (doctor.%ToJSON() [ ..Receiver), "the Doctor: " _ doctor.%ToJSON())
     Do $$$AssertTrue(..Poll(1, 0) [ "no address", "still said")
@@ -508,21 +508,37 @@ Method TestSwitchedOffAndOn()
 /// Escalation Mail's part: sent where a mail server is set, and never said to be where it only wrote a file.
 Method TestTheOperation()
 {
-    Set op = ##class(Shutter.Operation.EscalationMail).%New("Escalation Mail Test")
-    Set op.OutputFolder = ##class(%File).NormalizeDirectory($SYSTEM.Util.ManagerDirectory() _ "shutter-notice-mail-test")
-    Set m = ##class(Shutter.Msg.NoticeSend).%New()
-    Set m.Notice = 900000000 + $JOB, m.ToAddr = "team@example.org", m.Subject = "Shutter: a test", m.Body = "a test"
-    Set row = ##class(Shutter.Store.Notice).%New()
-    Set row.Event = "cant_judge", row.Subject = "receiver:" _ ..Receiver, row.Receiver = ..Receiver, row.Namespace = ..#NS
-    Set row.Number = m.Notice, row.State = "mailing", row.Route = "mail", row.DueAt = ..At(0)
-    Do $$$AssertStatusOK(row.%Save(), "a notice handed over")
-    // The real class reads the instance's own profile, where notices are off: what was switched off meanwhile is not sent.
-    Do $$$AssertStatusOK(op.OnNoticeSend(m, .response), "notices off")
-    Do $$$AssertNotTrue(##class(%File).Exists(op.OutputFolder), "nothing is written")
-    Do $$$AssertEquals(##class(Shutter.Util.Notices).Mailed(m.Notice, "", ..At(1)), 1, "sent")
-    Do row.%Reload()
-    Do $$$AssertEquals(row.State _ "|" _ row.SentAt, "mailed|" _ ..At(1), "is mailed")
-    Do $$$AssertEquals(##class(Shutter.Util.Notices).Mailed(m.Notice, "the mail server refused it", ..At(2)), 0, "a later answer moves nothing")
+    Set op = ##class(Shutter.Test.FakeNoticeMail).%New("Escalation Mail Test"), folder = ##class(%File).NormalizeDirectory($SYSTEM.Util.ManagerDirectory() _ "shutter-notice-mail-test")
+    Set op.OutputFolder = folder, op.Adapter = ##class(Shutter.Test.MailAdapter).%New()
+    Kill ^||Shutter.TestMail
+    Set ^||Notices("route", ..#NS) = "mail"
+    Do ..WaitingCase(0), ..Poll(0)
+    Set mail = ^||Notices("mail", 1), m = ##class(Shutter.Msg.NoticeSend).%New()
+    Set m.Notice = $LISTGET(mail, 1), m.ToAddr = $LISTGET(mail, 2), m.Subject = $LISTGET(mail, 3), m.Body = $LISTGET(mail, 4)
+    // Shadow mode came between: not sent, and nothing is said of it.
+    Set ^||Notices("shadow") = 1
+    Do $$$AssertStatusOK(op.OnNoticeSend(m, .response), "in shadow mode")
+    Do $$$AssertEquals(##class(%File).DirectoryExists(folder) _ "|" _ $GET(^||Shutter.TestMail) _ "|" _ ..Rows(), "0||approval_waiting mailing mail", "neither written nor sent")
+    Set ^||Notices("shadow") = 0
+    Do $$$AssertStatusOK(op.OnNoticeSend(m, .response), "with no mail server")
+    Do $$$AssertEquals(..Rows(), "approval_waiting not_sent mail", "a file is nobody told")
+    Set path = $PIECE(..Problem(), "a file: ", 2)
+    Do $$$AssertTrue(##class(%File).Exists(path), "written, and the reason says where: " _ ..Problem())
+    Do ##class(%File).Delete(path), ##class(%File).RemoveDirectory(folder)
+    // The message handed round again after a restart, with a mail server by now.
+    Set op.Adapter.SMTPServer = "mail.invalid"
+    Do $$$AssertStatusOK(op.OnNoticeSend(m, .response), "with a mail server")
+    Do $$$AssertEquals($GET(^||Shutter.TestMail) _ "|" _ ..Rows() _ "|" _ ..Problem(), "1|approval_waiting mailed mail|", "sent")
+    Do $$$AssertStatusOK(op.OnNoticeSend(m, .response), "and once more")
+    Do $$$AssertEquals($GET(^||Shutter.TestMail), 1, "sent once")
+    Do $$$AssertEquals(##class(Shutter.Test.FakeNotices).Mailed(m.Notice, "a late refusal"), 0, "a later answer moves nothing")
+}
+
+/// The reason on this test's newest notice.
+Method Problem() As %String
+{
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP 1 Problem FROM Shutter_Store.Notice WHERE Subject %STARTSWITH ? ORDER BY ID DESC", "case:" _ ^||Notices("cases"))
+    Quit $SELECT(rs.%Next(): rs.%Get("Problem"), 1: "")
 }
 
 }
