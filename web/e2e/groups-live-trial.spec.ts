@@ -175,7 +175,7 @@ const answers = (): AnswersView =>
       mode: 'on',
       state: 'cant_judge',
       limitMinutes: 240,
-      why: '34% of its answers name no message Shutter sent',
+      why: '34% of its answers name no message Shutter knows',
       types: [
         {
           type: 'ORM^O01',
@@ -477,7 +477,8 @@ test.beforeEach(({ page }) =>
 
 for (const colorScheme of ['light', 'dark'] as const)
   test.describe(`the groups, live, ${colorScheme} ${area.tag}`, () => {
-    test.use({ colorScheme });
+    // Audited with no motion, as a11y.spec.ts does: axe reads colours mid-transition otherwise
+    test.use({ colorScheme, reducedMotion: 'reduce' });
 
     for (const width of [1280, 390])
       test(`shows each kind of group and the answers at ${width} px, with no sideways scroll, and passes axe`, async ({
