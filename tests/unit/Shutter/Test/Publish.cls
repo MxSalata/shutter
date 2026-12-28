@@ -447,8 +447,19 @@ Method TestTheWorstTextForANumberIsQuick()
         Set start = $ZHOROLOG, got = $CLASSMETHOD("Shutter.Publish.Answers", "GetEvents", ..#CASEID, 1).events.%Get(0).text, took = $ZHOROLOG - start
         Do $$$AssertTrue(took < 1, size _ " digits, under a second: " _ $FNUMBER(took, "", 3))
         Return:took>1
-        Do $$$AssertTrue(got [ "%39%39 and then", "and the text, where the last digit is no part of it, stays: ..." _ $EXTRACT(got, *-40, *))
+        Do $$$AssertNotTrue(got [ "39", "and what may hold the number is hidden: " _ $EXTRACT(got, 1, 60))
     }
+}
+
+/// Texts made to name numbers by the thousand end in good time too: once the time for an answer is over nobody knows all the numbers
+/// they name, so nothing of the answer goes out.
+Method TestTextsThatNameTooMuchStayInIRIS()
+{
+    Set c = ..SiteNumbers(), text = $REPLACE($JUSTIFY("", 800), " ", "mrn1,")
+    For i = 1:1:3 { Do ##class(Shutter.Store.CaseEvent).Append(c, "note", "", "", text, "system", "") }
+    Set start = ##class(Shutter.Util.ValueMatch).Used(), got = $CLASSMETHOD("Shutter.Publish.Answers", "GetEvents", ..#CASEID), took = ##class(Shutter.Util.ValueMatch).Used() - start
+    Do $$$AssertTrue(took < 8000, "in " _ took _ " ms of the processor's time")
+    Do $$$AssertEquals(got.error, "identifiers_not_known", "and the answer says why it is empty")
 }
 
 }

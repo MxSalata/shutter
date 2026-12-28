@@ -527,7 +527,8 @@ Method TestLongTextsAndManyValuesAreQuick()
 }
 
 /// A message can hold the text that is the worst for its own number, and one item reads the cases one after the other: the
-/// view of such a text takes no longer than another's, and the number is not in it.
+/// view of such a text ends in good time, and what the search did not come to the end of is withheld. Such a text in an operation
+/// key gives a plan nothing: what the model sends back for it is no key.
 Method TestTheWorstTextForANumberIsQuick()
 {
     For size = 27, 199 {
@@ -539,9 +540,28 @@ Method TestTheWorstTextForANumberIsQuick()
             Do $$$AssertTrue(took < 1, size _ " digits, '..." _ end _ "': " _ $FNUMBER(took, "", 3) _ " s")
             // The next one would take years.
             Return:took>1
-            Do $$$AssertEquals(out [ "39", end [ "then", "and what holds the number is not in it: ..." _ $EXTRACT(out, *-40, *))
+            Do $$$AssertNotTrue(out [ "39", "and what may hold the number is not in it: " _ $EXTRACT(out, 1, 60))
         }
     }
+    Set seen = ##class(Shutter.Util.ModelView).Reduce(c, {"operation": {"operation_key": (text _ "^" _ number), "payload_digest": "x", "ward": "WARD-B"}})
+    Do $$$AssertEquals(seen.operation."operation_key", "(number withheld)", "a key that can't be looked through is withheld whole")
+    Do $$$AssertEquals(seen.operation.ward, "WARD-B", "and what holds none of the number's digits stays")
+    Set back = ##class(Shutter.Util.ModelView).RestoreJSON(c, {"operation_key": (seen.operation."operation_key")}.%ToJSON())
+    Do $$$AssertEquals({}.%FromJSON(back)."operation_key", "(number withheld)", "and nothing turns it back into a key")
+}
+
+/// Nor do many numbers in many texts take longer. Each search here ends just before its own limit, and together they would take half
+/// a minute: once the time for a view is over, a text that may hold a number is withheld, and any other is shown.
+Method TestManyNumbersInManyTextsEndInGoodTime()
+{
+    Set c = ..Learnt("PID:9991001026"), text = "", o = {"timeline": []}
+    For i = 1:1:50 { Do ##class(Shutter.Store.CaseToken).Assign(c, "PID", "3939393939393939" _ (1000 + i)) }
+    For i = 1:1:15 { Set text = text _ "%39" }
+    For i = 1:1:60 { Do o.timeline.%Push({"event": (text _ " x 1234567890 1234567890 1234567890 1234567890"), "ward": "WARD-B"}) }
+    Set start = ##class(Shutter.Util.ValueMatch).Used(), seen = ##class(Shutter.Util.ModelView).Reduce(c, o).timeline, took = ##class(Shutter.Util.ValueMatch).Used() - start
+    Do $$$AssertTrue(took < 8000, "in " _ took _ " ms of the processor's time")
+    Do $$$AssertEquals(seen.%Get(59).event, "(number withheld)", "a text that the time did not reach is withheld")
+    Do $$$AssertEquals(seen.%Get(59).ward, "WARD-B", "and one that can hold no number is as it was")
 }
 
 }

@@ -8,7 +8,10 @@ Class Shutter.Test.ValueMatch Extends %UnitTest.TestCase
 Method Found(value As %String, kind As %String, text As %String) As %String
 {
     Set patterns = ##class(Shutter.Util.ValueMatch).PatternsOf(value, kind), found = ""
-    For p = 1:1:$LISTLENGTH(patterns) { Quit:$LOCATE(text, $LIST(patterns, p), 1, after, found) }
+    For p = 1:1:$LISTLENGTH(patterns) {
+        Do ##class(Shutter.Util.ValueMatch).Places(text, $LIST(patterns, p), .place)
+        If place Set found = $LIST(place(1), 3) Quit
+    }
     Quit found
 }
 
@@ -57,7 +60,8 @@ Method TestALongRowOfOneDigitIsQuick()
 
 /// A message can hold the text that is the worst for its own number. "%39" before the digits 39 is a character written as an escape,
 /// or a percent sign and two digits of the number, and a pattern that tries both at each one takes three times as long for every two
-/// digits more. So a number of any length is looked for in good time, in a text that lacks its last digit, and where that comes at last.
+/// digits more. So a number of any length is looked for in good time, in a text that lacks its last digit, and where that comes at last;
+/// and what the search did not come to the end of is hidden, or the number could be in it.
 Method TestTheWorstTextForANumberEndsInGoodTime()
 {
     For size = 21, 27, 41, 81, 199 {
@@ -68,14 +72,42 @@ Method TestTheWorstTextForANumberEndsInGoodTime()
                 Set value = value _ two, text = text _ "%" _ two _ "%" _ two
             }
             For end = "", "1" {
-                Set start = $ZHOROLOG, found = ..Found(value _ 1, "PID", text _ end), took = $ZHOROLOG - start
+                Set start = $ZHOROLOG, left = ..Without(value _ 1, text _ end), took = $ZHOROLOG - start
                 Do $$$AssertTrue(took < 0.5, size _ " characters, " _ shape _ $SELECT(end = "": "", 1: ", all there") _ ": " _ $FNUMBER(took, "", 3) _ " s")
                 // The next one would take minutes, and the last ones years.
                 Return:took>0.5
-                Do $$$AssertEquals(found '= "", end = 1, "and " _ $SELECT(end = "": "not ", 1: "") _ "found")
+                If end = 1 Do $$$AssertNotTrue(left [ $EXTRACT(value, 1, 2), "and no half of it is left: " _ $EXTRACT(left, 1, 40))
             }
         }
     }
+}
+
+/// The limit is one for a whole text, however many places it holds: 60 rows that each need half of it, with a number after each. What
+/// comes before the place where the search stops stays as it is. In a text that takes no work every place is found, and once the time
+/// for a view or an answer is over, all of a text is hidden.
+Method TestASearchStopsForAWholeText()
+{
+    Set hard = "", value = "39393939393939391"
+    For i = 1:1:16 { Set hard = hard _ "%39" }
+    Set text = "", easy = ""
+    For i = 1:1:60 { Set text = text _ hard _ " or " _ value _ ", ", easy = easy _ "%2C or " _ value _ ", " }
+    Set pattern = $LIST(##class(Shutter.Util.ValueMatch).PatternsOf(value, "PID"), 1)
+    Set start = $ZHOROLOG
+    Do ##class(Shutter.Util.ValueMatch).Places("The first is " _ value _ " and " _ text, pattern, .place)
+    Set took = $ZHOROLOG - start
+    Do $$$AssertTrue(took < 0.5, "in good time: " _ $FNUMBER(took, "", 3) _ " s")
+    Do $$$AssertEquals($LISTTOSTRING(place(1)), "14,31," _ value, "the place before the work begins is found")
+    Set last = place(place)
+    Do $$$AssertTrue((place > 1) && (place < 61) && ($LIST(last, 3) = ""), "the search stops on its way: " _ place _ " places")
+    Do $$$AssertEquals($LIST(last, 2), $LENGTH(text) + 36, "and the rest of the text, to its end, is the last place")
+    Do $$$AssertEquals($LIST(last, 1), $LIST(place(place - 1), 2), "from the last one found")
+    Do ##class(Shutter.Util.ValueMatch).Places(easy, pattern, .place)
+    Do $$$AssertEquals(place, 60, "a text that takes no work: every place")
+    Do $$$AssertEquals($LIST(place(60), 3), value, "with what stands there")
+    Do ##class(Shutter.Util.ValueMatch).Places("bed 1, HTTP 503", pattern, .place, ##class(Shutter.Util.ValueMatch).Until())
+    Do $$$AssertEquals(place, 0, "none where there is none")
+    Do ##class(Shutter.Util.ValueMatch).Places("bed 1, HTTP 503", pattern, .place, 0)
+    Do $$$AssertEquals($LISTTOSTRING($GET(place(1))), "1,16,", "and all of a text when the time is over")
 }
 
 /// A text with each place of a value taken out.
@@ -83,12 +115,8 @@ Method Without(value As %String, text As %String) As %String
 {
     Set patterns = ##class(Shutter.Util.ValueMatch).PatternsOf(value, "PID")
     For p = 1:1:$LISTLENGTH(patterns) {
-        Set pos = 1
-        For {
-            Set at = $LOCATE(text, $LIST(patterns, p), pos, after)
-            Quit:at=0
-            Set text = $EXTRACT(text, 1, at - 1) _ $CHAR(57344) _ $EXTRACT(text, after, *), pos = at + 1
-        }
+        Do ##class(Shutter.Util.ValueMatch).Places(text, $LIST(patterns, p), .place)
+        For n = place:-1:1 { Set text = $EXTRACT(text, 1, $LIST(place(n), 1) - 1) _ $CHAR(57344) _ $EXTRACT(text, $LIST(place(n), 2), *) }
     }
     Quit text
 }

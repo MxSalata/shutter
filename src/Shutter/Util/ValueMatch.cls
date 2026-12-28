@@ -1,7 +1,7 @@
 /// Where a value that a case knows stands in a text, however it is joined to other text, cased, padded with zeros or split by
 /// marks: one matcher for the two ways anything of a case leaves IRIS, the model's view (Shutter.Util.ModelView) and the
 /// published answers (Shutter.Publish.Answers). It says where; what stands in for a place is each caller's own. The regular
-/// expressions are ICU's ($LOCATE).
+/// expressions are ICU's ($LOCATE, %Regex.Matcher).
 Class Shutter.Util.ValueMatch Extends %RegisteredObject
 {
 
@@ -25,16 +25,19 @@ ClassMethod Look(text As %String, Output look)
 }
 
 /// Whether a text may hold a value. One whose digits (or, for a name, letters) aren't there in their order is passed over: a case
-/// can name hundreds.
+/// can name hundreds. In a text with digits in its escapes some of those may be the value's and others not: there the order is enough.
 ClassMethod MayHold(ByRef look, value As %String) As %Boolean
 {
     If value'?.E1N.E Quit look("low") [ $ZCONVERT(value, "L")
-    Set core = ..Longest(value)
-    Quit (look("bare") [ core) || (look("plain") [ core)
+    Set core = ..Longest(value), to = 1
+    If (look("bare") [ core) || (look("plain") [ core) Quit 1
+    If look("bare") = look("plain") Quit 0
+    For i = 1:1:$LENGTH(core) { Set to = $FIND(look("bare"), $EXTRACT(core, i), to) Quit:to=0 }
+    Quit to > 0
 }
 
 /// The longest of a value's runs of digits, its leading zeros dropped: every text that holds the value holds these in a row,
-/// once what stands between digits is taken out.
+/// once what stands between digits is taken out, and each of its escapes is read as a character or as digits.
 ClassMethod Longest(value As %String) As %String [ Private ]
 {
     Set longest = "", run = ""
@@ -56,8 +59,58 @@ ClassMethod Digits(value As %String) As %String
 
 // ---- the patterns ----
 
-/// Where a value starts and ends in a text, as one or two patterns: when in doubt it is hidden. Punctuation never matters,
-/// so a file name, a control id, a path, a URL, JSON and XML all hide it, and nor does upper or lower case.
+/// How far a search goes before it stops, in the unit of %Regex.Matcher's OperationLimit: this many, and one more for every 50
+/// characters. That is about 0.03 seconds, and no text of the demo's cases needs a twentieth of it.
+Parameter LIMIT = 200;
+
+/// How long all the searches of one view or one answer may take, in milliseconds of the processor's time.
+Parameter TOGETHER = 5000;
+
+/// The places in a text where one of a value's patterns finds it, from left to right: place is their count, and each place(n) is
+/// $LISTBUILD(where it starts, the first character after it, what stands there).
+/// "%39" before the digits 39 is a character written as an escape, or a percent sign and two digits of the value. A pattern tries
+/// both, and again at the next one, so in a text full of them a long number would take years to look for, and one message can hold
+/// both. So a search has a limit. Where it stops, the rest of the text is the last place, with nothing given as what stands there:
+/// nobody can say that it holds no value, so none of it may be shown. Once the time in until (Until) has gone, that is all of the text.
+ClassMethod Places(text As %String, pattern As %String, Output place, until As %Integer = "")
+{
+    Kill place
+    Set place = 0, pos = 1, size = $LENGTH(text)
+    If (until '= "") && (..Used() > until) Set place = 1, place(1) = $LISTBUILD(1, size + 1, "") Quit
+    // A short text with no escape is read in one way only. $LOCATE keeps the patterns it has compiled, which counts with hundreds of values.
+    If (size < 1000) && '$LOCATE(text, ..#ESCAPE) {
+        For {
+            Set at = $LOCATE(text, pattern, pos, after, found)
+            Quit:at=0
+            Set place = place + 1, place(place) = $LISTBUILD(at, after, found), pos = after
+        }
+        Quit
+    }
+    Set matcher = ##class(%Regex.Matcher).%New(pattern, text), matcher.OperationLimit = ..#LIMIT + (size \ 50)
+    Try {
+        // Without a position Locate goes on from the last place, and the limit is one for all of them.
+        While matcher.Locate() { Set place = place + 1, pos = matcher.End, place(place) = $LISTBUILD(matcher.Start, pos, matcher.Group) }
+    } Catch {
+        If pos <= size Set place = place + 1, place(place) = $LISTBUILD(pos, size + 1, "")
+    }
+}
+
+/// When the searches of a view or an answer that starts now have to end, for Places.
+ClassMethod Until() As %Integer
+{
+    Quit ..Used() + ..#TOGETHER
+}
+
+/// The processor's time this process has used, the system's part and its own, in milliseconds.
+ClassMethod Used() As %Integer
+{
+    Set used = $SYSTEM.Process.GetCPUTime()
+    Quit used + $PIECE(used, ",", 2)
+}
+
+/// Where a value starts and ends in a text, as one or two patterns for Places, and for nothing else: they need its limit. When in
+/// doubt it is hidden. Punctuation never matters, so a file name, a control id, a path, a URL, JSON and XML all hide it, and nor
+/// does upper or lower case.
 /// - Six digits or more: anywhere, with up to three marks or escapes of any kind between two digits ("(999) 100 1026",
 ///   "999,100,1026"), and with the rest of a longer run of digits around it.
 /// - Fewer digits, five characters or more: next to letters, but not next to a digit, which makes another number. Five digits
@@ -89,12 +142,13 @@ ClassMethod PatternsOf(value As %String, kind As %String) As %List
         Set body = body _ $SELECT(r > 1: gap, 1: "") _ piece
     }
     Set first = $LIST(runs, 1)?1.N, last = $LIST(runs, *)?1.N
-    Set left = $SELECT(first && (digits > 5): "[0-9]*", first && (size > 4): ..#RUNSTART, first: ..#RUNSTART _ "(?<![A-Za-z])", size > 4: "", 1: "(?<!" _ edge _ ")")
+    // A run of digits is tried from its start alone: what comes later in it is in "[0-9]*".
+    Set left = $SELECT(first && (digits > 5): ..#RUNSTART _ "[0-9]*", first && (size > 4): ..#RUNSTART, first: ..#RUNSTART _ "(?<![A-Za-z])", size > 4: "", 1: "(?<!" _ edge _ ")")
     Set right = $SELECT(last && (digits > 5): "[0-9]*", last && (size > 4): "(?![0-9])", size > 4: "", 1: "(?!" _ edge _ ")")
     Set out = $LISTBUILD("(?i)" _ left _ body _ right)
     If ($LISTLENGTH(runs) > 1) && ($LENGTH($ZSTRIP(longest, "<", "0")) > 4) {
         Set wide = $LENGTH($ZSTRIP(longest, "<", "0")) > 5
-        Set out = out _ $LISTBUILD($SELECT(wide: "[0-9]*", 1: ..#RUNSTART) _ ..RunPattern(longest, 5, group, wide) _ $SELECT(wide: "[0-9]*", 1: "(?![0-9])"))
+        Set out = out _ $LISTBUILD(..#RUNSTART _ $SELECT(wide: "[0-9]*", 1: "") _ ..RunPattern(longest, 5, group, wide) _ $SELECT(wide: "[0-9]*", 1: "(?![0-9])"))
     }
     Quit out
 }
@@ -111,7 +165,8 @@ ClassMethod RunPattern(run As %String, enough As %Integer, group As %String, ope
 }
 
 /// Where a value stands as it is written, in any letter case, with nothing of another number at its ends: what one token can
-/// stand for, and be turned back from.
+/// stand for, and be turned back from. It is the value character by character, which can be read in one way only, so it needs no
+/// limit.
 /// - A number: a digit at its end is next to no digit, and three or four characters are next to no letter either.
 /// - A name: next to no letter from A to Z; one of two letters only as written, and next to no digit.
 /// - A birth date: next to no digit. An empty time after it, which a system adds to a date ("1980-01-01T00:00:00",

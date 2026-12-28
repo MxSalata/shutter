@@ -381,7 +381,7 @@ ClassMethod Load(case As Shutter.Store.Case, Output map) [ Private ]
     Kill map
     Set map = 0
     Quit:'$ISOBJECT(case)
-    Set list = ##class(Shutter.Store.CaseToken).Map(case), map = $LISTLENGTH(list)
+    Set list = ##class(Shutter.Store.CaseToken).Map(case), map = $LISTLENGTH(list), map("until") = ##class(Shutter.Util.ValueMatch).Until()
     For i = 1:1:map {
         Set map(i) = $LIST(list, i), token = $LIST(map(i), 1), value = $LIST(map(i), 2)
         Set map("value", value) = token, map("token", token) = ..Replaced(value, ..#HIDDEN, "")
@@ -412,6 +412,8 @@ ClassMethod TokeniseWith(text As %String, ByRef map, typed As %Boolean = 0) As %
     // is filled with a private character, which no pattern knows; one that was in the text is a space in both.
     Set t = text, t("written") = ..Filled(..Replaced(text, ..#SYMBOLS, " "), ..#DIGEST), t("any") = ..Filled(t("written"), ..#MOMENT)
     If 'typed Do ..Withhold(.t, "written", ..#TOKENRE _ "(?:" _ ..#HOW _ ")?", "(withheld)")
+    // From here on, once the time for the view is over, a text that may hold a value is withheld.
+    Set t("until") = $GET(map("until"))
     Do ##class(Shutter.Util.ValueMatch).Look(t("written"), .look)
     For i = 1:1:map {
         Set value = ..Replaced($LIST(map(i), 2), ..#SYMBOLS, " "), kind = $LIST(map(i), 3)
@@ -463,17 +465,15 @@ ClassMethod PutTokens(ByRef t, one As %List, pattern As %String) [ Private ]
     }
 }
 
-/// The mark for every place a pattern finds in one of the copies. While other values wait for their turn (map, here and the
-/// value's own i given), a place is left that belongs to one of them (Waits), and one with a "^" in it: the fields of an
-/// operation key or of a message are not one number written in groups.
+/// The mark for every place a pattern finds in one of the copies, and for the rest of the text where its search stopped. While
+/// other values wait for their turn (map, here and the value's own i given), a place is left that belongs to one of them (Waits),
+/// and one with a "^" in it: the fields of an operation key or of a message are not one number written in groups.
 ClassMethod Withhold(ByRef t, which As %String, pattern As %String, mark As %String, ByRef map, ByRef here, i As %Integer = "") [ Private ]
 {
-    Set pos = 1
-    For {
-        Set at = $LOCATE(t(which), pattern, pos, after, found)
-        Quit:at=0
-        Set pos = after
-        If i '= "" Continue:(found["^")||..Waits(.t,at,after,.map,.here,i)
+    Do ##class(Shutter.Util.ValueMatch).Places(t(which), pattern, .place, $GET(t("until")))
+    For n = 1:1:place {
+        Set at = $LIST(place(n), 1), after = $LIST(place(n), 2), found = $LIST(place(n), 3)
+        If (i '= "") && (found '= "") Continue:(found["^")||..Waits(.t,at,after,.map,.here,i)
         Do ..Take(.t, at, after, mark)
     }
 }
@@ -498,9 +498,14 @@ ClassMethod Waits(ByRef t, at As %Integer, after As %Integer, ByRef map, ByRef h
     }
 }
 
-/// A place taken, in both copies.
+/// A place taken, in both copies, and with it whatever was taken inside it before: the rest of a text may hold tokens.
 ClassMethod Take(ByRef t, at As %Integer, after As %Integer, by As %String) [ Private ]
 {
+    For {
+        Set inner = $ORDER(t("taken", at))
+        Quit:(inner="")||(inner'<after)
+        Kill t("taken", inner)
+    }
     Set t("taken", at) = $LISTBUILD(after, by), fill = ..Filler(after - at)
     Set $EXTRACT(t("written"), at, after - 1) = fill, $EXTRACT(t("any"), at, after - 1) = fill
 }
