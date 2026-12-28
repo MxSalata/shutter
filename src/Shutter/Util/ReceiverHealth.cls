@@ -119,14 +119,16 @@ ClassMethod NewestReading(name As %String, Output at As %String, Output status A
     If eanswered ] answered Set answered = eanswered
 }
 
-/// The connector's own results, through the header table: a result that made no call (a refused dry run, a guard's refusal
-/// before the write) says nothing about the receiver.
+/// The connector's own results, through the header table: a result that made no call says nothing about the receiver. That is a
+/// refusal with no HTTP status (a dry run it can't take, a guard's refusal before the write), and a write that comes round
+/// again after a restart and is not sent again, whose HTTP status, if any, is the earlier call's.
 ClassMethod FromConnector(name As %String, Output at As %String, Output status As %String, Output error As %String, Output answered As %String) [ Private ]
 {
     Set (at, status, error, answered) = ""
     Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP "_(+..#CONNECTORROWS)_" h.TimeCreated AS T, w.HttpStatus AS S, w.Outcome AS O, w.ReasonCode AS R, w.Error AS E FROM Ens.MessageHeader h, Shutter_Msg.WardResult w WHERE h.SourceConfigName = ? AND h.MessageBodyClassName = 'Shutter.Msg.WardResult' AND w.ID = h.MessageBodyId ORDER BY h.ID DESC", name)
     While rs.%Next() {
-        If (rs.%Get("O") = "refused") && $LISTFIND($LISTBUILD("dry_run_unsupported", "newer_message_pending"), rs.%Get("R")) Continue
+        If (rs.%Get("O") = "refused") && (+rs.%Get("S") = 0) Continue
+        If $LISTFIND($LISTBUILD("write_cut_off", "write_answered_before"), rs.%Get("R")) Continue
         Set when = $TRANSLATE($EXTRACT(rs.%Get("T"), 1, 19), " ", "T") _ "Z"
         If at = "" Set at = when, status = +rs.%Get("S"), error = rs.%Get("E")
         If +rs.%Get("S") > 0 { Set answered = when Quit }

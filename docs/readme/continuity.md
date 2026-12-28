@@ -40,8 +40,9 @@ decision on a case already decided is refused with who decided first.
 
 ## The production restarted
 
-A clean stop and start, a container restarted, or a crash. Read from the source and the contract; of these, only the
-recovery write cut off by a forced stop of the production has been played (`tests/e2e/restart_write_check.py`).
+A clean stop and start, a container restarted, or a crash. Read from the source and the contract; of these, only a
+recovery write with a forced stop of the production under it has been played, before the receiver's answer and after it
+(`tests/e2e/restart_write_check.py`).
 
 - **Every open case is noted and none is closed.** At each start of `Shutter.Production`, every case not in a closed state
   gets one event by `system` (ref `start:<time>`): "The production started at <UTC> while this case was <state>". Work in
@@ -63,6 +64,9 @@ recovery write cut off by a forced stop of the production has been played (`test
   Settings. The engine hands the message round again and Shutter does not send it again: the attempt reads uncertain, and
   the case reads the receiver back to see whether it was applied
   ([CONTRACTS 18](https://github.com/MxSalata/shutter/blob/main/docs/CONTRACTS.md#18-shadow-mode-and-the-recovery-stop-v150)).
+- **A recovery write answered just before the restart**, whose answer had not reached the case, is not sent again (1.6.0).
+  Shutter answers from its own record: a refusal is shown as it was, without the receiver's reason, and for anything else
+  the attempt reads uncertain and the case reads the receiver back. Recovery is not stopped.
 - **An outage resend under way** stops: a row found `sending` stops the run with nothing more sent, and a message whose
   life crosses a production start is refused from the set, so a person sends it
   ([CONTRACTS 17.8](https://github.com/MxSalata/shutter/blob/main/docs/CONTRACTS.md#178-the-send-v151-to-v154), check 6).

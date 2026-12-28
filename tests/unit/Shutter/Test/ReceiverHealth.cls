@@ -93,6 +93,42 @@ Method Item(snap As Shutter.Store.Snapshot, seq As %Integer, at As %String, data
     Quit item.%Save()
 }
 
+/// A result that made no call says nothing about the receiver: a guard's refusal, and a write that comes round again after a
+/// restart and is not sent again. A call nobody answered still reads no answer, and a refusal the receiver gave, an answer.
+Method TestAResultThatMadeNoCall()
+{
+    Set name = "ReceiverHealthTest Calls" _ $JOB, headers = "", bodies = ""
+    Try {
+        For made = "refused//newer_message_pending", "refused//recovery_stopped", "refused//recovery_shadow", "refused//further_movement", "uncertain//write_cut_off", "uncertain/201/write_answered_before" {
+            Do $$$AssertStatusOK(..Result(name, made, .headers, .bodies), made)
+            Do $$$AssertEquals(##class(Shutter.Util.ReceiverHealth).Receiver(name, 1).state, "not_read", made _ " made no call: nothing has read it")
+        }
+        Do $$$AssertStatusOK(..Result(name, "uncertain//", .headers, .bodies), "a call nobody answered")
+        Do $$$AssertEquals(##class(Shutter.Util.ReceiverHealth).Receiver(name, 1).state, "no_answer", "reads no answer")
+        Do $$$AssertStatusOK(..Result(name, "refused/422/", .headers, .bodies), "a refusal the receiver gave")
+        Do $$$AssertEquals(##class(Shutter.Util.ReceiverHealth).Receiver(name, 1).state, "answering", "is an answer")
+    } Catch ex {
+        Do $$$AssertTrue(0, "threw: " _ ex.DisplayString())
+    }
+    For i = 1:1:$LISTLENGTH(headers) { Do ##class(Ens.MessageHeader).%DeleteId($LIST(headers, i)) }
+    For i = 1:1:$LISTLENGTH(bodies) { Do ##class(Shutter.Msg.WardResult).%DeleteId($LIST(bodies, i)) }
+}
+
+/// One result of the connector `name`, as OUTCOME/STATUS/REASON, with the header the reading finds it by.
+Method Result(name As %String, made As %String, ByRef headers As %List, ByRef bodies As %List) As %Status [ Private ]
+{
+    Set body = ##class(Shutter.Msg.WardResult).%New()
+    Set body.Outcome = $PIECE(made, "/", 1), body.HttpStatus = +$PIECE(made, "/", 2), body.ReasonCode = $PIECE(made, "/", 3)
+    Set sc = body.%Save() Quit:$$$ISERR(sc) sc
+    Set bodies = bodies _ $LISTBUILD(body.%Id())
+    Set header = ##class(Ens.MessageHeader).%New()
+    Set header.SourceConfigName = name, header.TargetConfigName = "Case Workflow", header.Type = 2
+    Set header.MessageBodyClassName = "Shutter.Msg.WardResult", header.MessageBodyId = body.%Id()
+    Set sc = header.%Save() Quit:$$$ISERR(sc) sc
+    Set headers = headers _ $LISTBUILD(header.%Id())
+    Quit sc
+}
+
 /// The Doctor carries the keys, and the health route's ok stays the production's.
 Method TestTheDoctorCarriesThem()
 {

@@ -58,8 +58,8 @@ ClassMethod Build(case As Shutter.Store.Case, team As %DynamicObject, Output sub
         // An order, a result or a document (v1.45): "correct them by hand" is the wrong request while the queue may still deliver it.
         Set b = b _ "A message to " _ label _ " failed. Shutter has not resent it, and the message itself may be sound. Before anyone re-enters it, check the source's Message Viewer: an operation that retries delivers it by itself once the receiver is back." _ nl _ nl
     } ElseIf ..LatestAttemptOutcome(case) = "uncertain" {
-        // A write nobody answered may have been applied, and a conditional write can still land while the version stands.
-        Set b = b _ "Shutter sent a write to " _ label _ " and got no answer, so it may have been applied, and it can still land while the receiver stays at the version below, since a slower receiver can commit it late. Before anyone corrects this by hand, check " _ label _ " for the operation key below; Shutter has sent nothing more for this message." _ nl _ nl
+        // A write with no answer that settles it may have been applied, and it can still land while the version stands.
+        Set b = b _ "Shutter sent a write to " _ label _ " and has no answer that settles it, so it may have been applied, and it can still land while the receiver stays at the version below, since a slower receiver can commit it late. Before anyone corrects this by hand, check " _ label _ " for the operation key below; Shutter has sent nothing more for this message." _ nl _ nl
     } Else {
         Set b = b _ "Shutter could not safely recover a failed message to " _ label _ ". Please compare the systems and correct them by hand; Shutter has sent nothing more for this message." _ nl _ nl
     }

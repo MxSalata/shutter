@@ -2301,7 +2301,7 @@ Method OnExecute(case As Shutter.Store.Case, result As Shutter.Msg.WardResult) A
     Set ..AttemptId = attempt.%Id()
     Do case.Note("execution", "Dispatch: " _ outcome _ $SELECT(result.ReasonCode '= "": " (" _ result.ReasonCode _ ")", 1: "") _ $SELECT(+result.HttpStatus: ", HTTP " _ result.HttpStatus, 1: ", no HTTP answer"), "system", "attempt:" _ attempt.%Id())
     If (outcome = "applied") || (outcome = "already_committed") || (outcome = "uncertain") {
-        Set sc = case.Transition("verifying", $SELECT(outcome = "uncertain": "The receiver did not answer; reconciling by operation key, reading again until a receipt, the history or the settle window settles it", 1: "The receiver acknowledged; verifying the effect"), "system", "attempt:" _ attempt.%Id())
+        Set sc = case.Transition("verifying", $SELECT(outcome = "uncertain": $SELECT(result.ReasonCode = "write_answered_before": "The receiver's answer never reached the case", 1: "The receiver did not answer") _ "; reconciling by operation key, reading again until a receipt, the history or the settle window settles it", 1: "The receiver acknowledged; verifying the effect"), "system", "attempt:" _ attempt.%Id())
         Quit:$$$ISERR(sc) sc
         Quit ..SendVerify(case)
     }
