@@ -344,6 +344,33 @@ Method TestPrivacy()
     }
 }
 
+/// A storm: what a poll reads grows with what waits, never with its square. Counted in global references, so it is the same on a
+/// slow machine. A look-up of each case's notice can read the whole table, since IRIS chooses that plan while the table is small.
+Method TestAStorm()
+{
+    Set ^||Notices("route", ..#NS) = "alert"
+    Do ..Poll(0)
+    For size = 50, 200 {
+        For i = $GET(made) + 1:1:size {
+            Set c = ##class(Shutter.Store.Case).%New(), c.CaseId = ^||Notices("cases") _ $INCREMENT(^||n), c.OperationKey = "UN^NOTICE^" _ c.CaseId
+            Set c.State = "awaiting_approval", c.FailureKind = "rejected", c.SourceNamespace = ..#NS, c.Receiver = ..Receiver
+            $$$ThrowOnError(c.%Save())
+            Set e = ##class(Shutter.Store.CaseEvent).%New()
+            Do e.CaseSetObjectId(c.%Id())
+            Set e.Seq = $INCREMENT(^Shutter.Counter("event", c.%Id())), e.Kind = "state", e.ToState = "awaiting_approval", e.At = ..At(1), e.Actor = "system"
+            $$$ThrowOnError(e.%Save())
+        }
+        Set made = size, at = $SELECT(size = 50: 1, 1: 20)
+        Do $$$AssertEquals(..PollAndRaise(at).%Size(), 1, "one notice for " _ size)
+        Do ..Poll(at + 1)
+        // The next has nothing to say, as nearly every poll.
+        Set from = $SYSTEM.Process.GlobalReferences($JOB)
+        Do ..Poll(at + 2)
+        Set reads(size) = $SYSTEM.Process.GlobalReferences($JOB) - from
+    }
+    Do $$$AssertTrue(reads(200) < (6 * reads(50)), "four times as many: " _ reads(50) _ " references, then " _ reads(200))
+}
+
 /// A case's namespace is the forwarder's word for it, any 64 characters, and a group can take it from its cases. One that neither the
 /// profile nor the onboarding watches counts as none: no text of it goes anywhere, it is never switched to, and the notices about a
 /// receiver stay gathered however many names were made up.

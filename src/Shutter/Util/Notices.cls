@@ -191,8 +191,9 @@ ClassMethod Watched(ns As %String, open As %DynamicObject) As %String
     Quit $SELECT(open.watched.%IsDefined(ns): ns, 1: "")
 }
 
-/// Everything an event is about now: [{"subject", "id", "receiver", "namespace", "since", "count", "cause"}]. receiver is empty for a
-/// case whose receiver the profile does not list, since that can be a caller's words at the intake, and so is a namespace (Watched).
+/// Everything an event is about now: [{"subject", "id", "receiver", "namespace", "since", "count", "cause", "row"}], row the id of the
+/// notice it had. receiver is empty for a case whose receiver the profile does not list, since that can be a caller's words at the
+/// intake, and so is a namespace (Watched).
 ClassMethod Subjects(event As %String, open As %DynamicObject) As %DynamicArray
 {
     Set out = []
@@ -213,6 +214,11 @@ ClassMethod Subjects(event As %String, open As %DynamicObject) As %DynamicArray
             If one.kind = event Do out.%Push({"subject": ("group:" _ id), "id": (id), "receiver": (one.receiver), "namespace": (..Watched(one.namespace, open)), "since": "", "count": (one.count), "cause": (one.cause)})
         }
     }
+    // Their rows, read together: IRIS chooses a plan while the table is small, and then each look-up of one reads all of it.
+    Set rs = ..Query("SELECT ID, %EXACT(Subject) AS Subject FROM Shutter_Store.Notice WHERE Event = ?", event)
+    While rs.%Next() { Set had(rs.%Get("Subject")) = rs.%Get("ID") }
+    Set it = out.%GetIterator()
+    While it.%GetNext(, .one) { Set one.row = $GET(had(one.subject)) }
     Quit out
 }
 
@@ -314,7 +320,7 @@ ClassMethod Find(on As %List, open As %DynamicObject, profile As %DynamicObject,
 /// receiver that cannot be judged once a day.
 ClassMethod IsDue(event As %String, one As %DynamicObject, now As %String, wait As %Integer, hours As %Integer) As %Boolean
 {
-    Set row = ##class(Shutter.Store.Notice).SubjectIdxOpen(event, one.subject)
+    Set row = $SELECT(one.row = "": "", 1: ##class(Shutter.Store.Notice).%OpenId(one.row))
     If $EXTRACT(event, 1, 9) = "approval_" {
         If $ISOBJECT(row) && (row.Since = one.since) Quit 0
         If event = "approval_waiting" Quit 1
@@ -436,7 +442,7 @@ ClassMethod Rows(number As %Integer, Output rows)
 /// last told, 0 when it never was.
 ClassMethod Row(event As %String, one As %DynamicObject, now As %String, Output told As %Integer) As Shutter.Store.Notice
 {
-    Set row = ##class(Shutter.Store.Notice).SubjectIdxOpen(event, one.subject), told = 0
+    Set row = $SELECT(one.row = "": "", 1: ##class(Shutter.Store.Notice).%OpenId(one.row)), told = 0
     If '$ISOBJECT(row) {
         Set row = ##class(Shutter.Store.Notice).%New(), row.Event = event, row.Subject = one.subject
     } ElseIf (row.State = "raised") || (row.State = "mailed") {
