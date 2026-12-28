@@ -515,6 +515,8 @@ Method TestAClearReleasesNoOldPlan()
     Set c = ..PlannedCase(.newPlan)
     Do ..Send(..Write(c.CaseId), .result)
     Do $$$AssertEquals(..Posts(), 1, "a new plan goes: " _ result.Error)
+    // Another plan, whose write has not gone yet: one that has is answered from its record, whatever the control says since.
+    Set c = ..PlannedCase()
     Do ..SetMode("shadow")
     Do ..SetMode("enabled")
     Do ..Send(..Write(c.CaseId), .result)
@@ -856,6 +858,232 @@ Method TestAWriteCutOffIsUncertainNotRefused()
     Do ..Send(write, .result)
     Do $$$AssertEquals(result.Outcome, "uncertain", "and a second time round it is the same")
     Do $$$AssertEquals(##class(Shutter.Util.RecoveryControl).CutOff(c.CaseId, "another operation"), "", "another operation's write is not this one")
+}
+
+// ---- a write that was answered, and comes round again ----
+
+/// What the receiver answers from here on: applied, with its version and its receipt.
+ClassMethod AnswerApplied()
+{
+    Do ##class(Shutter.Test.CountingAdapter).Answer(201, "{""applied"":true,""encounter"":{""version"":2},""receipt"":{""status"":""applied"",""version_after"":2}}")
+}
+
+/// Another plan on the case as it stands, and current, as a case planned again has.
+Method PlannedAgain(c As Shutter.Store.Case, Output plan As Shutter.Store.Plan)
+{
+    Set action = {"type": "resend", "operation_key": (c.OperationKey), "expected_version": 2}
+    Do $$$AssertStatusOK(##class(Shutter.Store.Plan).Create(c, c.CurrentPlan.Snapshot, {"disposition": "resend", "summary": "resend", "action": (action)}, "rules", .plan), "a new plan")
+    Set c.CurrentPlan = plan
+    Do $$$AssertStatusOK(c.%Save(), "is current")
+}
+
+/// Waits until a job has ended, and so holds no lock.
+Method Ended(job As %String, seconds As %Integer = 60) As %Boolean
+{
+    For i = 1:1:(seconds * 10) { Quit:'$DATA(^$JOB(job))  Hang 0.1 }
+    Quit '$DATA(^$JOB(job))
+}
+
+/// IRIS stops after the answer is recorded and before the engine has marked the message as done, and the same write comes
+/// round again. The receiver applied it, so nothing is sent a second time. The permit holds neither the receiver's version
+/// nor its receipt: the case is told uncertain and reads the receiver back. The call's end is known, so recovery goes on.
+Method TestAnAppliedWriteIsNotSentAgain()
+{
+    Do ..SetMode("enabled")
+    Set c = ..PlannedCase(), write = ..Write(c.CaseId)
+    Do ..AnswerApplied()
+    Do ..Send(write, .first)
+    Do $$$AssertEquals(first.Outcome _ "|" _ ..Posts(), "applied|1", "the write is sent, and applied")
+    Do $$$AssertEquals(..Permits().%Get(0).state, "answered", "and its answer is on record")
+    For time = "once", "twice" {
+        Do ..Send(write, .result)
+        Do $$$AssertEquals(..Posts(), 1, "handed over again " _ time _ ": nothing on the wire")
+        Do $$$AssertEquals(result.Outcome _ "/" _ result.ReasonCode, "uncertain/write_answered_before", "and the case reads the receiver back")
+    }
+    Do $$$AssertEquals(result.HttpStatus, 201, "with the status the receiver answered")
+    Do $$$AssertTrue((result.Error [ "already sent") && (result.Error [ "applied"), "in words that say it went and what the answer was: " _ result.Error)
+    Do $$$AssertNotTrue((result.Error [ "Not sent") || (result.Error [ "refused"), "and never that it did not go or was refused")
+    Do $$$AssertEquals(..Permits().%Size(), 1, "one call on record")
+    Do $$$AssertEquals(##class(Shutter.Util.RecoveryControl).Read().stopped, 0, "and recovery is not stopped")
+}
+
+/// The same with a refusal: the receiver applied nothing, so the case gets the refusal it would have had, with its status.
+Method TestARefusedWriteReadsRefusedAgain()
+{
+    Do ..SetMode("enabled")
+    Set posts = 0
+    For answer = $LISTBUILD(422, "invalid_transition", "refused"), $LISTBUILD(409, "bed_occupied", "refused"), $LISTBUILD(409, "version_conflict", "version_conflict"), $LISTBUILD(503, "ward_unavailable", "unavailable"), $LISTBUILD(404, "", "error") {
+        Set c = ..PlannedCase(), write = ..Write(c.CaseId), posts = posts + 1
+        Do ##class(Shutter.Test.CountingAdapter).Answer($LIST(answer, 1), {"error": ($LIST(answer, 2))}.%ToJSON())
+        Do ..Send(write, .first)
+        Do $$$AssertEquals(first.Outcome _ "|" _ first.HttpStatus, $LIST(answer, 3) _ "|" _ $LIST(answer, 1), "the receiver answers HTTP " _ $LIST(answer, 1) _ " " _ $LIST(answer, 2))
+        // It would take a second one.
+        Do ..AnswerApplied()
+        Do ..Send(write, .result)
+        Do $$$AssertEquals(..Posts(), posts, "handed over again: nothing on the wire")
+        Do $$$AssertEquals(result.Outcome _ "|" _ result.HttpStatus, first.Outcome _ "|" _ first.HttpStatus, "and the same answer")
+        Do $$$AssertEquals(result.ReasonCode, "write_answered_before", "named as the one on record")
+        Do $$$AssertTrue((result.Error [ "already sent") && (result.Error '[ "Not sent"), "in words that say it went: " _ result.Error)
+    }
+    // A receiver nobody could reach has no status.
+    Set c = ..PlannedCase(), write = ..Write(c.CaseId)
+    Do $$$AssertTrue(##class(Shutter.Util.RecoveryControl).Admit("recovery", c.CaseId, "Downstream Out", write.OperationKey, "D", .permit, .code, .text), "admitted: " _ text)
+    Set never = ##class(Shutter.Msg.WardResult).%New(), never.Outcome = "unavailable", never.HttpStatus = 0
+    Do ##class(Shutter.Util.RecoveryControl).Finish(permit, never)
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "|" _ result.HttpStatus _ "|" _ ..Posts(), "unavailable|0|" _ posts, "a connection that never opened reads the same again: " _ result.Error)
+    Do $$$AssertEquals(##class(Shutter.Util.RecoveryControl).Read().stopped, 0, "and recovery is not stopped")
+}
+
+/// An answer that is no refusal may stand for a write that landed: held already, one this contract does not name for a write,
+/// or none that was read. It is not sent again, and never reads as refused.
+Method TestAnyOtherAnswerReadsUncertain()
+{
+    Do ..SetMode("enabled")
+    Set posts = 0
+    For answer = $LISTBUILD("already_committed", "{""applied"":false,""reason"":""already_committed"",""receipt"":{""status"":""applied""}}"), $LISTBUILD("would_apply", "{""rehearsal"":true,""would_apply"":true}") {
+        Set c = ..PlannedCase(), write = ..Write(c.CaseId), posts = posts + 1
+        Do ##class(Shutter.Test.CountingAdapter).Answer(200, $LIST(answer, 2))
+        Do ..Send(write, .first)
+        Do $$$AssertEquals(first.Outcome, $LIST(answer, 1), "the receiver's answer to the write")
+        Do ..Send(write, .result)
+        Do $$$AssertEquals(..Posts(), posts, "handed over again: nothing on the wire")
+        Do $$$AssertEquals(result.Outcome _ "/" _ result.ReasonCode, "uncertain/write_answered_before", "and the case reads the receiver back: " _ result.Error)
+    }
+    Set c = ..PlannedCase(), write = ..Write(c.CaseId)
+    Do $$$AssertTrue(##class(Shutter.Util.RecoveryControl).Admit("recovery", c.CaseId, "Downstream Out", write.OperationKey, "D", .permit, .code, .text), "admitted: " _ text)
+    Do ##class(Shutter.Util.RecoveryControl).Finish(permit, ##class(Shutter.Msg.WardResult).%New())
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "/" _ result.ReasonCode _ "|" _ ..Posts(), "uncertain/write_answered_before|" _ posts, "ended with no outcome: " _ result.Error)
+}
+
+/// A new plan has a new id: its write goes, whatever the receiver answered the old plan's.
+Method TestANewPlansWriteGoes()
+{
+    Do ..SetMode("enabled")
+    Set c = ..PlannedCase(), write = ..Write(c.CaseId)
+    Do ##class(Shutter.Test.CountingAdapter).Answer(409, "{""error"":""version_conflict""}")
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "|" _ ..Posts(), "version_conflict|1", "the first plan's write is refused")
+    Do ..AnswerApplied()
+    For posts = 2, 3 {
+        Do ..PlannedAgain(c)
+        Do ..Send(..Write(c.CaseId), .result)
+        Do $$$AssertEquals(result.Outcome _ "|" _ ..Posts(), "applied|" _ posts, "the same operation under a new plan is sent: " _ result.Error)
+    }
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "|" _ ..Posts(), "uncertain|3", "and once, as the first was")
+}
+
+/// Two calls of one plan on record, the older answered with a refusal, the newer cut off: the newer may have been applied, so
+/// the message reads as cut off, and recovery stops for a person as after any cut-off.
+Method TestACutOffCallCountsBeforeAnAnswer()
+{
+    Do ..SetMode("enabled")
+    Set c = ..PlannedCase(), write = ..Write(c.CaseId)
+    Do ##class(Shutter.Test.CountingAdapter).Answer(409, "{""error"":""version_conflict""}")
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "|" _ ..Posts(), "version_conflict|1", "the older call is refused")
+    Job ##class(Shutter.Test.RecoveryControl).JobWriteAndEnd(c.CaseId, write.OperationKey, "newer")
+    Set job = $ZCHILD
+    Do $$$AssertTrue(..WaitFor("^Shutter.TestWire(""job"",""newer"")", 60) && ..Ended(job), "a newer call is admitted, and its job ends with no answer")
+    Do $$$AssertEquals(..Permits("admitted").%Size() _ "|" _ ..Permits("answered").%Size(), "1|1", "one of each on record")
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "/" _ result.ReasonCode, "uncertain/write_cut_off", "read as cut off")
+    Do $$$AssertEquals(..Posts(), 1, "nothing on the wire")
+    Do $$$AssertEquals(##class(Shutter.Util.RecoveryControl).Read().stopped, 1, "and recovery is stopped until a person has seen it")
+}
+
+/// Two answers of one plan on record, applied and then refused, as a release before this one could leave them by sending twice:
+/// a receiver that holds the write refuses the same one again, so the refusal is not the last word.
+Method TestAnAppliedAnswerCountsBeforeALaterRefusal()
+{
+    Do ..SetMode("enabled")
+    Set c = ..PlannedCase(), write = ..Write(c.CaseId)
+    Do ..AnswerApplied()
+    Do ..Send(write, .result)
+    Do $$$AssertTrue(##class(Shutter.Util.RecoveryControl).Admit("recovery", c.CaseId, "Downstream Out", write.OperationKey, "D", .permit, .code, .text), "a second call: " _ text)
+    Set conflict = ##class(Shutter.Msg.WardResult).%New(), conflict.Outcome = "version_conflict", conflict.HttpStatus = 409
+    Do ##class(Shutter.Util.RecoveryControl).Finish(permit, conflict)
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "/" _ result.ReasonCode _ "|" _ result.HttpStatus, "uncertain/write_answered_before|201", "the applied one counts: " _ result.Error)
+    Do $$$AssertEquals(..Posts(), 1, "nothing on the wire again")
+}
+
+/// A dry run has a permit of its own, which never stands for the write; and the write's holds back no dry run and no read.
+Method TestADryRunIsNotTheWrite()
+{
+    Do ..SetMode("enabled")
+    Set c = ..PlannedCase(), write = ..Write(c.CaseId)
+    Set dry = ##class(Shutter.Test.ShadowWire).Operation("rehearsal"), dry.CaseId = c.CaseId
+    Do ..Send(dry, .result)
+    Do $$$AssertEquals(result.Outcome _ "|" _ ..Posts(), "would_apply|1", "the dry run is answered")
+    Do ..AnswerApplied()
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "|" _ ..Posts(), "applied|2", "the write after it is sent")
+    Do ##class(Shutter.Test.CountingAdapter).Answer()
+    Do ..Send(dry, .result)
+    Do $$$AssertEquals(result.Outcome _ "|" _ ..Posts(), "would_apply|3", "a dry run after the write is sent")
+    Do ##class(Shutter.Test.CountingAdapter).Answer(200, "{""version"":2,""state"":""admitted""}")
+    Set read = ##class(Shutter.Test.ShadowWire).Operation("read"), read.CaseId = c.CaseId
+    Do ..Send(read, .result)
+    Do $$$AssertEquals(result.Outcome _ "|" _ ##class(Shutter.Test.CountingAdapter).Count("GET"), "read|1", "and so is a read")
+}
+
+/// Whatever has happened since the answer, a write on record is answered from it: a stop, shadow mode and the connector's
+/// other last lines would each have it say that nothing was sent.
+Method TestTheAnswerOnRecordComesBeforeEveryRefusal()
+{
+    Do ..SetMode("enabled")
+    Set c = ..PlannedCase(), write = ..Write(c.CaseId)
+    Do ..AnswerApplied()
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "|" _ ..Posts(), "applied|1", "applied")
+    // The connector sends nothing for a patient it cannot read.
+    Set c.PatientId = ""
+    Do $$$AssertStatusOK(c.%Save(), "the case's patient identifier is gone")
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "/" _ result.ReasonCode, "uncertain/write_answered_before", "before the patient's further messages")
+    Do $$$AssertStatusOK(##class(Shutter.Util.RecoveryControl).Stop("a test", "tester", .control), "recovery is stopped")
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "/" _ result.ReasonCode, "uncertain/write_answered_before", "before a stop")
+    Do $$$AssertStatusOK(##class(Shutter.Util.RecoveryControl).ClearStop("over", control.Generation, "a person"), "and cleared, which voids the plan")
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "/" _ result.ReasonCode, "uncertain/write_answered_before", "before a void plan")
+    Do ..SetMode("shadow")
+    Do ..Send(write, .result)
+    Do $$$AssertEquals(result.Outcome _ "/" _ result.ReasonCode, "uncertain/write_answered_before", "before shadow mode")
+    Do $$$AssertEquals(..Posts(), 1, "and nothing on the wire again")
+}
+
+/// A permit that can't be read says nothing of the write, so the call fails as an error, which the case takes as a write that may
+/// have landed. It is never sent, and never reads as refused.
+Method TestAPermitThatCannotBeReadThrows()
+{
+    Do ..SetMode("enabled")
+    Set c = ..PlannedCase(), write = ..Write(c.CaseId)
+    Do ..AnswerApplied()
+    Do ..Send(write, .result)
+    Set id = ..Permits().%Get(0).id, op = ##class(Shutter.Test.ShadowWire).Connector()
+    Set asked = ##class(Shutter.Msg.WardResult).%New(), thrown = "", failed = ""
+    Set location = ##class(%Dictionary.CompiledStorage).%OpenId("Shutter.Store.DispatchPermit||Default").DataLocation
+    Set kept = @location@(id), @location@(id) = "damaged"
+    Try {
+        Do ##class(Shutter.Util.RecoveryControl).AnsweredBefore(c.CaseId, write.OperationKey, asked)
+    } Catch ex {
+        Set thrown = ex.DisplayString()
+    }
+    Try {
+        Set sc = op.OnWardOperation(write, .result)
+        If $$$ISERR(sc) Set failed = $SYSTEM.Status.GetErrorText(sc)
+    } Catch ex {
+        Set failed = ex.DisplayString()
+    }
+    Set @location@(id) = kept
+    Do $$$AssertTrue(thrown [ "could not be read", "the check throws: " _ thrown)
+    Do $$$AssertEquals(asked.Outcome, "", "and gives no outcome")
+    Do $$$AssertNotEquals(failed, "", "the connector's call fails with it: " _ failed)
+    Do $$$AssertEquals(..Posts(), 1, "with nothing on the wire again")
 }
 
 }
