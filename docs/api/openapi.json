@@ -21932,7 +21932,236 @@
           "receivers": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "receiver": {
+                  "type": "string"
+                },
+                "namespace": {
+                  "type": "string"
+                },
+                "item": {
+                  "type": "string"
+                },
+                "feed": {
+                  "type": "string",
+                  "description": "The item in the watched namespace that the answers arrive at."
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "measure",
+                    "on"
+                  ]
+                },
+                "limitMinutes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "measuring",
+                    "judging",
+                    "cant_judge",
+                    "catching_up"
+                  ]
+                },
+                "why": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Why it can't judge, or waits, in a sentence's words."
+                },
+                "since": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "When the reading began; null before the first."
+                },
+                "types": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "description": "MSH-9's first two parts, such as ORM^O01."
+                      },
+                      "listed": {
+                        "type": "boolean",
+                        "description": "In the entry's types: the ones that are waited for."
+                      },
+                      "sent": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "description": "Messages the engine completed in the last 7 days."
+                      },
+                      "answered": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "description": "Those the application answered, refusals among them."
+                      },
+                      "refused": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "unanswered": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "p50Seconds": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "description": "Half of the answers came within this."
+                      },
+                      "p95Seconds": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "p99Seconds": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "maxSeconds": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "That this receiver does not answer the type: under 5% of 20 or more, after a day."
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "listed",
+                      "sent",
+                      "answered",
+                      "refused",
+                      "unanswered",
+                      "p50Seconds",
+                      "p95Seconds",
+                      "p99Seconds",
+                      "maxSeconds",
+                      "note"
+                    ]
+                  }
+                },
+                "unmatched": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "Answers of the last 7 days on the feed that name no message Shutter knows, or none at all."
+                },
+                "ambiguous": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "Answers that could be to more than one message or receiver: none is guessed."
+                },
+                "gone": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "Messages the site purged before their answer came."
+                },
+                "unreadable": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "unmatchedHeaders": {
+                  "type": "array",
+                  "maxItems": 10,
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The headers of the last ten such answers."
+                },
+                "suggestedLimitMinutes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "Twice the time in which 99 of 100 answers came, at least 30; null before 7 days and 100 answers. Shutter never sets it."
+                },
+                "secondAnswers": {
+                  "type": "object",
+                  "description": "The engine's warnings that it threw away a second answer on the item's own connection.",
+                  "properties": {
+                    "count": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "lastAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "canTell": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "False when the connection is closed after each message: then there is no warning to count."
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "lastAt",
+                    "canTell"
+                  ]
+                }
+              },
+              "required": [
+                "receiver",
+                "namespace",
+                "item",
+                "feed",
+                "mode",
+                "limitMinutes",
+                "state",
+                "why",
+                "since",
+                "types",
+                "unmatched",
+                "ambiguous",
+                "gone",
+                "unreadable",
+                "unmatchedHeaders",
+                "suggestedLimitMinutes",
+                "secondAnswers"
+              ]
             }
           }
         },
