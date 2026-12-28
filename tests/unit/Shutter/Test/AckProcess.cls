@@ -173,7 +173,8 @@ Method TestARefusalAfterAResubmitIsOneCase()
     Do ..FailedBefore(h, control)
     Do $$$AssertEquals(..Is(..Take(..Ack("AE", control, "Closed"), .problem)) _ "|" _ problem, "none|", "suspended still: the refusal is the one the case has")
     For run = 1, 2 {
-        Set h.Status = 9, h.TimeProcessed = $ZDATETIME($ZTIMESTAMP, 3, 1, 3 - run)
+        // Two times that differ whatever the clock says, written with two decimals and with one.
+        Set h.Status = 9, h.TimeProcessed = $ZDATETIME($ZTIMESTAMP, 3, 1) _ $SELECT(run = 1: ".25", 1: ".5")
         Do h.%Save()
         Set f = ..Take(..Ack("AE", control, "Closed"), .problem, .key)
         Do $$$AssertEquals(..Is(f) _ "|" _ problem, ..#ONE _ "|" _ h.%Id() _ "|ack_AE|", "taken since, run " _ run _ ": handed on")
