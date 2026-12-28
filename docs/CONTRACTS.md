@@ -3406,6 +3406,9 @@ PID, or a key with a blank authority holds it. Its answer: `{ "hold", "scope": "
   5. a newer body or a case's copy can't be read (`unreadable`).
   A merge that never passes through the watched namespace is not seen, and the card says so.
 
+Under either rule a newer message that a person recorded as typed in at the receiver (`handled_by_hand`, 21.9) counts as one that reached it, whatever its header
+reads and in `members` or not: "a newer message for identifier ... was typed in at the receiver by hand (control id ...)".
+
 **The approval.** `POST /outages/:id/approvals` (`Shutter_Approve`, the CSRF header, an `Idempotency-Key`) with `{
 "digest", "note", "version"?, "receiverChecked"? }`. 409 `wrong_state` unless the row is `offered` with `set.status`
 `computed` and something offered; 409 `not_approvable`; 409 `set_changed` with `currentDigest`; 409 `version_changed`
