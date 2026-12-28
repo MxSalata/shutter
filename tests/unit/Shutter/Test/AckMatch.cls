@@ -233,6 +233,28 @@ Method TestARefusalAfterAResubmitIsSaid()
     Do $$$AssertEquals(problem, "", "once")
 }
 
+/// Each refusal reads only what is new since the last: a body already read is not opened again, one that is replaced (Suspended
+/// Messages' Resubmit with an edited message) is, and what the lookback no longer reaches is forgotten.
+Method TestABodyIsReadOnce()
+{
+    Set m = "Shutter.Intake.AckMatch"
+    Set session = 999971000 + $RANDOM(900), control = "UTREAD" _ session
+    For i = 1:1:5 { Set h(i) = ..SentFor(control _ i, "UTPAT" _ i, session + i) }
+    Set found = $CLASSMETHOD(m, "FindSent", control _ 2, ..#RECEIVER, 5, , .opened)
+    Do $$$AssertEquals($SELECT($ISOBJECT(found): found.%Id(), 1: "") _ "|" _ $GET(opened), h(2).%Id() _ "|5", "the first look opens what the lookback reaches")
+    Set found = $CLASSMETHOD(m, "FindSent", control _ 4, ..#RECEIVER, 5, , .opened)
+    Do $$$AssertEquals($SELECT($ISOBJECT(found): found.%Id(), 1: "") _ "|" _ $GET(opened), h(4).%Id() _ "|0", "the next opens none")
+    Do $$$AssertEquals($ISOBJECT($CLASSMETHOD(m, "FindSent", control _ "none", ..#RECEIVER, 5, , .opened)) _ "|" _ $GET(opened), "0|0", "nor for one it does not find")
+    Set edited = ..SentFor(control _ "E", "UTPAT4", session + 6)
+    Set h(4).MessageBodyId = edited.MessageBodyId
+    Do h(4).%Save()
+    Do $$$AssertNotTrue($ISOBJECT($CLASSMETHOD(m, "FindSent", control _ 4, ..#RECEIVER, 5, , .opened)), "a header that carries another body now is not found by the old one's id")
+    Do $$$AssertEquals($GET(opened), 2, "the new header's body and the replaced one are read")
+    Set found = $CLASSMETHOD(m, "FindSent", control _ "E", ..#RECEIVER, 1, .other, .opened)
+    Do $$$AssertEquals($SELECT($ISOBJECT(found): found.%Id(), 1: "") _ "|" _ other _ "|" _ $GET(opened), edited.%Id() _ "||0", "and a shorter lookback reads less")
+    Do $$$AssertNotTrue($ISOBJECT($CLASSMETHOD(m, "FindSent", control _ 2, ..#RECEIVER, 1)), "an older one is beyond it")
+}
+
 /// Nothing said or counted on the test receiver is left for the next test.
 Method OnBeforeOneTest(testname As %String) As %Status
 {
