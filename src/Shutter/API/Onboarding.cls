@@ -7,7 +7,7 @@ Class Shutter.API.Onboarding
 {
 
 /// The options a plan or an apply takes (CONTRACTS 11.1), in the order the digest reads them.
-Parameter OPTIONS = "production,shutter_host,shutter_port,ssl_config,credential,receivers,alert_on_error,document_receivers";
+Parameter OPTIONS = "production,shutter_host,shutter_port,ssl_config,credential,receivers,alert_on_error,document_receivers,answer_feeds";
 
 /// The instance's own namespaces, never offered.
 Parameter SYSTEMNAMESPACES = "%SYS,HSCUSTOM,HSLIB,HSSYS,ENSLIB,ENSDEMO";
@@ -26,6 +26,13 @@ ClassMethod CleanOptions(options, Output problem As %String) As %DynamicObject
     Set it = options.%GetIterator()
     While it.%GetNext(.key, .value) {
         If '$LISTFIND(allowed, key) Set problem = "There is no option " _ key _ ", so nothing was read or changed" Quit
+        If key = "answer_feeds" {
+            // The one option that is an object: a service's name and its items, by commas.
+            Set problem = ##class(Shutter.Util.Onboard).FeedsProblem(options)
+            If problem '= "" Set problem = problem _ ". Nothing was read or changed" Quit
+            If value.%Size() > 0 Do clean.%Set(key, value)
+            Continue
+        }
         If $ISOBJECT(value) Set problem = "The option " _ key _ " must be a plain value, so nothing was read or changed" Quit
         If options.%GetTypeOf(key) = "boolean" { Do clean.%Set(key, value, "boolean") Continue }
         If (value '= "") Do clean.%Set(key, value)
@@ -40,7 +47,18 @@ ClassMethod Digest(plan As %DynamicObject, options As %DynamicObject) As %String
     Set allowed = $LISTFROMSTRING(..#OPTIONS)
     For i = 1:1:$LISTLENGTH(allowed) {
         Set key = $LIST(allowed, i)
-        If $ISOBJECT(options) && options.%IsDefined(key) Set text = text _ $CHAR(10) _ key _ "=" _ options.%Get(key)
+        Continue:'$ISOBJECT(options)
+        Continue:'options.%IsDefined(key)
+        Set value = options.%Get(key)
+        If $ISOBJECT(value) {
+            // By name, whatever order they were written in.
+            Kill feeds
+            Set it = value.%GetIterator()
+            While it.%GetNext(.feed, .items) { Set feeds(feed) = items }
+            Set value = "", feed = ""
+            For { Set feed = $ORDER(feeds(feed)) Quit:feed=""  Set value = value _ $CHAR(10) _ feed _ "=" _ feeds(feed) }
+        }
+        Set text = text _ $CHAR(10) _ key _ "=" _ value
     }
     Quit ##class(Shutter.Util.Digest).SHA256Hex(text)
 }

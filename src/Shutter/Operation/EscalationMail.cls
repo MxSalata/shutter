@@ -120,6 +120,42 @@ Method OnOutageMailSend(request As Shutter.Msg.OutageMailSend, Output response A
     Quit $$$OK
 }
 
+/// The class that knows a notice's rows.
+Parameter NOTICES = "Shutter.Util.Notices";
+
+/// A notice that no alert could carry (Shutter.Util.Notices): asked once more whether it may go, since what it is about may be over
+/// and shadow mode may be on; then sent, and the outcome told back, because the notice says on the page whether anybody was told.
+/// With no mail server it is written as an .eml file, as an outage's email is, and counts as not sent: a file tells nobody.
+Method OnNoticeSend(request As Shutter.Msg.NoticeSend, Output response As Ens.Response) As %Status
+{
+    Set response = ##class(Ens.Response).%New(), problem = ""
+    If '$CLASSMETHOD(..#NOTICES, "MayMail", request.Notice) Quit $$$OK
+    Try {
+        If ..Adapter.SMTPServer = "" {
+            Set path = ..WriteNamed("notice-" _ request.Notice _ "-" _ $TRANSLATE($ZDATETIME($ZTIMESTAMP, 8, 1), " :", "-") _ ".eml", request.ToAddr, request.Subject, request.Body)
+            Set problem = "Escalation Mail has no mail server set, so it was only written to a file: " _ path
+        } Else {
+            Set mail = ##class(%Net.MailMessage).%New()
+            Set mail.From = ..Sender(), mail.Subject = ##class(Shutter.Util.Mail).HeaderValue(request.Subject), mail.Charset = "UTF-8"
+            For i = 1:1:$LENGTH(request.ToAddr, ",") { Set a = ##class(Shutter.Util.Mail).HeaderValue($ZSTRIP($PIECE(request.ToAddr, ",", i), "<>W")) Do:a'="" mail.To.Insert(a) }
+            Do mail.TextData.Write(request.Body)
+            Set sc = ..Adapter.SendMail(mail, .failed), refused = $SELECT($ISOBJECT($GET(failed)): failed.Count(), 1: 0)
+            If $$$ISERR(sc) {
+                Set problem = "The mail server refused the email: its words are in the event log"
+                $$$LOGWARNING("Notice " _ request.Notice _ ": the mail server refused the email: " _ $SYSTEM.Status.GetErrorText(sc))
+            } ElseIf refused > 0 {
+                $$$LOGWARNING("Notice " _ request.Notice _ ": the mail server refused " _ refused _ " of its " _ mail.To.Count() _ " addresses")
+                If refused >= mail.To.Count() Set problem = "The mail server refused every address in the receiver's mail.to"
+            }
+        }
+    } Catch err {
+        Set problem = "The email could not be sent: " _ err.DisplayString()
+        $$$LOGWARNING("Notice " _ request.Notice _ ": the email was not sent: " _ err.DisplayString())
+    }
+    Do $CLASSMETHOD(..#NOTICES, "Mailed", request.Notice, problem)
+    Quit $$$OK
+}
+
 /// An .eml file named name in OutputFolder, with the same headers an escalation's file has.
 Method WriteNamed(name As %String, to As %String, subject As %String, body As %String) As %String
 {
@@ -227,6 +263,9 @@ XData MessageMap
   </MapItem>
   <MapItem MessageType="Shutter.Msg.OutageMailSend">
     <Method>OnOutageMailSend</Method>
+  </MapItem>
+  <MapItem MessageType="Shutter.Msg.NoticeSend">
+    <Method>OnNoticeSend</Method>
   </MapItem>
 </MapItems>
 }

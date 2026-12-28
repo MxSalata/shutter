@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The whole multi-namespace onboarding (docs/INSTALL.md section 9), played on a real instance, on stock classes.
 
-    python3 tests/e2e/onboard_check.py [--reuse] [--keep] [--port 52790] [--ctr onb-check] [--image IMAGE] [--module core] [--only ack|fanout]
+    python3 tests/e2e/onboard_check.py [--reuse] [--keep] [--port 52790] [--ctr onb-check] [--image IMAGE] [--module core] [--only ack|fanout|items]
 
 Starts a stock IRIS for Health image, installs Shutter without the demo in its own namespace, gives the instance hospital
 namespaces with their own productions already running (order comms and a LIMS, documents, a PAS, and two for the later sections), and onboards them with
@@ -11,10 +11,11 @@ namespaces stay apart; the Doctor reports each namespace; failures open cases wi
 receiver's API and a recovery reaches it; at that receiver, retrying for ever, Shutter writes nothing while the engine holds the
 message and the case closes when the engine delivers it; a reload keeps it; a message routed to two receivers opens a case for each, and the
 Doctor keeps what a refused forward and a later operation leave behind; a reply of each code is sent to a listener to see what
-completes, and an application NACK on its own feed opens a case; and _OnboardRemove takes the namespaces off again. It needs
+completes, and an application NACK on its own feed opens a case; the notice service and the process on an answer feed are planned,
+applied once and watched; and _OnboardRemove takes the namespaces off again. It needs
 Docker and no API key: no model is called. Run from the repository's root. --reuse keeps a running container and what it
 has (for repeating a later step while building it); --keep leaves the container; --module loads that folder of the repository
-(core, on 2026.2); --only plays one of the last two sections and stops. Exit status 1 when a check fails.
+(core, on 2026.2); --only plays one of the last three sections and stops. Exit status 1 when a check fails.
 """
 import argparse
 import http.cookiejar
@@ -40,7 +41,7 @@ ap.add_argument("--port", type=int, default=52790)
 ap.add_argument("--ctr", default="onb-check")
 ap.add_argument("--image", default="irishealth-community:2027.1.0AI.109.0")
 ap.add_argument("--module", default="")
-ap.add_argument("--only", choices=["ack", "fanout"])
+ap.add_argument("--only", choices=["ack", "fanout", "items"])
 args = ap.parse_args()
 CTR = args.ctr
 TARGET = f"{HOME}/pkg/{args.module}" if args.module else f"{HOME}/pkg"
@@ -620,6 +621,85 @@ Set sc=p.%Save() Set sc=p.SaveToClass() Set sc=##class(Ens.Director).UpdateProdu
     check("the Doctor reads removed, ok, no problems", w and w.get("removed") and w["problems"] == [] and w["ok"], w)
 
 
+def profile_edit(change):
+    code, prof = api("GET", "/site-profile")
+    body = prof["profile"]
+    change(body)
+    body["expectedVersion"] = prof["version"]
+    return api("PUT", "/site-profile", body)[0]
+
+
+def own_items():
+    """The two items a plan adds when they are asked for: the notice service, and the process on a feed of application answers."""
+    step("PATHOLOGY with notices on and an answer feed named: two items more, and nothing the second time")
+    a = apply_("PATHOLOGY")
+    check("PATHOLOGY is wired", a["ok"], a)
+    session("SHUTTER", f'Do ##class(Shutter.Setup).OnboardCredential("PATHOLOGY","shutter-fwd","{PW}")')
+    check("the profile turns notices on", profile_edit(lambda b: b.update(notices={"enabled": True})) == 200)
+    feeds = {"answer_feeds": {"LIMS Results In": "LIMS Out"}}
+    p = plan("PATHOLOGY")
+    check("notices alone: one item", [x["do"] for x in p["actions"]] == ["add_notice_service"], p["actions"])
+    check("its alerts reach the site's own consumer, so nothing is asked for them", not any("passes its alerts to nobody" in t for t in p["todo"]), p["todo"])
+    p = plan("PATHOLOGY", feeds)
+    check("and the feed: two", [x["do"] for x in p["actions"]] == ["add_notice_service", "add_answer_process"], p["actions"])
+    check("what the site sets at its own service is left for a person", any("LIMS Results In is yours" in t and "TargetConfigNames" in t and "IgnoreInboundAck off" in t for t in p["todo"]), p["todo"])
+    for bad in ('{"answer_feeds": "LIMS Results In"}', '{"answer_feeds": {"LIMS Results In": ["LIMS Out"]}}'):
+        r = raw("OnboardApply", "PATHOLOGY", bad)
+        check(f"refused, with nothing changed: {bad}", r["ok"] is False and "answer_feeds is an object" in r["error"] and r["changed"] == [], r)
+    for slip, word in (({"LIMS Results Inn": "LIMS Out"}, "no HL7 service"), ({"LIMS Results In": "LIMS Owt"}, "LIMS Owt")):
+        p = plan("PATHOLOGY", {"answer_feeds": slip})
+        check(f"a name that is not there is said, and its item left out: {slip}", [x["do"] for x in p["actions"]] == ["add_notice_service"] and any(word in w for w in p["warnings"]), p)
+    jobs_before = jobs("PATHOLOGY")
+    a = apply_("PATHOLOGY", feeds)
+    check("applied", a["ok"], a)
+    after = jobs("PATHOLOGY")
+    check("both run, and the production was not stopped", "Shutter Notices" in after and "Shutter LIMS Results In" in after and jobs_before.get("OrderComms In") == after.get("OrderComms In"), (jobs_before, after))
+    for name, options in (("the same options", feeds), ("none", None)):
+        again = apply_("PATHOLOGY", options)
+        check(f"a second apply with {name} has nothing to do", again["ok"] and again["changed"] == [], again)
+    w = watched("PATHOLOGY")
+    check("the Doctor: notices go to the site's own alerts", w["notices"] == {"route": "alert", "why": ""}, w["notices"])
+    check("and the process reads nothing until the service sends to it", not w["ok"] and any("sends to Shutter LIMS Results In" in x for x in w["problems"]), w["problems"])
+
+    def at_the_service(pairs):
+        lines = "\n".join(f'Set one="" For j=1:1:i.Settings.Count() If i.Settings.GetAt(j).Name="{n}" Set one=i.Settings.GetAt(j)\nIf \'$ISOBJECT(one) Set one=##class(Ens.Config.Setting).%New(),one.Target="Host",one.Name="{n}" Do i.Settings.Insert(one)\nSet one.Value="{v}"' for n, v in pairs)
+        out = session("PATHOLOGY", f'''Set p=##class(Ens.Config.Production).%OpenId("OnbPath.Production"),i=p.FindItemByConfigName("LIMS Results In")
+{lines}
+Set sc=p.%Save() Set:sc sc=p.SaveToClass() Set:sc sc=##class(Ens.Director).UpdateProduction(60) Write !,"[edit] ",$SELECT(sc:"ok",1:$SYSTEM.Status.GetErrorText(sc)),!''')
+        check(f"a person sets {', '.join(n for n, _ in pairs)}", "[edit] ok" in out, out[-600:])
+
+    at_the_service([("TargetConfigNames", "Shutter LIMS Results In")])
+    w = watched("PATHOLOGY")
+    check("named as a target, but the engine still drops the answers: it says which setting", len(w["answer_feeds"]) == 1 and w["answer_feeds"][0]["ignore_inbound_ack"] is True and any("IgnoreInboundAck is on for LIMS Results In" in x for x in w["problems"]), (w["answer_feeds"], w["problems"]))
+    at_the_service([("IgnoreInboundAck", "0"), ("AckMode", "Never")])
+    w = watched("PATHOLOGY")
+    check("set as the plan said, the Doctor has nothing to say", w["ok"] and w["problems"] == [] and w["answer_feeds"] == [{"item": "Shutter LIMS Results In", "service": "LIMS Results In", "receivers": "LIMS Out", "ack_mode": "Never", "note": "", "ignore_inbound_ack": False}], (w["answer_feeds"], w["problems"]))
+    p = plan("PATHOLOGY", feeds)
+    check("and the plan nothing to ask", p["actions"] == [] and not any("LIMS Results In" in t for t in p["todo"]), (p["actions"], p["todo"]))
+
+    step("An order the LIMS takes and its application refuses on that feed: the process hands it on, and it has a case")
+    seen = [c["caseId"] for c in api("GET", "/cases")[1].get("items", [])]
+    subprocess.Popen(["docker", "exec", CTR, "python3", "/tmp/onb_site/ack_listener.py", "7201", "/tmp/onb_site/ack-7201.log", "300"])
+    control = "FEED" + time.strftime("%H%M%S")
+    print(send(7101, hl7("orm", control), "feedorm"))
+    row = settle_statuses("PATHOLOGY", ("LIMS Out",), control, 60)
+    check("the listener takes it", row.get("LIMS Out", ("",))[0] == "Completed", row)
+    send(7102, ack_message("AE", control, "Test code not in the table"), "feedrefusal", 1)
+    hit = wait_case(lambda c: c["caseId"] not in seen and c.get("sourceNamespace") == "PATHOLOGY" and c.get("receiver") == "LIMS Out")
+    check("the refusal opens the case, at the receiver the option named", len(hit) == 1, hit)
+
+    step("ORDERS answers its feed with a process of its own: it is left alone, and the plan says so")
+    p = plan("ORDERS", {"answer_feeds": {"App ACK In": "Order App Out"}})
+    check("no process is planned there", not any(x["do"] == "add_answer_process" for x in p["actions"]) and any("App ACK Match (OnbAck.AckProcess) already, a process of your own" in w for w in p["warnings"]), (p["actions"], p["warnings"]))
+
+
+def own_items_gone(r):
+    """After PATHOLOGY's removal: both items went with it, and what a person set at the site's own service is said, not undone."""
+    after = jobs("PATHOLOGY")
+    check("the notice service and the answer process went too", all(any(name in x for x in r["removed"]) and name not in after for name in ("Shutter Notices", "Shutter LIMS Results In")), (r["removed"], after))
+    check("and it says that the site's service still names the process", any("LIMS Results In is yours and still names Shutter LIMS Results In" in x for x in r["kept"]), r["kept"])
+
+
 def finish():
     print(f"\n{passed} checks passed, {len(failed)} failed")
     for f in failed:
@@ -682,6 +762,12 @@ if args.only == "ack":
     finish()
 if args.only == "fanout":
     fan_out()
+    finish()
+if args.only == "items":
+    own_items()
+    removed = remove("PATHOLOGY", {"unmap": True})
+    check("the removal is ok", removed["ok"], removed)
+    own_items_gone(removed)
     finish()
 
 # ---- the plan ----
@@ -929,14 +1015,6 @@ same = obj("SHUTTER", '##class(Shutter.Setup).OnboardReceiverItem("Bed Mgmt Out"
 check("called again with the same values, it has nothing to do", same["ok"] and same["added"] == 0, same)
 
 
-def profile_edit(change):
-    code, prof = api("GET", "/site-profile")
-    body = prof["profile"]
-    change(body)
-    body["expectedVersion"] = prof["version"]
-    return api("PUT", "/site-profile", body)[0]
-
-
 step("FANOUT has an item named as a hand-written receiver with an API, which may be another system")
 by_hand = {"name": "Fan One", "system": "a system wired by hand", "category": "current_state", "tier": 2, "applies": "arrival_order", "resend_timestamp": "original", "cancels": False, "merges": False, "api": {"base": "/beds/api", "state": "/encounters/{encounter}", "receipt": "/receipts/{key}", "capabilities": "/capabilities", "operations": "/operations"}, "features": {"conditional_writes": True, "receipts": True, "history": True, "dry_run": True}}
 check("the entry is saved", profile_edit(lambda b: b["receivers"].append(by_hand)) == 200)
@@ -1120,6 +1198,9 @@ fan_out()
 # ---- what a completed message proves ----
 ack_levels()
 
+# ---- the items that are asked for ----
+own_items()
+
 # ---- taking a namespace off ----
 step("Taking the namespaces back off")
 r = raw("OnboardRemove", "PATHOLOGY", '{"credential": true')
@@ -1132,6 +1213,7 @@ after = jobs("PATHOLOGY")
 check("the items are gone and the production was not stopped", "Shutter Forwarder" not in after and after.get("OrderComms In") == jobs_before.get("OrderComms In") and "Site Alerts" not in after and "Ens.Alert" in after, after)
 alert = obj("SHUTTER", '##class(Shutter.Util.Onboard).Read("PATHOLOGY").alert.%ToJSON()')
 check("the site's own item has its name back", alert["class"] == "OnbSite.AlertLog", alert)
+own_items_gone(r)
 check("the drafts are gone from the profile", value("SHUTTER", '$ISOBJECT(##class(Shutter.Store.SiteProfile).Receiver("LIMS Out"))') == "0")
 check("a mapping stays while Shutter's messages do", any("mapping" in k for k in r["kept"]) and value("PATHOLOGY", '##class(%Dictionary.CompiledClass).%ExistsId("Shutter.Intake.Forward")') == "1", r["kept"])
 check("the cases stay", wait_case(lambda c: c.get("sourceNamespace") == "PATHOLOGY", 5) != [])
