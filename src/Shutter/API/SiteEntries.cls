@@ -172,17 +172,20 @@ ClassMethod Proof(id As %String) As %Status
     Quit ##class(Shutter.API.Dispatch).Json(result)
 }
 
-/// POST /site-entries/{id}/propose: {action: activate, retire or resume}. 409 no_proof without a passing, current proof.
+/// POST /site-entries/{id}/propose: {action: activate, retire or resume, version, digest, resumeChangesRead?}. 409 no_proof
+/// without a passing, current proof, and resume_change_unread, with resumeChanges, until resumeChangesRead names each
+/// receiver whose kind changed since the entry was suspended (CONTRACTS 21.11).
 ClassMethod Propose(id As %String) As %Status
 {
     Set body = ##class(Shutter.API.Dispatch).Body()
     // The version and digest the proposer read, always passed: missing or another is digest_mismatch.
-    Set code = ##class(Shutter.Catalogue.SiteEntry).Propose(id, ##class(Shutter.Util.Json).Str(body, "action"), ##class(Shutter.API.Dispatch).User(), "api", .entry, .detail, ##class(Shutter.Util.Json).Str(body, "version"), ##class(Shutter.Util.Json).Str(body, "digest"))
-    If code '= "" Quit ..Refuse(code, detail)
+    Set code = ##class(Shutter.Catalogue.SiteEntry).Propose(id, ##class(Shutter.Util.Json).Str(body, "action"), ##class(Shutter.API.Dispatch).User(), "api", .entry, .detail, ##class(Shutter.Util.Json).Str(body, "version"), ##class(Shutter.Util.Json).Str(body, "digest"), body.%Get("resumeChangesRead"), .extra)
+    If code '= "" Quit ..Refuse(code, detail, , extra)
     Quit ##class(Shutter.API.Dispatch).Json(entry.Describe(1))
 }
 
-/// POST /site-entries/{id}/approvals: {action, version, digest, decision, reason, safetyReference?}.
+/// POST /site-entries/{id}/approvals: {action, version, digest, decision, reason, safetyReference?, resumeChangesRead?}. An
+/// approval of a resumption is 409 resume_change_unread, with resumeChanges, as the proposal is, whatever the proposer read.
 ClassMethod Approve(id As %String) As %Status
 {
     // The public demo's roles approve plans, so they hold Shutter_Approve; they change nothing of the site (R16).

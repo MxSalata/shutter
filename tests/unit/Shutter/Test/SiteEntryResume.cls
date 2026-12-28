@@ -24,7 +24,10 @@ Method OnBeforeOneTest() As %Status
     Set row = ##class(Shutter.Store.SiteProfile).Row()
     Set ..SavedJson = $SELECT($ISOBJECT(row): row.Json, 1: ""), ..SavedVersion = $SELECT($ISOBJECT(row): row.Version, 1: 0)
     Kill row
-    Do ..StoredAt(..Save({"UT Kind Ward": "current_state", "UT Kind Records": "history_of_record"}), 60)
+    // The test goes no further without a version of its own: only those are ever changed or removed here.
+    Set version = ..Save({"UT Kind Ward": "current_state", "UT Kind Records": "history_of_record"})
+    If version <= ..SavedVersion Quit $$$ERROR($$$GeneralError, "The profile could not be saved with the test's receivers")
+    Do ..StoredAt(version, 60)
     Quit $$$OK
 }
 
@@ -72,11 +75,17 @@ Method Save(kinds As %DynamicObject) As %Integer
     Quit version
 }
 
-/// A stored version of the profile dated some minutes ago.
+/// A version of the profile this test stored, dated some minutes ago.
 Method StoredAt(version As %Integer, minutesAgo As %Integer)
 {
-    Set rs = ##class(%SQL.Statement).%ExecDirect(, "UPDATE Shutter_Store.SiteProfileVersion SET UpdatedAt = ? WHERE Version = ?", ##class(Shutter.Util.Time).FromNow(-60 * minutesAgo), version)
-    Do $$$AssertEquals(rs.%ROWCOUNT, 1, "version " _ version _ " of the profile dated " _ minutesAgo _ " minutes ago")
+    Do ..Update("Shutter_Store.SiteProfileVersion SET UpdatedAt = ? WHERE Version = ? AND Version > ?", ##class(Shutter.Util.Time).FromNow(-60 * minutesAgo), version, ..SavedVersion)
+}
+
+/// One stored row changed by SQL, which must find it.
+Method Update(what As %String, args...)
+{
+    Set rs = ##class(%SQL.Statement).%ExecDirect(, "UPDATE " _ what, args...)
+    Do $$$AssertEquals(rs.%SQLCODE _ "|" _ rs.%ROWCOUNT, "0|1", "one row changed: " _ what _ " " _ rs.%Message)
 }
 
 /// An active entry for the isolation ward whose pattern reads the receiver's kind, current_state, at any receiver or at
@@ -172,7 +181,7 @@ Method TestAChangedReceiverIsReadByBoth()
     Do $$$AssertEquals(..Propose(id, "resume", [(..#FIRST)], .changes, .detail), "", "naming the receiver read, the proposal goes: " _ detail)
     Do $$$AssertEquals(changes, "", "with nothing left to read")
     Set event = ..Event(id, "proposed")
-    Do $$$AssertTrue((event.text [ "Proposed: resume version 1") && (event.text [ (..#FIRST _ " (current_state to orders_results)")) && (event.text [ "read"), "the history says what the proposer read: " _ event.text)
+    Do $$$AssertTrue((event.text [ "Proposed: resume version 1") && (event.text [ (..#FIRST _ " (current_state to orders_results)")) && (event.text [ "Read what changed"), "the history says what the proposer read: " _ event.text)
     Do $$$AssertEquals(event.actor, "ut-author", "and who")
     // The approver: the proposer's reading is not carried over
     Do $$$AssertEquals(..Decide(id, , .changes, .detail), "resume_change_unread", "an approval that names nothing read is refused")
@@ -186,7 +195,7 @@ Method TestAChangedReceiverIsReadByBoth()
     Do $$$AssertEquals(changes, "", "with nothing left to read")
     Do $$$AssertEquals(##class(Shutter.Catalogue.SiteEntry).ById(id).State, "active", "and the entry applies again")
     Set event = ..Event(id, "approved")
-    Do $$$AssertTrue((event.text [ "Approved (resume): unit test") && (event.text [ (..#FIRST _ " (current_state to orders_results)")) && (event.text [ "read"), "the history says what the approver read: " _ event.text)
+    Do $$$AssertTrue((event.text [ "Approved (resume): unit test") && (event.text [ (..#FIRST _ " (current_state to orders_results)")) && (event.text [ "Read what changed"), "the history says what the approver read: " _ event.text)
     Do $$$AssertEquals(event.actor, "ut-approver", "and who")
 }
 
@@ -289,9 +298,9 @@ Method TestWhatCantBeToldIsReadToo()
     Set cant = [{"receiver": "", "from": "", "to": "", "change": "none"}].%ToJSON()
     Set id = ..SuspendedEntry()
     Set version = ##class(Shutter.Store.SiteProfile).Row().Version
-    Do ##class(%SQL.Statement).%ExecDirect(, "UPDATE Shutter_Store.SiteProfileVersion SET Json = 'not a profile' WHERE Version = ?", version)
+    Do ..Update("Shutter_Store.SiteProfileVersion SET Json = 'not a profile' WHERE Version = ? AND Version > ?", version, ..SavedVersion)
     Do $$$AssertEquals(..Changes(id, .known) _ known, cant _ "0", "a version that can't be read")
-    Do ##class(%SQL.Statement).%ExecDirect(, "UPDATE Shutter_Catalogue.SiteEntry SET SuspendedAt = '2020-01-01T00:00:00Z' WHERE EntryId = ?", id)
+    Do ..Update("Shutter_Catalogue.SiteEntry SET SuspendedAt = '2020-01-01T00:00:00Z' WHERE EntryId = ?", id)
     Do $$$AssertEquals(..Changes(id, .known) _ known, cant _ "0", "no version as old as the suspension")
     Do ..Proved(id, "resume")
     Do $$$AssertEquals(..Propose(id, "resume", , .changes, .detail), "resume_change_unread", "the proposal waits for a reading all the same")
@@ -315,7 +324,7 @@ Method TestTheSameSecondCountsAsSince()
     Set version = ##class(Shutter.Store.SiteProfile).Row().Version
     Set id = ..SuspendedEntry()
     Do $$$AssertEquals(..Changes(id), "[]", "a kind changed before the suspension is none of its changes")
-    Do ##class(%SQL.Statement).%ExecDirect(, "UPDATE Shutter_Catalogue.SiteEntry SET SuspendedAt = (SELECT UpdatedAt FROM Shutter_Store.SiteProfileVersion WHERE Version = ?) WHERE EntryId = ?", version, id)
+    Do ..Update("Shutter_Catalogue.SiteEntry SET SuspendedAt = (SELECT UpdatedAt FROM Shutter_Store.SiteProfileVersion WHERE Version = ?) WHERE EntryId = ?", version, id)
     Do $$$AssertEquals(..Changes(id), [{"receiver": (..#FIRST), "from": "current_state", "to": "orders_results", "change": "leaves"}].%ToJSON(), "in the same second it is one")
 }
 
@@ -354,7 +363,7 @@ Method TestAnEntrySetAsideStoppedWhenItWasSuspended()
     // Suspended half an hour ago, changed 20 minutes ago, set aside now
     Set version = ##class(Shutter.Store.SiteProfile).Row().Version
     Do ..StoredAt(version, 20)
-    Do ##class(%SQL.Statement).%ExecDirect(, "UPDATE Shutter_Catalogue.SiteEntryEvent SET At = ? WHERE EntryId = ? AND Kind = 'set_aside'", ##class(Shutter.Util.Time).FromNow(-1800), id)
+    Do ..Update("Shutter_Catalogue.SiteEntryEvent SET ""At"" = ? WHERE EntryId = ? AND Kind = 'set_aside'", ##class(Shutter.Util.Time).FromNow(-1800), id)
     Do $$$AssertEquals($CLASSMETHOD(site, "SetAside", id, "ut-admin", "set aside again", "terminal", .detail), "", "the suspended entry is set aside again: " _ detail)
     Do $$$AssertEquals(..Changes(id), expected, "what changed between the two is still listed")
     // Its row damaged and written again

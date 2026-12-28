@@ -79,6 +79,9 @@ Property UpdatedAt As %String(MAXLEN = 30);
 /// How long a match waits for a recheck another process is running, in seconds: longer than an approval holds the lock.
 Parameter RECHECKWAIT = 15;
 
+/// How many characters of an entry's history a list of changed receivers may take (an event holds 2,000).
+Parameter LISTWORDS = 700;
+
 // ---- reading ----
 
 /// The entry with this id, letter for letter: the column compares without regard to case, so "l1" would find L1, while
@@ -459,7 +462,11 @@ Method Describe(full As %Boolean = 0, ByRef all, ByRef recent) As %DynamicObject
     If ..ReviewJSON '= "" Set o.review = $CLASSMETHOD(json, "Parse", ..ReviewJSON, .sc)
     If ..EffectiveJSON '= "" Set o.effectivePattern = $CLASSMETHOD(json, "Parse", ..EffectiveJSON, .sc)
     If ..EffectiveScopeJSON '= "" Set o.effectiveScope = $CLASSMETHOD(json, "Parse", ..EffectiveScopeJSON, .sc)
-    If ..State = "suspended" Set o.suspended = {"by": (..SuspendedBy), "at": (..SuspendedAt), "reason": (..SuspendedReason)}
+    If ..State = "suspended" {
+        Set o.suspended = {"by": (..SuspendedBy), "at": (..SuspendedAt), "reason": (..SuspendedReason)}
+        // What a person reads before proposing or approving that it applies again (CONTRACTS 21.11)
+        Set o.resumeChanges = ..ResumeChanges($THIS)
+    }
     If $DATA(all) || $DATA(recent) {
         Do o.%Set("casesSent", +$GET(all(..EntryId)), "number"), o.%Set("casesSent30", +$GET(recent(..EntryId)), "number")
     } Else {
@@ -793,12 +800,14 @@ ClassMethod Prove(id As %String, action As %String, actor As %String, source As 
 /// made under the catalogue, profile, gate policy and release in force (409 no_proof otherwise). <var>version</var> and
 /// <var>digest</var> are the ones the proposer read: when they are passed (the route always passes them), either one
 /// missing or not the version the action is about is digest_mismatch, so nobody proposes a draft rewritten since they
-/// read it. A terminal caller that names no version leaves them out.
-ClassMethod Propose(id As %String, action As %String, actor As %String, source As %String, Output entry As Shutter.Catalogue.SiteEntry, Output detail As %String, version As %String, digest As %String) As %String
+/// read it. A terminal caller that names no version leaves them out. <var>read</var> is the body's resumeChangesRead: a
+/// resumption waits until it names every receiver whose kind changed since the suspension (ResumeRead), and
+/// <var>extra</var> then carries those changes.
+ClassMethod Propose(id As %String, action As %String, actor As %String, source As %String, Output entry As Shutter.Catalogue.SiteEntry, Output detail As %String, version As %String, digest As %String, read As %DynamicArray = "", Output extra As %DynamicObject) As %String
 {
-    Set detail = ""
+    Set detail = "", extra = {}
     If '..Lock() Quit "busy"
-    Set code = ""
+    Set code = "", holding = 0, readWords = ""
     Try {
         Set entry = ..Fresh(id)
         If '$ISOBJECT(entry) Set code = "not_found" Quit
@@ -824,10 +833,14 @@ ClassMethod Propose(id As %String, action As %String, actor As %String, source A
         If 'proof.Current() Set code = "no_proof", detail = "The proof is stale: the catalogue, the site profile, the gate's policy or the release changed since it ran. Run it again" Quit
         // The proposal and its event together, or neither.
         TSTART
+        If action = "resume" {
+            Set code = ..ResumeRead(entry, read, .holding, .readWords, .detail, extra)
+            If code '= "" TROLLBACK 1 Quit
+        }
         Set entry.ProposalAction = action, entry.ProposalVersion = v.Version, entry.ProposalDigest = v.Digest
         Set entry.ProposalBy = $EXTRACT(actor, 1, 160), entry.ProposalAt = ##class(Shutter.Util.Time).NowUTC(), entry.ProposalProofId = proof.%Id()
         $$$ThrowOnError(entry.Touch())
-        $$$ThrowOnError(##class(Shutter.Catalogue.SiteEntryEvent).Record(id, v.Version, "proposed", actor, source, "Proposed: " _ action _ " version " _ v.Version, v.Digest))
+        $$$ThrowOnError(##class(Shutter.Catalogue.SiteEntryEvent).Record(id, v.Version, "proposed", actor, source, "Proposed: " _ action _ " version " _ v.Version _ readWords, v.Digest))
         TCOMMIT
     } Catch ex {
         If $TLEVEL > 0 TROLLBACK
@@ -837,6 +850,7 @@ ClassMethod Propose(id As %String, action As %String, actor As %String, source A
             Try { Do entry.%Reload() } Catch reload { }
         }
     }
+    If holding LOCK -^Shutter.SiteProfile#"S"
     Do ..Unlock()
     Quit code
 }
@@ -896,25 +910,12 @@ ClassMethod ActiveReads(condition As %String) As %Boolean
 /// and the fixtures' stored cases as the recheck reads them (SiteEntryProof.Replay): no recheck is run for it.
 ClassMethod KindChanges(before As %DynamicObject, after As %DynamicObject) As %DynamicArray
 {
-    Set out = [], json = "Shutter.Util.Json", sp = "Shutter.Store.SiteProfile"
+    Set out = [], json = "Shutter.Util.Json"
     // The receivers whose kind the save changes, in order
-    Set n = 0
-    For which = 1, 2 {
-        Set p = $SELECT(which = 1: after, 1: before)
-        Set list = $SELECT($ISOBJECT(p): p.%Get("receivers"), 1: "")
-        Continue:'$ISOBJECT(list)
-        Continue:'list.%IsA("%Library.DynamicArray")
-        Set iter = list.%GetIterator()
-        While iter.%GetNext(, .r) {
-            Continue:'$ISOBJECT(r)
-            Continue:'r.%IsA("%Library.DynamicObject")
-            Set name = $CLASSMETHOD(json, "Str", r, "name")
-            Continue:(name = "")
-            Continue:$DATA(seen(name))
-            Set seen(name) = ""
-            Set from = $CLASSMETHOD(sp, "CategoryOf", before, name), to = $CLASSMETHOD(sp, "CategoryOf", after, name)
-            If from '= to Set n = n + 1, changed(n) = $LISTBUILD(name, from, to), index(name) = n
-        }
+    Set n = 0, count = ..ReceiverKinds(before, after, .kinds)
+    For i = 1:1:count {
+        Continue:($LIST(kinds(i), 2) = $LIST(kinds(i), 3))
+        Set n = n + 1, changed(n) = kinds(i), index($LIST(kinds(i), 1)) = n
     }
     If n = 0 Quit out
     Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT ID, EntryId FROM Shutter_Catalogue.SiteEntry WHERE State = 'active' ORDER BY ID")
@@ -934,9 +935,6 @@ ClassMethod KindChanges(before As %DynamicObject, after As %DynamicObject) As %D
                 Continue
             }
             Continue:'pattern.%IsDefined("receiver_category")
-            Set allowed = pattern.%Get("receiver_category"), scope = held.%Get("scope")
-            Set receivers = $SELECT($ISOBJECT(scope) && scope.%IsA("%Library.DynamicObject"): scope.%Get("receiver"), 1: "")
-            Set scoped = $ISOBJECT(scope) && scope.%IsA("%Library.DynamicObject") && scope.%IsDefined("receiver")
             // The entry's own matching fixtures, as the recheck after the save reads them (R14): a stored case of a receiver
             // this save changes, whose frozen kind is not the one the profile sent gives it, has receiver_category dropped.
             Kill wide
@@ -968,16 +966,52 @@ ClassMethod KindChanges(before As %DynamicObject, after As %DynamicObject) As %D
             }
             For i = 1:1:n {
                 Set name = $LIST(changed(i), 1), from = $LIST(changed(i), 2), to = $LIST(changed(i), 3)
-                Continue:(scoped && '..Among(receivers, name))
-                Set was = ..Among(allowed, from), now = ..Among(allowed, to)
-                Continue:(was = now)
-                Do out.%Push({"entry": (id), "title": ($CLASSMETHOD(json, "Str", held, "title")), "receiver": (name), "from": (from), "to": (to), "change": ($SELECT(was: "leaves", 1: "enters"))})
+                Set change = ..KindEffect(held, name, from, to)
+                Continue:(change = "none")
+                Do out.%Push({"entry": (id), "title": ($CLASSMETHOD(json, "Str", held, "title")), "receiver": (name), "from": (from), "to": (to), "change": (change)})
             }
         }
     } Catch ex {
         Do out.%Push({"entry": "", "title": "", "receiver": "", "from": "", "to": "", "change": "unread"})
     }
     Quit out
+}
+
+/// Every receiver either of two profiles names, with its kind in each as the matcher reads it (SiteProfile.CategoryOf):
+/// kinds(n) = $LISTBUILD(name, kind before, kind after, named before, named after), in the order of <var>after</var>, then
+/// those only <var>before</var> names. Returns how many there are. KindChanges and ResumeChanges both read this.
+ClassMethod ReceiverKinds(before As %DynamicObject, after As %DynamicObject, Output kinds) As %Integer [ Private ]
+{
+    Kill kinds
+    Set n = 0, sp = "Shutter.Store.SiteProfile"
+    For which = 1, 2 {
+        Set p = $SELECT(which = 1: after, 1: before)
+        Set list = $SELECT($ISOBJECT(p): p.%Get("receivers"), 1: "")
+        Continue:'$ISOBJECT(list)
+        Continue:'list.%IsA("%Library.DynamicArray")
+        Set iter = list.%GetIterator()
+        While iter.%GetNext(, .r) {
+            Continue:'$ISOBJECT(r)
+            Continue:'r.%IsA("%Library.DynamicObject")
+            Set name = ##class(Shutter.Util.Json).Str(r, "name")
+            Continue:(name = "")
+            If '$DATA(at(name)) Set n = n + 1, at(name) = n, kinds(n) = $LISTBUILD(name, $CLASSMETHOD(sp, "CategoryOf", before, name), $CLASSMETHOD(sp, "CategoryOf", after, name), 0, 0)
+            Set $LIST(kinds(at(name)), $SELECT(which = 1: 5, 1: 4)) = 1
+        }
+    }
+    Quit n
+}
+
+/// What a receiver's change of kind does to an entry matched as <var>held</var> (InForce): leaves when the receiver's
+/// cases were in its pattern and are not now, enters for the other way round, and none when its pattern reads no kind or
+/// reads both the same way, or its scope names receivers and not this one. KindChanges and ResumeChanges both ask this.
+ClassMethod KindEffect(held As %DynamicObject, receiver As %String, from As %String, to As %String) As %String [ Private ]
+{
+    Set pattern = held.%Get("pattern"), scope = held.%Get("scope")
+    If 'pattern.%IsDefined("receiver_category") Quit "none"
+    If $ISOBJECT(scope) && scope.%IsA("%Library.DynamicObject") && scope.%IsDefined("receiver") && '..Among(scope.%Get("receiver"), receiver) Quit "none"
+    Set was = ..Among(pattern.%Get("receiver_category"), from), now = ..Among(pattern.%Get("receiver_category"), to)
+    Quit $SELECT(was = now: "none", was: "leaves", 1: "enters")
 }
 
 /// Whether a pattern's or a scope's value (a list of values, or one) holds this one, compared as the matcher compares.
@@ -1021,6 +1055,103 @@ ClassMethod KindChangeRefusal(changes As %DynamicArray, read As %DynamicArray) A
     Quit "This save changes a receiver's kind that one of the site's own active entries reads (receiver_category): " _ words _ ". Send kindChangesRead with the id of each entry once a person has read what the save does to it (CONTRACTS 6.8, R19)"
 }
 
+/// What changed at the site's receivers since a suspended entry stopped applying (CONTRACTS 21.11), which nobody was
+/// asked to read at the time: KindChanges is about active entries only. Each receiver whose kind now is another than in
+/// the profile in force then, or that only one of the two profiles names, is {receiver, from, to, change}: from is empty
+/// for one added since and to for one removed, and change is what it does to the entry as it is matched now (KindEffect,
+/// which reads a receiver the profile doesn't name as the matcher does, current_state). A kind changed and changed back
+/// is no change. The profile in force then is the newest version stored before the entry stopped applying (StoppedAt);
+/// one stored in the same second counts as made since, so that a change is read twice rather than missed.
+///
+/// <var>known</var> is 0 when none of this can be told: there is no such version, or it or the entry's own pattern can't
+/// be read. The answer is then one item with an empty receiver, which a person acknowledges by an empty name.
+ClassMethod ResumeChanges(entry As Shutter.Catalogue.SiteEntry, Output known As %Boolean) As %DynamicArray
+{
+    Set known = 0, out = []
+    Try {
+        Set at = entry.StoppedAt(), text = ""
+        If at '= "" {
+            &sql(SELECT TOP 1 Json INTO :text FROM Shutter_Store.SiteProfileVersion WHERE UpdatedAt < :at ORDER BY Version DESC)
+            If SQLCODE '= 0 Set text = ""
+        }
+        Set before = $SELECT(text = "": "", 1: ##class(Shutter.Util.Json).Parse(text, .sc))
+        Set v = ##class(Shutter.Catalogue.SiteEntryVersion).Find(entry.EntryId, entry.ActiveVersion)
+        Set content = $SELECT($ISOBJECT(v): v.Content(), 1: ""), held = $SELECT($ISOBJECT(content): entry.InForce(content, .problem), 1: "")
+        Set pattern = $SELECT($ISOBJECT(held): held.%Get("pattern"), 1: "")
+        If $ISOBJECT(before) && before.%IsA("%Library.DynamicObject") && $ISOBJECT(pattern) && pattern.%IsA("%Library.DynamicObject") {
+            Set count = ..ReceiverKinds(before, ##class(Shutter.Store.SiteProfile).Current(), .kinds)
+            For i = 1:1:count {
+                Set $LISTBUILD(name, from, to, was, is) = kinds(i)
+                Continue:((from = to) && (was = is))
+                Do out.%Push({"receiver": (name), "from": ($SELECT(was: from, 1: "")), "to": ($SELECT(is: to, 1: "")), "change": (..KindEffect(held, name, from, to))})
+            }
+            Set known = 1
+        }
+    } Catch ex {
+        Set known = 0
+    }
+    If 'known Set out = [{"receiver": "", "from": "", "to": "", "change": "none"}]
+    Quit out
+}
+
+/// When a suspended entry stopped applying: the first suspension or setting aside in its history since it last began to
+/// apply, or SuspendedAt where that is earlier or the history has none. SuspendedAt alone would lose what changed before
+/// an administrator set aside an entry already suspended, and a damaged row written again has no other time than that.
+Method StoppedAt() As %String [ Private ]
+{
+    Set id = ..EntryId, at = ..SuspendedAt, first = ""
+    &sql(SELECT TOP 1 "At" INTO :first FROM Shutter_Catalogue.SiteEntryEvent WHERE EntryId = :id AND Kind IN ('suspended', 'set_aside') AND ID > (SELECT NVL(MAX(ID), 0) FROM Shutter_Catalogue.SiteEntryEvent WHERE EntryId = :id AND Kind IN ('activated', 'resumed')) ORDER BY ID)
+    If (SQLCODE = 0) && (first '= "") && ((at = "") || (at ] first)) Quit first
+    Quit at
+}
+
+/// Whether the person deciding to resume an entry has read what changed since it stopped applying: "" when nothing did or
+/// <var>read</var> (the body's resumeChangesRead) names every receiver of ResumeChanges, by its exact name, with what
+/// they read in <var>words</var> for the entry's history; else resume_change_unread, with every change in
+/// <var>extra</var>.resumeChanges; or busy. Only a list counts, and in it only strings, so neither a field left out nor a
+/// null is ever taken for the empty name that acknowledges what can't be told. Asked inside the transaction that moves
+/// the entry. The profile is read under its own lock, shared, which the caller lets go after its commit when
+/// <var>holding</var> is 1: no save lands between what the person was asked about and the entry applying again.
+ClassMethod ResumeRead(entry As Shutter.Catalogue.SiteEntry, read As %DynamicArray, Output holding As %Boolean, Output words As %String, Output detail As %String, extra As %DynamicObject) As %String [ Private ]
+{
+    Set holding = 0, words = "", detail = ""
+    LOCK +^Shutter.SiteProfile#"S":5
+    If '$TEST Set detail = "The site profile is being written by someone else; try again" Quit "busy"
+    Set holding = 1, changes = ..ResumeChanges(entry, .known)
+    If changes.%Size() = 0 Quit ""
+    Set unread = [], iter = changes.%GetIterator()
+    While iter.%GetNext(, .item) { If '..Named(read, item.receiver) Do unread.%Push(item) }
+    If unread.%Size() = 0 Set words = $SELECT(known: ". Read what changed since the suspension: ", 1: ". Read that what changed since the suspension can't be told: ") _ ..ResumeWords(changes) Quit ""
+    Set extra.resumeChanges = changes
+    Set detail = $SELECT(known: "The site profile changed since " _ entry.EntryId _ " was suspended, and a person has not read: " _ ..ResumeWords(unread) _ ". Send resumeChangesRead with the name of each receiver", 1: "What changed at the site's receivers since " _ entry.EntryId _ " was suspended can't be told: " _ ..ResumeWords(unread) _ ". Send resumeChangesRead with an empty name") _ " once a person has read this (CONTRACTS 21.11)"
+    Quit "resume_change_unread"
+}
+
+/// Whether a body's resumeChangesRead names this receiver, letter for letter.
+ClassMethod Named(read, receiver As %String) As %Boolean [ Private ]
+{
+    If '$ISOBJECT(read) Quit 0
+    If 'read.%IsA("%Library.DynamicArray") Quit 0
+    Set iter = read.%GetIterator()
+    While iter.%GetNext(, .name, .type) { If (type = "string") && (name = receiver) Return 1 }
+    Quit 0
+}
+
+/// The changes of ResumeChanges in words, for the refusal and the entry's history: as many as <var>LISTWORDS</var>
+/// characters hold, then how many more there are.
+ClassMethod ResumeWords(changes As %DynamicArray) As %String [ Private ]
+{
+    Set out = "", iter = changes.%GetIterator(), left = changes.%Size()
+    While iter.%GetNext(, .item) {
+        If item.receiver = "" Return "the site profile in force then can't be found or read"
+        Set kinds = $SELECT(item.from = "": "added, " _ item.to, item.to = "": "removed, was " _ item.from, 1: item.from _ " to " _ item.to)
+        Set one = item.receiver _ " (" _ kinds _ ") " _ $CASE(item.change, "leaves": "leaves the entry's pattern", "enters": "comes into the entry's pattern", : "changes nothing for the entry")
+        If ($LENGTH(out) + $LENGTH(one)) > ..#LISTWORDS Return out _ $SELECT(out = "": "", 1: " and ") _ left _ $SELECT(out = "": " receivers", 1: " more")
+        Set out = out _ $SELECT(out = "": "", 1: "; ") _ one, left = left - 1
+    }
+    Quit out
+}
+
 /// The proof an approval of the open proposal stands on, or "": the proposal's own while it passed and is current, else
 /// the newest one a person ran of the same digest and action since, when that one passed and is current (the author
 /// proved again after the catalogue, the profile, the gate's policy or the release changed). Decide reruns this proof;
@@ -1060,7 +1191,9 @@ Method InForce(content As %DynamicObject, Output problem As %String) As %Dynamic
 /// safetyReference?}: the action, version and digest are the ones the approver read. On approve the proof is run again
 /// (P1 and P2) and must answer as the proposal's did; then the change is made, the generation raised and the events
 /// written, all or nothing. <var>extra</var> carries waitingPlans, the open cases whose plan was made under the old
-/// catalogue version (none of them completes under it), and the new catalogueVersion.
+/// catalogue version (none of them completes under it), and the new catalogueVersion. An approval of a resumption also
+/// waits until the body's resumeChangesRead names every receiver whose kind changed since the suspension (ResumeRead,
+/// CONTRACTS 21.11), read anew for this person: what the proposer read is not carried over.
 ClassMethod Decide(id As %String, body As %DynamicObject, actor As %String, source As %String, Output entry As Shutter.Catalogue.SiteEntry, Output detail As %String, Output extra As %DynamicObject) As %String
 {
     Set json = "Shutter.Util.Json", detail = "", extra = {}
@@ -1068,7 +1201,7 @@ ClassMethod Decide(id As %String, body As %DynamicObject, actor As %String, sour
     If (decision '= "approve") && (decision '= "reject") Set detail = "decision is approve or reject" Quit "bad_request"
     If reason = "" Set detail = "A reason is required" Quit "bad_request"
     If '..Lock() Quit "busy"
-    Set code = ""
+    Set code = "", holding = 0, readWords = ""
     Try {
         Set entry = ..Fresh(id)
         If '$ISOBJECT(entry) Set code = "not_found" Quit
@@ -1123,6 +1256,10 @@ ClassMethod Decide(id As %String, body As %DynamicObject, actor As %String, sour
         Set before = ##class(Shutter.Catalogue.Entry).CatalogueVersion()
         Set now = ##class(Shutter.Util.Time).NowUTC()
         TSTART
+        If action = "resume" {
+            Set code = ..ResumeRead(entry, body.%Get("resumeChangesRead"), .holding, .readWords, .detail, extra)
+            If code '= "" TROLLBACK 1 Quit
+        }
         If action = "activate" {
             Set v.Status = "approved", v.ApprovedBy = $EXTRACT(actor, 1, 160), v.ApprovedAt = now, v.Reason = $EXTRACT(reason, 1, 1000)
             Set v.SafetyReference = $EXTRACT($ZSTRIP(##class(Shutter.Util.ModelView).Clean($CLASSMETHOD(json, "Str", body, "safetyReference")), "<>W"), 1, 300)
@@ -1144,7 +1281,7 @@ ClassMethod Decide(id As %String, body As %DynamicObject, actor As %String, sour
         $$$ThrowOnError(entry.Touch())
         Set generation = $INCREMENT(^Shutter.Catalogue.Site("generation"))
         Set words = $SELECT(alone: " The same person proposed it or wrote the version, and approved it: the two-person rule is lifted.", 1: "")
-        $$$ThrowOnError(##class(Shutter.Catalogue.SiteEntryEvent).Record(id, v.Version, "approved", actor, source, "Approved (" _ action _ "): " _ reason _ words, v.Digest))
+        $$$ThrowOnError(##class(Shutter.Catalogue.SiteEntryEvent).Record(id, v.Version, "approved", actor, source, "Approved (" _ action _ "): " _ $SELECT(readWords = "": reason, 1: $EXTRACT(reason, 1, 1000)) _ words _ readWords, v.Digest))
         $$$ThrowOnError(##class(Shutter.Catalogue.SiteEntryEvent).Record(id, v.Version, $CASE(action, "activate": "activated", "retire": "retired", : "resumed"), actor, source, "Version " _ v.Version _ " " _ $CASE(action, "activate": "is active", "retire": "is retired", : "applies again") _ "; catalogue generation " _ generation, "proof:" _ proofNow.%Id()))
         TCOMMIT
         Do extra.%Set("waitingPlans", ..WaitingPlans(before), "number")
@@ -1157,6 +1294,7 @@ ClassMethod Decide(id As %String, body As %DynamicObject, actor As %String, sour
             Try { Do entry.%Reload() } Catch reload { }
         }
     }
+    If holding LOCK -^Shutter.SiteProfile#"S"
     Do ..Unlock()
     Quit code
 }
