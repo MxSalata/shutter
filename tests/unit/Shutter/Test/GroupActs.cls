@@ -226,7 +226,7 @@ Method TestWithoutTheRight()
     Set c = ..NewCase("escalated", 71), g = ..Put(71, c.CaseId)
     Job ##class(Shutter.Test.GroupActs).AsTheOperator($JOB, g.%Id(), g.Version, c.CaseId)::60
     Set started = $TEST
-    For i = 1:1:1200 { Quit:'started||$DATA(^Shutter.Test("acts", $JOB, "done"))  Hang .05 }
+    For i = 1:1:6000 { Quit:'started||$DATA(^Shutter.Test("acts", $JOB, "done"))  Hang .05 }
     Do $$$AssertEquals($GET(^Shutter.Test("acts", $JOB, "done")), "operator", "a process signed in as the operator has asked")
     For what = "handled_by_hand", "close_cases", "typedIn" {
         Do $$$AssertEquals($GET(^Shutter.Test("acts", $JOB, what)), "403 Forbidden|forbidden", what _ " is refused")

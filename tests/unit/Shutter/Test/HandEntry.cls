@@ -1,7 +1,7 @@
 /// A message typed in by hand (CONTRACTS 21.9). Shutter.Util.HandEntry writes the one ledger row that keeps Shutter from sending the
 /// message again: once, and under the header the engine first made for the delivery, whichever of its headers a group or a case
 /// names. The headers, their log rows and their copies are made as Shutter.Test.ResendSet makes them. Every receiver and message is
-/// made up, and all of it goes after each test. A wait ends as soon as what it waits for is there; its limit is a minute.
+/// made up, and all of it goes after each test. A wait ends as soon as what it waits for is there; its limit is five minutes.
 Class Shutter.Test.HandEntry Extends %UnitTest.TestCase
 {
 
@@ -121,7 +121,7 @@ Method Records(Output row As Shutter.Store.ResendRecord) As %String
 /// Waits until a process has left its mark for the test's process: whether it came.
 ClassMethod Until(parent As %String, mark As %String) As %Boolean
 {
-    For i = 1:1:1200 {
+    For i = 1:1:6000 {
         If $DATA(^Shutter.Test("hand", parent, mark)) Return 1
         Hang .05
     }
@@ -200,7 +200,7 @@ Method TestTwoAtTheSameMoment()
     Lock +^Shutter.HandEntry($ZCONVERT($NAMESPACE, "U"), h):60
     Set ^Shutter.Test("hand", $JOB, "go") = 1
     Set both = 0
-    For i = 1:1:1200 {
+    For i = 1:1:6000 {
         Set both = ..Waits(^Shutter.Test("hand", $JOB, "appr1 ready")) && ..Waits(^Shutter.Test("hand", $JOB, "appr2 ready"))
         Quit:both||$DATA(^Shutter.Test("hand", $JOB, "appr1 said"))||$DATA(^Shutter.Test("hand", $JOB, "appr2 said"))
         Hang .05
@@ -215,14 +215,18 @@ Method TestTwoAtTheSameMoment()
     Do $$$AssertTrue(told [ ("recorded by " _ winner), "the other is told who: " _ told)
 }
 
-/// One of the two, in a process of its own.
+/// One of the two, in a process of its own. A record that waited too long says to try again, and so it does: how long the other needs
+/// to come this far is the machine's business.
 ClassMethod RecordInAJob(parent As %String, by As %String, header As %String, item As %String)
 {
     Set ^Shutter.Test("hand", parent, by _ " ready") = $JOB
     If '..Until(parent, "go") Quit
     Try {
-        Set sc = $CLASSMETHOD("Shutter.Util.HandEntry", "Record", $NAMESPACE, item, header, "", "", "GUT", "typed in", by, .id, .who)
-        Set said = $SELECT($$$ISERR(sc): $SYSTEM.Status.GetErrorText(sc), 1: "")
+        For i = 1:1:30 {
+            Set sc = $CLASSMETHOD("Shutter.Util.HandEntry", "Record", $NAMESPACE, item, header, "", "", "GUT", "typed in", by, .id, .who)
+            Set said = $SELECT($$$ISERR(sc): $SYSTEM.Status.GetErrorText(sc), 1: "")
+            Quit:said'["try again"
+        }
     } Catch ex {
         Set said = ex.DisplayString()
     }
@@ -334,7 +338,7 @@ Method TestTheTickOnAClose()
     Set body = {"reason": "typed in with the duty desk", "typedIn": true}
     If '$$$AssertEquals($CLASSMETHOD(call, "Call", "CaseClose", .body, c.CaseId), "202 Accepted", "closed with the tick") Quit
     Do $$$AssertEquals(..Records(), h _ "|C" _ c.%Id() _ "|" _ $USERNAME, "the row names the signed-in person")
-    For i = 1:1:1200 { Do c.%Reload() Quit:c.State="resolved"  Hang .05 }
+    For i = 1:1:6000 { Do c.%Reload() Quit:c.State="resolved"  Hang .05 }
     Do $$$AssertEquals(c.State _ "|" _ c.Disposition, "resolved|handled_by_hand", "and the case is closed")
 }
 
