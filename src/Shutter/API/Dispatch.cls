@@ -1495,11 +1495,13 @@ ClassMethod CaseClose(caseId As %String) As %Status
     Set msg = ##class(Shutter.Msg.CaseClose).%New()
     Set msg.CaseId = caseId, msg.Reason = reason, msg.Actor = ..User()
     If expected '= "" Set msg.ExpectedVersion = +expected
+    // A failure from here on leaves that record, and the answer says so.
+    Set kept = $SELECT(typedIn: ". The record that the data was typed in was made and stays: close the case without the tick", 1: "")
     Set sc = ##class(Ens.Director).CreateBusinessService("Shutter API", .service)
-    If $$$ISERR(sc) || '$ISOBJECT(service) Quit ..Fail("503 Service Unavailable", "no_service", "The API service is not running: " _ $SYSTEM.Status.GetErrorText(sc))
+    If $$$ISERR(sc) || '$ISOBJECT(service) Quit ..Fail("503 Service Unavailable", "no_service", "The API service is not running: " _ $SYSTEM.Status.GetErrorText(sc) _ kept)
     Set service.Target = "Case Workflow", service.Async = 1
     Set sc = service.ProcessInput(msg)
-    If $$$ISERR(sc) Quit ..Fail("503 Service Unavailable", "not_queued", "The case could not be closed: " _ $SYSTEM.Status.GetErrorText(sc))
+    If $$$ISERR(sc) Quit ..Fail("503 Service Unavailable", "not_queued", "The case could not be closed: " _ $SYSTEM.Status.GetErrorText(sc) _ kept)
     Set reply = {}
     Set reply.caseId = caseId, reply.state = "closing", reply.requestedBy = ..User(), reply.reason = reason
     Set text = reply.%ToJSON()

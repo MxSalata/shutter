@@ -9102,8 +9102,8 @@
         "tags": [
           "groups"
         ],
-        "summary": "Close a group",
-        "description": "A close records the reason and the person, the signed-in user; it changes no case and sends nothing. Needs Shutter_Approve. A change: send X-Requested-With: Shutter. An Idempotency-Key replays the first reply.\n\nCONTRACTS 21.4.",
+        "summary": "Act on a group, or on one of its messages",
+        "description": "close records the reason and the person, the signed-in user; it changes no case. close_cases asks for the linked cases that are escalated, blocked or failed to be closed by hand, the oldest 200 a call, never one that waits for an approval. handled_by_hand records that one message was typed in at the receiving system, so Shutter does not send it again, and closes its cases. Nothing here sends a message. Needs Shutter_Approve. A change: send X-Requested-With: Shutter. An Idempotency-Key replays the first reply.\n\nCONTRACTS 21.4.",
         "x-contract": "docs/CONTRACTS.md section 21.4",
         "x-required-resource": "Shutter_Approve",
         "x-writes": true,
@@ -9143,17 +9143,17 @@
         },
         "responses": {
           "200": {
-            "description": "The group as it is now.",
+            "description": "The group as it is now, with what the act did.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Group"
+                  "$ref": "#/components/schemas/GroupActed"
                 }
               }
             }
           },
           "400": {
-            "description": "Bad request. bad_request: act must be one the group lists, with its version and a reason of 1 to 1,000 characters.",
+            "description": "Bad request. bad_request: act must be one the group lists, with its version and a reason or a note of 1 to 1,000 characters.",
             "x-error-codes": [
               "bad_request"
             ],
@@ -9166,7 +9166,7 @@
                   "bad_request": {
                     "value": {
                       "error": "bad_request",
-                      "detail": "act must be one the group lists, with its version and a reason of 1 to 1,000 characters"
+                      "detail": "act must be one the group lists, with its version and a reason or a note of 1 to 1,000 characters"
                     }
                   }
                 }
@@ -9244,10 +9244,11 @@
             }
           },
           "409": {
-            "description": "Conflict. version_changed: The group has moved on: read it again (with currentVersion).; wrong_state: The group is closed.; idempotency_key_reused: The key was used with another body.",
+            "description": "Conflict. version_changed: The group has moved on: read it again (with currentVersion).; wrong_state: The group is closed, or the message has ended in it or was recorded before, with who and when.; not_offered: The group does not say which item its messages go through.; idempotency_key_reused: The key was used with another body.",
             "x-error-codes": [
               "version_changed",
               "wrong_state",
+              "not_offered",
               "idempotency_key_reused"
             ],
             "content": {
@@ -9265,7 +9266,13 @@
                   "wrong_state": {
                     "value": {
                       "error": "wrong_state",
-                      "detail": "The group is closed"
+                      "detail": "The group is closed, or the message has ended in it or was recorded before, with who and when"
+                    }
+                  },
+                  "not_offered": {
+                    "value": {
+                      "error": "not_offered",
+                      "detail": "The group does not say which item its messages go through"
                     }
                   },
                   "idempotency_key_reused": {
@@ -21839,6 +21846,42 @@
         "required": [
           "items",
           "parts"
+        ]
+      },
+      "GroupActed": {
+        "description": "The group after an act, with what the act did (CONTRACTS 21.4).",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Group"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "closing": {
+                "description": "close_cases only: how many linked cases were asked to close, and how many stay open.",
+                "type": "object",
+                "properties": {
+                  "asked": {
+                    "type": "integer"
+                  },
+                  "left": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "asked",
+                  "left"
+                ]
+              },
+              "notDone": {
+                "description": "handled_by_hand only: what did not follow the record, in sentences; empty when all of it did. The record stays either way.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
         ]
       },
       "GroupAct": {

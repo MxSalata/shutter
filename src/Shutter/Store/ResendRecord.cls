@@ -1,6 +1,7 @@
 /// The ledger of Shutter's own resends of a receiver's failed messages through the engine: one row per message of an
 /// approved set, written by the approval and by Engine Resend before and after each call, and one row per message a person
-/// recorded as handled by hand (RunId "H" and the outage id). PatientCheck reads NewHeaderId so that a run never counts its
+/// recorded as handled by hand (Shutter.Util.HandEntry: RunId "H" and the outage id, "G" and the group's, or "C" and the
+/// case's row id; OriginHeaderId is then the message's first header). PatientCheck reads NewHeaderId so that a run never counts its
 /// own clones as newer messages; a hand resend's clone has no row, and counts. ResendSet.Place reads a closed_as_present or
 /// handled_by_hand row first, so such a message is never offered again.
 Class Shutter.Store.ResendRecord Extends %Persistent

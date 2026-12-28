@@ -3347,7 +3347,7 @@ in header id order, goes to one list, by the first rule that places it:
 
 1. Queued or Delivered: `queued`. Completed: no list. Any status but Error: `refused`.
 2. (v1.53) A ledger row for it `closed_as_present` or `handled_by_hand`: `closed`, with `closure` `already_delivered` or
-   `handled_by_hand`, `closedBy` and `closedAt`.
+   `handled_by_hand`, `closedBy` and `closedAt`. A row under the message's first header closes Shutter's copies of it too.
 3. Its copies in the session: a copy resent by hand is `queued` while tried and `refused` after; a clone of Shutter's
    whose every attempt never opened stands in the origin's place; any other clone of Shutter's is `refused` ("Shutter
    resent it at HH:MM and that copy reads <status>").
@@ -3477,7 +3477,8 @@ nothing for it."), moves the Row from `offered` to `closed` with `closure`, `clo
 over what stays offered, writes an event `handled_by_hand`, marks the row to read again, and closes the message's own
 cases by hand (`Shutter.Store.Case.CloseByHand`) with the same words. Nothing is sent: an approval given before it stops at
 that message's recheck. Since it sends nothing, neither the stop nor shadow mode refuses it (18, v1.54): a person can
-record a message entered by hand while recovery is stopped. The card's `do` line at such a receiver says to check the receiver before approving, and that
+record a message entered by hand while recovery is stopped. The row is written as 21.9 has it: under the message's first header, though the
+set offered Shutter's copy of it, and once (409 `wrong_state`, with who and when, for a message recorded before). The card's `do` line at such a receiver says to check the receiver before approving, and that
 Already handled by hand sends nothing for a message.
 
 ## 18. Shadow mode and the recovery stop (v1.50)
@@ -3810,9 +3811,19 @@ call, runbook, closedBy, closedAt, reason, previous: {id, closedAt, closedBy, re
 caseId, at, code, state, by, stateAt, seen, acts}`. Every field is present, null where empty. `words` comes from the kind's class (`GroupWords(group)` of `RefusalCause`,
 `AnswerIndex` or `FailureCensus`) when that returns any, else from `Shutter.API.Groups`; an overflow's sentence is added to either.
 
-`acts` of a group: `close`. Reserved for the next pieces: `close_cases` on a group (`{act, version, reason}`: the linked open cases, 200 at a time), and
-`handled_by_hand` on a member (`{act, version, namespace, headerId, note}`), which lists it once `HandEntry.INBUILD` is 1. `GET /cases/{id}` carries
-`groups: [{id, kind, state, receiver, label, openCount, listed}]` and `handEntry` (21.9).
+`acts` of a group: `close`, and `close_cases` while a linked case can be closed. `acts` of a member: `handled_by_hand`, while it and the group are open and
+the group has a namespace and an item.
+
+- `close_cases` (`{act, version, reason}`): the linked cases that are escalated, blocked or failed are asked to close by hand, the oldest 200 a call, each through the
+  Case Workflow, with the reason and the group's number; never one that waits for an approval or is still moving. A case counts once, for a message that is
+  open or was typed in. The answer is the Group with `closing: {asked, left}`, `left` the unfinished ones not asked; an event says the same. It writes nothing
+  about the messages.
+- `handled_by_hand` (`{act, version, namespace, headerId, note}`, a note of 1 to 1,000 characters): 21.9, then the message ends in the group, an event names the person and
+  the message's cases are closed by hand. The answer is the Group with `notDone: [sentence]`: what did not follow the record, empty when all of it did. 400 `bad_request`
+  for a message the group doesn't hold; 409 `wrong_state` for one that has ended in the group or was recorded before, with who and when (the group then follows that
+  record); 409 `not_offered` in a group with no namespace or item.
+
+`GET /cases/{id}` carries `groups: [{id, kind, state, receiver, label, openCount, listed}]` and `handEntry` (21.9).
 
 The parts of 21.5 to 21.8 have their classes here with empty methods; the pieces fill them.
 
@@ -3834,9 +3845,13 @@ The parts of 21.5 to 21.8 have their classes here with empty methods; the pieces
 
 ### 21.9 Typed in at the receiver
 
-`Shutter.Util.HandEntry` writes the ledger row (`ResendRecord`, state `handled_by_hand`, 17.8) that stops an outage's resend set from offering the message. `POST /cases/{id}/close` takes
+`Shutter.Util.HandEntry` writes the ledger row (`ResendRecord`, state `handled_by_hand`, 17.8) that stops an outage's resend set from offering the message. It is the one writer of
+such rows: `RunId` is "G" and the group's id, "C" and the case's row id, or "H" and the outage's. A message has one row, under the header the engine first made for it, whichever of its
+headers was named; a row under any of them counts as an earlier one, and a second record is refused with who made the first and when. The look and the write are under
+the lock `^Shutter.HandEntry(namespace, header)`. A failure after the row leaves the row. `POST /cases/{id}/close` takes
 `typedIn: true`, for a holder of `Shutter_Approve` (else 403 `forbidden`), and calls `ForCase` before the case is closed: an answer other than 200 is returned and the case stays. `GET /cases/{id}`
-says whether to offer it: `handEntry: {offered, why}`. In this version `offered` is false everywhere and `typedIn` is refused with 409 `not_offered`.
+says whether to offer it: `handEntry: {offered, why}`. The delivery's header and item come from the case's newest findings (`findings.header_id`, `findings.item`), never from the header the
+case opened with; without either, or when there is a record, `offered` is false, `why` says so, and `typedIn` is refused with 409 `not_offered` in the same words. `why` is absent when it is offered.
 
 ### 21.10 A patient's number in a question
 
