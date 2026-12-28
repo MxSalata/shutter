@@ -29,6 +29,7 @@ Method OnAfterAllTests() As %Status
     Set key = ""
     For { Set key = $ORDER(^Shutter.Group("mark", "census-counted", key)) Quit:key=""  Kill:key[..#ITEM ^Shutter.Group("mark", "census-counted", key) }
     Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Shutter_Store.Notice WHERE Receiver %STARTSWITH ?", ..#ITEM)
+    Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Shutter_Store.ResendRecord WHERE Item %STARTSWITH ?", ..#ITEM)
     Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Ens_Util.Log WHERE ConfigName %STARTSWITH ? OR (SourceClass = 'Shutter.Util.CensusSchedule' AND Text LIKE ?)", ..#ITEM, "% for " _ ..#ITEM _ "%")
     Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Shutter_Intake.Forward WHERE Receiver %STARTSWITH ? OR FailureText = 'SECRETNAME'", ..#ITEM)
     Do ##class(%SQL.Statement).%ExecDirect(, "DELETE FROM Shutter_Intake.Forwarded WHERE State = ?", ..#ITEM)
@@ -557,6 +558,37 @@ Method TestAFailureWithNoCaseIsInItsReceiversGroup()
     Do $$$AssertEquals(m.State _ "|" _ m.By _ "|" _ m.CaseId, "closed|a case opened|" _ c3, "and that case takes it out")
     Do ##class(Shutter.Store.Group).SettleAll(.closed)
     Do $$$AssertEquals(..InGroup(item), "none", "a group with nothing open closes")
+}
+
+/// A message an outage's resend has delivered, or a person has recorded as typed in, waits for nobody: it does not go in, and one that
+/// is there already goes out, or somebody would send it a second time. One whose resend failed stays.
+Method TestWhatTheResendLedgerSettledIsNotShownAsLeft()
+{
+    Set item = ..Fresh()
+    For name = "sent", "there", "typed", "failed", "before", "copy" { Set h(name) = ..Failed(item, ..Session(), "D" _ $EXTRACT(name)) }
+    Do ..Resent(item, h("before"), "handled_by_hand"), ..Resent(item, h("failed"), "failed", h("copy"))
+    Do ..RunNow(item)
+    Do $$$AssertEquals(..InGroup(item), h("sent") _ "," _ h("there") _ "," _ h("typed") _ "," _ h("failed"), "one recorded as typed in before the run does not go in, nor does a copy Shutter sent itself")
+    Do ..Resent(item, h("sent"), "completed"), ..Resent(item, h("there"), "closed_as_present"), ..Resent(item, h("typed"), "handled_by_hand")
+    Set g = ##class(Shutter.Store.Group).Active("no_case", item)
+    Do $$$AssertStatusOK(##class(Shutter.Util.CensusSchedule).Look(##class(Shutter.Util.Time).FromNow(120)), "the census looks at the ledger too")
+    Do $$$AssertEquals(..InGroup(item), h("failed"), "what was delivered, was there already or was typed in goes out")
+    If '$ISOBJECT(g) Quit
+    Set text = ""
+    For name = "sent", "there", "typed" {
+        Set m = ##class(Shutter.Store.GroupMember).%OpenId(##class(Shutter.Store.GroupMember).IdOf(g.%Id(), $NAMESPACE, h(name)))
+        Set text = text _ m.State _ " by " _ m.By _ ","
+    }
+    Do $$$AssertEquals(text, "closed by Shutter's resend,closed by Shutter's resend,handled_by_hand by ut person,", "and each says how")
+}
+
+/// A row of the ledger of an outage's resends.
+Method Resent(item As %String, header As %String, state As %String, copy As %String = "")
+{
+    Set r = ##class(Shutter.Store.ResendRecord).%New()
+    Set r.RunId = item, r.Namespace = $NAMESPACE, r.Item = item, r.OriginHeaderId = header, r.NewHeaderId = copy, r.State = state
+    If state = "handled_by_hand" Set r.RecordedBy = "ut person"
+    Do $$$AssertStatusOK(r.%Save(), "a row of the ledger: " _ state)
 }
 
 /// The same failure in two runs is one message, also after its group was closed by a person or was full.

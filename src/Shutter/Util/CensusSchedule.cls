@@ -13,7 +13,7 @@
 /// how many there was no room to keep; "left" what a long stop left out, $LB(from, to); "last" the last run, $LB(run, ended,
 /// completeness, how many had no case, the reasons as JSON); "problem" why it could not read, $LB(words, since, tried, run).
 /// Beside them census-counted holds the messages a full group counted without a row, and census-look when a group was last
-/// compared with the cases.
+/// compared with the cases and the resend ledger.
 Class Shutter.Util.CensusSchedule Extends %RegisteredObject
 {
 
@@ -419,9 +419,10 @@ ClassMethod Add(problem As %DynamicObject, header As %String, controlId As %Stri
     Quit $$$OK
 }
 
-/// The open groups' messages whose case names another header of their session. The groups' own comparison goes by the
-/// delivery's header alone (Shutter.Store.Group.SettleAll); this one by the census's link. For each group at most once a minute, and
-/// the watched namespace is read only when a case has opened there since. A router's group is compared when its namespace is read.
+/// The open groups' messages that a case or the resend ledger has settled since. The groups' own comparison goes by the
+/// delivery's header alone (Shutter.Store.Group.SettleAll); this one by the census's link, for a case that names another header of
+/// the session. For each group at most once a minute, and the watched namespace is read only when a case has opened there since. A
+/// router's group is compared with the cases when its namespace is read.
 ClassMethod Look(now As %String) As %Status
 {
     Set all = $$$OK
@@ -429,13 +430,15 @@ ClassMethod Look(now As %String) As %Status
     If rs.%SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "The open groups could not be read: SQLCODE " _ rs.%SQLCODE)
     While rs.%Next() {
         Set id = rs.%Get("ID"), open(id) = "", open(##class(Shutter.Store.Group).Key("no_case", rs.%Get("Receiver"), rs.%Get("RuleId"))) = ""
-        Continue:$EXTRACT(rs.%Get("RuleId"),1,7)="router:"
         Set last = $GET(^Shutter.Group("mark", "census-look", id))
         If last '= "" Set waited = ##class(Shutter.Util.Time).SecondsBetween(last, now) Continue:(waited'<0)&&(waited<..#LOOKEVERY)
-        // A case names its origin a moment after it opens, so each look goes back a minute into the last one.
-        Set from = $SELECT(last = "": rs.%Get("FirstAt"), 1: ..Shift(last, -60))
         Kill covered
-        Set sc = ..Covered(rs.%Get("Namespace"), rs.%Get("Receiver"), rs.%Get("Item"), from, now, 10000, .covered)
+        Set sc = ..FromLedger(id)
+        // A case names its origin a moment after it opens, so each look goes back a minute into the last one.
+        If $$$ISOK(sc) && ($EXTRACT(rs.%Get("RuleId"), 1, 7) '= "router:") {
+            Set from = $SELECT(last = "": rs.%Get("FirstAt"), 1: ..Shift(last, -60))
+            Set sc = ..Covered(rs.%Get("Namespace"), rs.%Get("Receiver"), rs.%Get("Item"), from, now, 10000, .covered)
+        }
         Set header = ""
         For {
             Quit:$$$ISERR(sc)
@@ -451,6 +454,21 @@ ClassMethod Look(now As %String) As %Status
         For { Set k = $ORDER(^Shutter.Group("mark", part, k)) Quit:k=""  Kill:'$DATA(open(k)) ^Shutter.Group("mark", part, k) }
     }
     Quit all
+}
+
+/// A group's messages that an outage's resend delivered, or found at the receiver, since they were counted, and those a person
+/// recorded there as typed in by hand: nobody should go and send them again.
+ClassMethod FromLedger(groupId As %String) As %Status [ Private ]
+{
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT m.Namespace, m.HeaderId, r.State, r.RecordedBy FROM Shutter_Store.GroupMember m, Shutter_Store.ResendRecord r WHERE m.GroupId = ? AND m.State = 'open' AND r.Namespace = m.Namespace AND r.OriginHeaderId = m.HeaderId AND r.State IN ('completed', 'closed_as_present', 'handled_by_hand')", groupId)
+    If rs.%SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "The resend ledger could not be read: SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message)
+    Set sc = $$$OK
+    While rs.%Next() {
+        Set hand = (rs.%Get("State") = "handled_by_hand")
+        Set sc = ##class(Shutter.Store.Group).Settle(groupId, rs.%Get("Namespace"), rs.%Get("HeaderId"), $SELECT(hand: "handled_by_hand", 1: "closed"), $SELECT(hand: rs.%Get("RecordedBy"), 1: "Shutter's resend"), "", .moved)
+        Quit:$$$ISERR(sc)
+    }
+    Quit sc
 }
 
 /// The deliveries to an item that have a case opened since from, by the census's own link (Shutter.Util.FailureCensus.Link):
