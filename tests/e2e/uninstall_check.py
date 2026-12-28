@@ -63,13 +63,15 @@ def step(title):
 
 
 def session(ns, code, timeout=500):
-    """Lines of ObjectScript in a session of their own. A licence refusal is retried: it says nothing about the code."""
+    """Lines of ObjectScript in a session of their own. A licence refusal, or an instance still starting (it reads as
+    running a few seconds before it lets anyone sign on), is retried: neither says anything about the code."""
     for _ in range(30):
         r = subprocess.run(["docker", "exec", "-i", CTR, "iris", "session", "IRIS", "-U", ns], input=code + "\nHalt\n", capture_output=True, text=True, timeout=timeout, errors="replace")
-        if r.returncode != 133 and "LICENSE LIMIT" not in r.stdout:
+        starting = "Sign-on inhibited" in r.stdout
+        if r.returncode != 133 and "LICENSE LIMIT" not in r.stdout and not starting:
             return r.stdout
-        time.sleep(10)
-    raise RuntimeError("no licence for a session in 5 minutes")
+        time.sleep(3 if starting else 10)
+    raise RuntimeError("no session on the instance: " + ("it is still starting" if starting else "no licence for one in 5 minutes"))
 
 
 def value(ns, expr, timeout=500):
