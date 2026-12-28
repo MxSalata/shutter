@@ -43,6 +43,8 @@ Method OnTask() As %Status
         Set turns = ##class(Shutter.Store.SetupTurn).PurgeBefore(cutoff)
         // Closed groups (CONTRACTS 21), with their messages and events: a list of ids, and the cases keep the record.
         Set groups = ##class(Shutter.Store.Group).PurgeClosedBefore(cutoff)
+        // What was sent to receivers that no longer wait for an answer (CONTRACTS 21.6), a week after they were turned off.
+        Do ##class(Shutter.Util.AnswerIndex).PurgeOff()
         Set escalations = 0
         If ..EscalationDays > 0 {
             Set escalations = ##class(Shutter.Store.Escalation).PurgeTextBefore(##class(Shutter.Util.Time).FromNow(-86400 * ..EscalationDays), ..EscalationDays)

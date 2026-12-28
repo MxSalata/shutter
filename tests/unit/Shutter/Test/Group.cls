@@ -151,6 +151,22 @@ Method TestNoCaseGetsOne()
     Do $$$AssertEquals(m.State _ "|" _ m.CaseId, "closed|" _ case.CaseId, "and names it")
 }
 
+/// A header that the engine runs again keeps its id. A case that was finished before the message's own time was the earlier run's,
+/// and does not settle it; one still open does, and so does one opened since.
+Method TestNoCaseAndAnOldCase()
+{
+    For h = 700011, 700012, 700013 { Do ..Put({"kind": "no_case", "receiver": (..Receiver)}, h, , .g) }
+    For one = "resolved::700011:2026-12-27T09:00:00Z", "failed::700012:2026-12-27T09:00:00Z", "failed:abandoned:700013:2026-12-27T10:30:00Z" {
+        Set case = ..NewCase($PIECE(one, ":"), $PIECE(one, ":", 2), $PIECE(one, ":", 3)), case.OpenedAt = $PIECE(one, ":", 4, 99)
+        Do case.%Save()
+    }
+    Do $$$AssertStatusOK(##class(Shutter.Store.Group).SettleAll(), "settled")
+    Do g.%Reload()
+    Do $$$AssertEquals(g.State _ "|" _ g.OpenCount, "open|1", "one is still nobody's")
+    Set m = ##class(Shutter.Store.GroupMember).%OpenId(##class(Shutter.Store.GroupMember).IdOf(g.%Id(), "UNITNS", 700011))
+    Do $$$AssertEquals(m.State _ "|" _ m.CaseId, "open|", "the one whose case was finished an hour before")
+}
+
 /// The cap: a no_answer group counts the rest and never closes by itself; a cause group lists every case.
 Method TestOverflow()
 {

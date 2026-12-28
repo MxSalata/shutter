@@ -256,10 +256,13 @@ ClassMethod SettleOne(groupId As %String, Output closed As %Boolean) As %Status 
             Set sc = g.%Reload()
             Quit:$$$ISERR(sc)
             If g.Kind = "no_case" {
-                // A case that names the message now has it: the group no longer needs to say that nobody was told.
+                // A case that names the message now has it: the group no longer needs to say that nobody was told. One that was
+                // finished before this message's own time does not: a header sent again keeps its id, and that case was the earlier run's.
                 &sql(UPDATE Shutter_Store.GroupMember m SET m.State = 'closed', m.StateAt = :now, m."By" = 'a case opened',
-                       m.CaseId = (SELECT MAX(c.CaseId) FROM Shutter_Store."Case" c WHERE c.SourceNamespace = m.Namespace AND c.OriginHeaderId = m.HeaderId)
-                     WHERE m.GroupId = :groupId AND m.State = 'open' AND EXISTS (SELECT 1 FROM Shutter_Store."Case" c WHERE c.SourceNamespace = m.Namespace AND c.OriginHeaderId = m.HeaderId))
+                       m.CaseId = (SELECT MAX(c.CaseId) FROM Shutter_Store."Case" c WHERE c.SourceNamespace = m.Namespace AND c.OriginHeaderId = m.HeaderId
+                         AND (m."At" IS NULL OR c.OpenedAt >= m."At" OR (c.State <> 'resolved' AND (c.State <> 'failed' OR c.Disposition IS NULL OR c.Disposition <> 'abandoned'))))
+                     WHERE m.GroupId = :groupId AND m.State = 'open' AND EXISTS (SELECT 1 FROM Shutter_Store."Case" c WHERE c.SourceNamespace = m.Namespace AND c.OriginHeaderId = m.HeaderId
+                         AND (m."At" IS NULL OR c.OpenedAt >= m."At" OR (c.State <> 'resolved' AND (c.State <> 'failed' OR c.Disposition IS NULL OR c.Disposition <> 'abandoned')))))
             } Else {
                 &sql(UPDATE Shutter_Store.GroupMember SET State = 'closed', StateAt = :now, "By" = 'the case closed'
                      WHERE GroupId = :groupId AND State = 'open' AND CaseId IN (SELECT CaseId FROM Shutter_Store."Case" WHERE State = 'resolved' OR (State = 'failed' AND Disposition = 'abandoned')))

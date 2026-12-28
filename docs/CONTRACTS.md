@@ -2211,8 +2211,14 @@ needs only the packages `Shutter.Intake` and `Shutter.Util` for the forwarder an
   again of a known message answers no forward and no problem. The same again where the message can't be told, and any
   refusal past `AlertProcess.BURST` (10) for the receiver in `BURSTSECONDS` (600), is logged as a warning and counted; the
   first call after the count is due (`REPEATSECONDS`, 3,600, or the end of the ten minutes) that gives no forward, for an
-  AA or a CA too, gives the count and up to eight of the texts as its problem. Nothing waits for an
-  acknowledgement that never comes.
+  AA or a CA too, gives the count and up to eight of the texts as its problem. An acknowledgement that never comes is
+  21.6's.
+- **The process on that feed that comes with Shutter** (v1.76). `Shutter.Intake.AckProcess`, an item of the watched production, with the settings `Receiver`
+  (items, by commas), `Target` (the forwarder, `Shutter Forwarder`) and `Lookback` (5000). It calls `AckMatch.ForwardForAny(ack, receivers, .problem,
+  .session, .receiver, lookback, 1)`: the control id says which receiver, and one that fits two of them gives a problem and no forward. The last
+  argument has each delivery handed on once by its own header, so a refusal of a message that was sent again and taken gives a
+  forward and no problem; `ForwardFor`, which a site's own copy calls, answers as before. The control ids it has read stay in the job's memory. The alert
+  intake passes its alerts on, and those of the item `Shutter Notices`, and never reads them as a failed delivery (`AlertProcess.PassedOnOnly(source, class)`).
 - **The demo hospital** (shape A as a judge sees it): the image also creates the namespace `HOSPITAL` (`src/Shutter/Installer.cls`;
   `SELECT Shutter.Installer_RunHospital('SHUTTER')` on an instance that has Shutter) with the packages `Shutter.Intake`,
   `Shutter.Util`, `Shutter.Msg`, `Shutter.Store` and `Hospital` mapped from Shutter's code database, and
@@ -3749,7 +3755,7 @@ In Shutter's namespace only. Names of receivers, namespaces, items, headers and 
 - **`Shutter.Store.SentMessage`** (21.6) and **`Shutter.Store.Notice`** (21.7) are defined and empty in this version.
 
 **What settles a message.** `cause` and `no_answer`: its case is `resolved`, or `failed` and `abandoned`. An escalated or blocked case still
-waits for a person, so it keeps the group open. `no_case`: a case of that namespace whose origin is that header exists; the message then
+waits for a person, so it keeps the group open. `no_case`: a case of that namespace whose origin is that header exists, still open or opened since the message's `at`; the message then
 names it. **The cap.** `no_answer` and `no_case` keep 5,000 rows and count the rest in `overflow`; such a group never closes by itself.
 **After a close** the next message of the problem opens a new group, whose `previous` is the closed one. `version` moves on every change of
 the row or its messages. Closed groups go after the retention days, whatever `PurgeClosedCases` says; a purged case leaves its message in
@@ -3834,7 +3840,23 @@ The parts of 21.5 to 21.8 have their classes here with empty methods; the pieces
 
 ### 21.6 Answers
 
-`SentMessage` rows, and `Put` with kind `no_answer`. `GET /answers` (`Shutter_Operate`) -> `{receivers: [{receiver, namespace, item, feed, mode, limitMinutes, state: "measuring" | "judging" | "cant_judge" | "catching_up", why, since, types: [{type, listed, sent, answered, refused, unanswered, p50Seconds, p95Seconds, p99Seconds, maxSeconds, note}], unmatched, ambiguous, gone, unreadable, unmatchedHeaders: [header id, at most 10], suggestedLimitMinutes, secondAnswers: {count, lastAt, canTell}}]}`; numbers are null where nothing was measured. `AnswerIndex.CantJudge()` -> `[{receiver, why}]`.
+`SentMessage`: one row for each HL7 message sent to the item of a receiver at `measure` or `on`, from the newest header at the switch-on. `State`: `queued`; `waiting`, once the
+engine completed it (`SentAt`); `confirmed`; `refused`; `overdue`, in a `no_answer` group; `gone`, purged by the site first. `refused` and `AnswerHeaderId` are written together. A header that
+errors, or is discarded, suspended or aborted, has no row: that failure has its own path. One the engine runs again (Resubmit) starts its row anew, and `NotBefore` is when: an
+answer from before then is to the earlier run.
+
+A poll walks at most 1,000 headers a receiver and 1,000 answers a feed, by header id, and never reads the feed past the walk. An answer is matched by its MSA-2 among the rows of the
+feed's receivers made before it; several rows are one message when they share a session or a body, else none is guessed (`ambiguous`). In `on`, a message of a listed type past its
+limit is `Put` with kind `no_answer`, its delivery's header and `at` its `SentAt`; a refusal that has no case after ten minutes, with kind `no_case`. An answer that comes late settles
+it as `answered_late`, or as `refused_later` with the case. Nothing is judged with fewer than 20 answers matched, with more than 10% of the last day's named answers fitting no message or
+several, while a walk is behind (`catching_up`; after an hour `cant_judge`), past 500,000 rows of a receiver, with a namespace that cannot be read, or after the machine's clock moved
+by more than 60 s against IRIS's own seconds, for as long as it moved and five minutes. Answered rows stay 7 days, others 8, an overdue one as long as its group is open.
+`PurgeOff()`, called by the retention task, drops those of receivers no longer followed.
+
+The Doctor's `groups.answers`: `{receivers: [{receiver, mode, state, why, feed, service, ignore_inbound_ack, ack_mode, notes}], no_ack_level: [receiver]}`, the last being the watched
+receivers whose entry declares no `ack_level`.
+
+`GET /answers` (`Shutter_Operate`) -> `{receivers: [{receiver, namespace, item, feed, mode, limitMinutes, state: "measuring" | "judging" | "cant_judge" | "catching_up", why, since, types: [{type, listed, sent, answered, refused, unanswered, p50Seconds, p95Seconds, p99Seconds, maxSeconds, note}], unmatched, ambiguous, gone, unreadable, unmatchedHeaders: [header id, at most 10], suggestedLimitMinutes, secondAnswers: {count, lastAt, canTell}}]}`; numbers are null where nothing was measured. The figures are of the last 7 days; `answered` has the refused ones in it, and `unmatched` those with no MSA-2. `AnswerIndex.CantJudge()` -> `[{receiver, why}]`.
 
 ### 21.7 Notices
 
