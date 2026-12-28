@@ -13,7 +13,7 @@ database dismounted and a real message purge.
 Then the census on a schedule, across a stop of three hours: what has no case is in a group once, however often it is read. That is
 the failures nobody forwarded, at a receiver of a second namespace that is only watched too, a delivery whose forward Shutter
 refused, and a message a router's validation refused, beside the ordinary filtering that is not counted. A case that opens later
-takes its message out, and a source that can't be read is said, never as 0.
+takes its message out, and so does the engine's own resend when the receiver takes it. A source that can't be read is said, never as 0.
 
 No model is called and no key is needed. Run from the repository's root. Exit status 1 when a check fails.
 """
@@ -582,6 +582,22 @@ START = iso()
 hours_pass(3)
 check("it reads them again", until(lambda: caught_up() if len(scheduled_runs("Cen Out", START)) == 3 else {}) != {}, (marks(), scheduled_runs("Cen Out", START)))
 check("and every message is there once", in_groups() == EXPECTED, in_groups())
+
+step("Sent again from the engine's own pages, and taken this time")
+for port in (7412, 7414):
+    subprocess.Popen(["docker", "exec", CTR, "python3", "/tmp/cen_site/ack_listener.py", str(port), "/tmp/cen_site/again.log", "3000"])
+time.sleep(2)
+# The Message Viewer's two ways: a copy of the message, and the same delivery run again.
+out = session("CENWARD", f'Set sc=##class(Ens.MessageHeader).ResendDuplicatedMessage({WARD1[0][0]},.new) Write !,"[again] ",sc,"|",$GET(new),"|",!')
+copy = (re.findall(r"\[again\] 1\|(\d+)\|", out) or [""])[-1]
+out = session("CENSUS", f'Set sc=##class(Ens.MessageHeader).ResubmitMessage({two[-1][0]}) Write !,"[again] ",sc,"|",!')
+check("one is copied, one runs again", copy != "" and "[again] 1|" in out, (copy, out[-300:]))
+done = lambda: [copy, 9] in [[x[0], x[2]] for x in deliveries("Ward Out", "CENWARD")] and [two[-1][0], 9] in [[x[0], x[2]] for x in deliveries("Cen Two")]
+check("both receivers took it", until(done), (deliveries("Ward Out", "CENWARD"), deliveries("Cen Two")))
+hours_pass(1)
+check("with the next run both leave their group, and the group closes", until(lambda: not {"Ward Monitor", "Cen Two"} & set(in_groups())), in_groups())
+g = groups("all")
+check("and it says that a resend did it", [g[x]["of"][k]["by"] for x, k in (("Ward Monitor", ("CENWARD", WARD1[0][0])), ("Cen Two", ("CENSUS", two[-1][0])))] == ["a resend", "a resend"], g)
 
 step("A case that opens later")
 first = sql_rows("CENSUS", f"SELECT TOP 1 ID FROM Ens.MessageHeader WHERE SessionId = {MIDDLE[1]} ORDER BY ID", ["ID"])[0][0]
