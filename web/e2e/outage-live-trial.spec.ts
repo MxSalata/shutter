@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from './test';
 import fixtures from '../src/mocks/fixtures.json' with { type: 'json' };
 import type { Outage, OutageRow } from '../src/features/incidents/outage/types';
+import { sampleParts } from '../src/mocks/groupSamples';
 import { audit } from './axe';
 import { area } from './areas/incidents';
 
@@ -504,6 +505,9 @@ async function stubServer(
           items: Object.values(outages),
           receivers: Object.values(outages).map((o) => o.readings),
         });
+      // The groups on the same page, with no part of them turned on
+      case '/groups':
+        return json(route, { items: [], parts: sampleParts() });
       default:
         unknown.push(path);
         return json(route, { error: 'not_found', detail: 'Not on the stub' }, 404);
