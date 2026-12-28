@@ -137,14 +137,16 @@
 }
 
 /*
- * Colour tokens sized for WCAG 1.4.3 (4.5:1 for text). Mantine's defaults fall short in four places:
+ * Colour tokens sized for WCAG 1.4.3 (4.5:1 for text). Mantine's defaults fall short in five places:
  *  - filled (buttons, high-contrast badges): white on shade 6 (light) or 5 (dark), e.g. 3.3:1 on
  *    red, 1.9:1 on yellow;
  *  - text in the light scheme (`c="red"`, links, outline variant): shade 6 on white or on a
  *    hovered row (gray-1);
  *  - light-color in the light scheme (badges, light alerts): shade 6 on a 10-12 % tint of
  *    itself, 1.75 to 4.3:1;
- *  - text in the dark scheme: shade 4 of indigo, violet, grape and blue on dark-5 to dark-7.
+ *  - text in the dark scheme: shade 4 of indigo, violet, grape and blue on dark-5 to dark-7;
+ *  - what is wrong with a field, and the field's own text and edge with it: red-6 on white is 3.3:1,
+ *    red-8 on dark-6 is 2.9:1.
  * Each token takes the palette shade nearest Mantine's that reaches 4.5:1 against every surface
  * it sits on (body, striped and hovered rows, and the tints over them); where even shade 9 is too
  * light (teal, green, lime, yellow, orange), the value is shade 9 darkened in RGB until it
@@ -185,6 +187,7 @@
 
 :root:root[data-mantine-color-scheme='light'] {
   --mantine-color-anchor: var(--mantine-primary-color-8);
+  --mantine-color-error: var(--mantine-color-red-9);
   --mantine-color-shutter-text: var(--mantine-color-shutter-8);
   --mantine-color-shutter-outline: var(--mantine-color-shutter-8);
   --mantine-color-shutter-light-color: var(--mantine-color-shutter-9);
@@ -262,6 +265,7 @@
   --mantine-color-shutter-text: var(--mantine-color-shutter-3);
   --mantine-color-shutter-light-color: var(--mantine-color-shutter-3);
   --mantine-color-anchor: var(--mantine-primary-color-3);
+  --mantine-color-error: var(--mantine-color-red-4);
   --mantine-color-grape-text: var(--mantine-color-grape-3);
   --mantine-color-violet-text: var(--mantine-color-violet-3);
   --mantine-color-indigo-text: var(--mantine-color-indigo-3);
@@ -281,6 +285,11 @@
 
 .muted-soft {
   color: var(--shutter-muted-soft);
+}
+
+/* The line under a toast's title is gray-6 on white and dark-2 on dark-6 in Mantine, 3.3:1 and 4.48:1. */
+.mantine-Notification-description[data-with-title] {
+  color: var(--mantine-color-dimmed);
 }
 
 /* ---- Pastel (data-shutter-palette, set before first paint by color-scheme.js and kept in sync

@@ -78,6 +78,8 @@ export const themeBase: MantineThemeOverride = {
     Modal: { defaultProps: { closeOnClickOutside: false, closeButtonProps: { 'aria-label': 'Close' } } },
     // Mantine's close button has no accessible name of its own; every drawer gets one here.
     Drawer: { defaultProps: { closeButtonProps: { 'aria-label': 'Close' } } },
+    // Nor has a toast's; its name is its own, since a dialog open beside it has a Close too.
+    Notification: { defaultProps: { closeButtonProps: { 'aria-label': 'Close this message' } } },
     // Without the focusable placeholder Mantine puts first in a menu, which a menu may not contain
     // (axe: aria-required-children); an opened menu focuses its first item, as the pattern has it.
     Menu: { defaultProps: { withInitialFocusPlaceholder: false } },
