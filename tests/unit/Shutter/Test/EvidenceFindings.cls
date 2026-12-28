@@ -1,6 +1,6 @@
-/// Shutter.Util.CaseFindings: which cases get findings, the custody in words, the text the OBX finding matches, and the
-/// draft's lines, which carry no free text of the receiver's. Every wording here is made up.
-Class Shutter.Test.EvidenceFindings Extends %UnitTest.TestCase
+/// Shutter.Util.CaseFindings: which cases get findings, the custody in words, the text the OBX finding matches, the draft's
+/// lines, which carry no free text of the receiver's, and that a model sees none of it. Every wording here is made up.
+Class Shutter.Test.EvidenceFindings Extends Shutter.Test.RefusedKit
 {
 
 /// Orders and results get findings; ADT, SIU and MDM do not, so their evidence is unchanged.
@@ -9,6 +9,78 @@ Method TestApplies()
     For type = "ORU^R01", "ORM^O01", "OML^O21", "OUL^R22" { Do $$$AssertTrue(##class(Shutter.Util.CaseFindings).Applies({"message_type": (type)}), type) }
     For type = "ADT^A02", "SIU^S12", "MDM^T02", "", "O" { Do $$$AssertNotTrue(##class(Shutter.Util.CaseFindings).Applies({"message_type": (type)}), "not " _ type) }
     Do $$$AssertNotTrue(##class(Shutter.Util.CaseFindings).Applies(""), "no message")
+}
+
+/// Design 1.6.0, 5.5: at a receiver whose refusals are grouped by cause, a refused admission or appointment gets them too, and a T02. With
+/// the switch off, with another outcome, and for any other message, the evidence stays as it is.
+Method TestAppliesWhereCausesAreOn()
+{
+    Set on = ..Entry(), off = ..Entry({"refusal_causes": {"enabled": false, "rules": (..Rules())}}), none = {"name": (..Receiver)}
+    Set refused = ..NewCase("1", "X1", 0), lost = ..NewCase("2", "X2", 0, {"FailureOutcome": "error"})
+    For type = "ADT^A28^ADT_A05", "ADT^A40", "SIU^S12^SIU_S12", "MDM^T02^MDM_T02" {
+        Do $$$AssertEquals(..Applies(type, refused, on), 1, type _ ", refused, switched on")
+        For entry = off, none { Do $$$AssertEquals(..Applies(type, refused, entry), 0, type _ ", refused, not switched on") }
+        Do $$$AssertEquals(..Applies(type, refused, ""), 0, type _ ", a receiver the profile does not name")
+    }
+    For type = "ADT^A28^ADT_A05", "SIU^S12^SIU_S12" { Do $$$AssertEquals(..Applies(type, lost, on), 0, type _ ", not refused") }
+    Do $$$AssertEquals(..Applies("MDM^T02^MDM_T02", lost, on), 1, "a T02 as a result: whatever its outcome")
+    For type = "MDM^T01^MDM_T01", "MDM^T08", "ACK", "ADTX^A28", "" { Do $$$AssertEquals(..Applies(type, refused, on), 0, "not " _ type) }
+    For entry = on, off { Do $$$AssertEquals(..Applies("ORU^R01", lost, entry), 1, "a result has them with the switch on or off") }
+}
+
+ClassMethod Applies(type As %String, case As Shutter.Store.Case, entry As %DynamicObject) As %Boolean
+{
+    Quit +$CLASSMETHOD("Shutter.Util.CaseFindings", "Applies", {"message_type": (type)}, case, entry)
+}
+
+/// The findings of a refused admission: the receiver's words by field, and where a character above ASCII stands. One refused on a feed has
+/// its words from the answer itself.
+Method TestFindingsOfAnAdmission()
+{
+    Set header = ..Delivery(..Body("ADT^A28^ADT_A05", "A1", "UT100^^^HOSP^MR", "PV1|1|O|WARD " _ $CHAR(233)), 8, 0)
+    Do ..LogRow(header, "MSA|AE|A1|Not taken ERR||PID^1^5|207^Internal error^HL70357|E|||A name could not be read")
+    Set f = ##class(Shutter.Util.CaseFindings).Build(..NewCase(header, "A1", 0, {"FailureKind": "rejected"}))
+    Do $$$AssertEquals(f.item _ "|" _ f."header_id" _ "|" _ f.reply.msa3 _ "|" _ f.reply.errors.%Get(0).code _ "|" _ f.reply.errors.%Get(0).diagnostic, ..Item() _ "|" _ header _ "|Not taken|207|A name could not be read", "the words by field: " _ f.why)
+    Do $$$AssertEquals(f.character.kind _ "|" _ $SELECT(f.character.fields.%Size(): f.character.fields.%Get(0).field, 1: ""), "characters|PV1-3", "the character")
+    // On a feed the engine's log has no word of it.
+    Set sent = ..Delivery(..Body("ADT^A28^ADT_A05", "A2"), 9, 0), answer = ..Body("ACK", "K2", "", "MSA|AE|A2|Not taken" _ $CHAR(13) _ "ERR||PID^1|204^Unknown key identifier^HL70357|E")
+    Set s = ##class(Shutter.Store.SentMessage).%New()
+    Set s.Receiver = ..Receiver, s.Namespace = $NAMESPACE, s.HeaderId = sent, s.State = "refused", s.AnswerHeaderId = ..Delivery(answer, 9, 1, "UT Answers")
+    Do s.%Save()
+    Set f = ##class(Shutter.Util.CaseFindings).Build(..NewCase(sent, "A2", 0, {"FailureReasonCode": "ack_AE"}))
+    Do $$$AssertEquals(f.reply.source _ "|" _ f.reply.msa3 _ "|" _ $SELECT(f.reply.errors.%Size(): f.reply.errors.%Get(0).code, 1: ""), "reply|Not taken|204", "from the answer on the feed")
+}
+
+/// A restricted document (TXA-18) has no words of the receiver's in its evidence, which everyone who works on cases may read: they can
+/// hold a name. An unrestricted one has them.
+Method TestRestrictedDocument()
+{
+    For status = "V", "R", "U", "" {
+        Set header = ..Delivery(..Body("MDM^T02^MDM_T02", "D" _ status, "UT100^^^HOSP^MR", "TXA|1|CN|TX|20261105||||||||D1||||||AU|" _ status), 8, 0)
+        Do ..LogRow(header, "MSA|AE|D|No such patient UTNAME ALPHA ERR||PID^1^3|204^Unknown UTNAME^HL70357|E|||UTNAME unknown|ask UTNAME")
+        Set f = ##class(Shutter.Util.CaseFindings).Build(..NewCase(header, "D" _ status, 0)), restricted = (status = "V") || (status = "R")
+        Do $$$AssertEquals(f.%ToJSON() [ "UTNAME", 'restricted, "TXA-18 '" _ status _ "': " _ $SELECT(restricted: "no words", 1: "the words"))
+        Do $$$AssertEquals(f.reply.errors.%Get(0).code _ "|" _ f.reply.msa1, "204|AE", "its codes in any case")
+        If restricted Do $$$AssertTrue(f.custody.words [ "restricted", "and it says so: " _ f.custody.words)
+    }
+}
+
+/// What a model sees of a case is byte for byte the same with the findings in the evidence and without, and so are the tokens it is given.
+Method TestNoModelSeesThem()
+{
+    Set header = ..Delivery(..Body("ADT^A28^ADT_A05", "MV1", "UT100^^^HOSP^MR", "PV1|1|O|WARD " _ $CHAR(233)), 8, 0)
+    Do ..LogRow(header, "MSA|AE|MV1|No such patient UTNAME ALPHA ERR||PID^1^3|204^x^HL70357|E|||UTSECRET99")
+    Set c = ..NewCase(header, "MV1", 0, {"FailureKind": "rejected", "SourceHeaderId": (header), "EncounterId": "UTV1"})
+    Set summary = {"case_id": (c.CaseId), "operation": {"operation_key": (c.OperationKey), "patient_id": "UT100", "encounter_id": "UTV1", "payload_digest": "d"}, "failure": {"kind": "rejected", "text": "refused"}, "ward_state": {"state": "x"}, "ward_state_http_status": 200}
+    Set with = {}.%FromJSON(summary.%ToJSON()), with.findings = ##class(Shutter.Util.CaseFindings).Build(c)
+    Do $$$AssertTrue(with.findings.%ToJSON() [ "UTSECRET99", "the findings have the receiver's words")
+    Set view = "Shutter.Util.ModelView"
+    Do $$$AssertStatusOK($CLASSMETHOD(view, "Learn", c, summary), "the case is learnt")
+    Set plain = $CLASSMETHOD(view, "Reduce", c, summary).%ToJSON(), tokens = ##class(Shutter.Store.CaseToken).Map(c)
+    Do $$$AssertStatusOK($CLASSMETHOD(view, "Learn", c, with), "and learnt again with them")
+    Do $$$AssertEquals($CLASSMETHOD(view, "Reduce", c, with).%ToJSON(), plain, "the same view: " _ plain)
+    Do $$$AssertEquals(##class(Shutter.Store.CaseToken).Map(c), tokens, "the same tokens")
+    Do ##class(%SQL.Statement).%ExecDirectNoPriv(, "DELETE FROM Shutter_Store.CaseToken WHERE ""Case"" = ?", c.%Id())
 }
 
 /// The evidence stores the findings as a snapshot item of their own kind. A kind outside the item store's list fails the
