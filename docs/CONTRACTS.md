@@ -2243,8 +2243,8 @@ needs only the packages `Shutter.Intake` and `Shutter.Util` for the forwarder an
   proves, in_profile, has_api, draft}], other_operations,
   schemas: [{category, named_by, in_namespace, standard, in_shutter, shutter_name, action}], wired, receiver_prefix, actions: [{do,
   says, ...}], todo, warnings, error}`. `do` is `map_package`, `import_schema`, `add_forwarder`, `rename_alert`,
-  `add_alert_intake`, `set_alert_receivers`, `set_alert_on_error`, `draft_receiver`, `set_document_receivers` or `enable_documents`. Options: `production`, `shutter_host`,
-  `shutter_port`, `ssl_config`, `credential`, `receivers`, `alert_on_error`, `document_receivers` (item names, comma-separated: both switches of 11.2; a name that isn't a chosen receiver is a warning; taking the namespace off turns off what it turned on). Options that are not a JSON object answer `{ok: false, error}` in
+  `add_alert_intake`, `set_alert_receivers`, `set_alert_on_error`, `draft_receiver`, `set_document_receivers`, `enable_documents`, `add_notice_service` or `add_answer_process`. Options: `production`, `shutter_host`,
+  `shutter_port`, `ssl_config`, `credential`, `receivers`, `alert_on_error`, `document_receivers` (item names, comma-separated: both switches of 11.2; a name that isn't a chosen receiver is a warning; taking the namespace off turns off what it turned on), `answer_feeds` (v1.76, below). Options that are not a JSON object answer `{ok: false, error}` in
   the plan, the apply and the removal, and change nothing. A `receivers` name that matches no item is a warning; with no item chosen the plan warns and
   has no `add_alert_intake`, since an empty `Receivers` means any item. Reading a namespace (`Onboard.Read`) calls only Ens, %SQL,
   %Dictionary and %SYS classes while it is there, as `ProductionReader` does, since no Shutter class resolves there yet.
@@ -2254,6 +2254,14 @@ needs only the packages `Shutter.Intake` and `Shutter.Util` for the forwarder an
   `:?R=RF,:?E=S,:~=S,:?A=C,:*=S,:I?=W,:T?=C`). `proves` is one plain line from them (`Onboard.CompletedProves`, with the review's
   `ReplyAction`). A class's own `OnGetReplyAction` is not read. `tests/e2e/onboard_check.py` measures the lines against a listener;
   `docs/INSTALL.md` 9.9 has the table.
+- **Two items on request** (v1.76). `add_notice_service` (`{item: "Shutter Notices", shutter}`; class `Shutter.Intake.NoticeService`, 21.7) while the profile has
+  notices on: `ShutterNamespace` is this namespace, `CallInterval` 30. `add_answer_process` (`{item: "Shutter <service>", service, receivers, target, lookback}`; class
+  `Shutter.Intake.AckProcess`, settings `Receiver`, `Target`, `Lookback`) for each service in the option `answer_feeds`, `{"<service>": "<item>,<item>"}`, the one option that is
+  an object. The service itself is the site's: `todo` says what to set on it. A service that sends to a process of the site's own, a name that is not there, or an item name
+  already taken is a warning, and no item is added for it. Both are recorded under `items`, so a removal takes them.
+- **An account that may not read Shutter** (v1.76). Where `_Ensemble`, with the role `%EnsRole_ProdPrivs_<namespace>`, has no READ on the database of Shutter's code, a production
+  that holds a mapped item does not start. The plan then has the resource and the role in `error`, and the apply changes nothing. No READ on the data alone, with notices on, is a
+  `todo`: they go by email. It takes `%Admin_Secure` to see that account's rights; a caller without it is told nothing.
 - `SELECT Shutter.Setup_OnboardApply(namespace, options)` (`%Admin_Manage`) runs that plan's `actions` and no others: `{ok, changed,
   unchanged, todo, warnings, error}`; a second run changes nothing. It never stops a production: `Ens.Director.UpdateProduction(30, 0)`
   on a running one. What it did is kept under `^Shutter.Config("onboard", namespace)` (the production at the root; `mappings`, `schemas`,
@@ -2287,7 +2295,9 @@ needs only the packages `Shutter.Intake` and `Shutter.Util` for the forwarder an
   `^Shutter.Config("schemaNamed", category)` until an import clears it. A held forward (kind `unreadable`) keeps its own path above.
 - **The Doctor** adds `watched_namespaces` (each namespace onboarded or named by a case, read there: `{namespace, onboarded, exists, production,
   production_state, forwarder, alert_intake, pass_to, classes, credential, last_forward, last_forward_error, refused_72h, last_refused,
-  last_case, last_case_at, schemas_missing, operations_unwatched, documents_mismatch, removed, problems, ok}`; `documents_mismatch` says, also among the `problems`, each item the forwarder's `DocumentReceivers` names whose profile has `documents.enabled` off, and each the other way round (11.2); `problems` names an alert intake or forwarder that is disabled wherever it is, and for a namespace onboarded here an item named `Ens.Alert` that is missing or of another class, so `ok` is false then; `failure_timeout` in the plan's reading is the effective value: the item's, the default settings', else the class's; a namespace taken off is recorded under `^Shutter.Config("onboardRemoved", namespace)` and reads `removed` with no problems) and `receivers_without_item`; `credentials` tries each onboarded namespace's forwarder credential and each
+  last_case, last_case_at, schemas_missing, operations_unwatched, documents_mismatch, answer_feeds, notices, removed, problems, ok}`; `answer_feeds` (v1.76) is `[{item, service, receivers, ignore_inbound_ack, ack_mode, note}]`, one for
+  each service that sends to a `Shutter.Intake.AckProcess`, whose faults are also among the `problems`, as is an item its `Receiver` names that has no `app_ack` while another on that feed has (21.6); `notices`, only while the profile has them on, is `{route: "alert" | "mail", why}`, either being a way and no
+  fault; `documents_mismatch` says, also among the `problems`, each item the forwarder's `DocumentReceivers` names whose profile has `documents.enabled` off, and each the other way round (11.2); `problems` names an alert intake or forwarder that is disabled wherever it is, and for a namespace onboarded here an item named `Ens.Alert` that is missing or of another class, so `ok` is false then; `failure_timeout` in the plan's reading is the effective value: the item's, the default settings', else the class's; a namespace taken off is recorded under `^Shutter.Config("onboardRemoved", namespace)` and reads `removed` with no problems) and `receivers_without_item`; `credentials` tries each onboarded namespace's forwarder credential and each
   connector item's; `hl7_schemas.needed` adds the watched namespaces' missing categories. `AlertProcess.Classify` reads a TCP connect
   timeout (`ErrOutConnectExpired`) as `delivery_failed`: nothing was sent.
 
@@ -2367,7 +2377,7 @@ A failed MDM T01 to T11, or a failed ORU carrying a report as an attachment, at 
   those with Interoperability enabled, not watched, and neither Shutter's own nor the instance's; `canApply` is whether this user holds `%Admin_Manage`.
 - `POST /settings/namespaces/{ns}/plan` `{options}` -> `{plan, digest}`, and changes nothing. `plan` is 11.1's. `digest` is a SHA-256 of the plan's production, `actions`,
   `warnings` and `todo` and of the options it was read with. 400 `bad_request` for a body that is not a JSON object, options that are not one, an option 11.1 does not list, or
-  one that is not a plain value, so a slip never runs on the defaults. A namespace that can't be planned answers 200 with `plan.error`.
+  one that is not a plain value (`answer_feeds` is an object, and only of plain words), so a slip never runs on the defaults. A namespace that can't be planned answers 200 with `plan.error`.
 - `POST /settings/namespaces/{ns}/apply` `{options, digest}` (`%Admin_Manage`) -> 11.1's apply answer. 400 `bad_request` with no digest. 409 `plan_changed`, with the fresh
   `{plan, digest}` and nothing changed, when the digest is not the plan's now. The check runs just before the apply and is not one transaction with it; the apply runs that namespace's plan as 11.1 says.
 - `POST /settings/namespaces/{ns}/test` -> 11.1's test answer.
@@ -3756,7 +3766,7 @@ In Shutter's namespace only. Names of receivers, namespaces, items, headers and 
 - **`Shutter.Store.GroupMember`**, one row per message, unique on group, namespace and header. `CaseId` is the public id (`C-000042`).
   `Seen` is JSON of ids and times, set by `Note(memberId, seen)`: `{word, headerId, at, since, secondHeaderId, secondAt}`.
 - **`Shutter.Store.GroupEvent`**: `Add(groupId, kind, detail, by)`, `Of(groupId)`. Kinds: `opened`, `handled_by_hand`, `close_cases`, `closed`.
-- **`Shutter.Store.SentMessage`** (21.6) and **`Shutter.Store.Notice`** (21.7) are defined and empty in this version.
+- **`Shutter.Store.SentMessage`** (21.6) and **`Shutter.Store.Notice`** (21.7) are written by one part each.
 
 **What settles a message.** `cause` and `no_answer`: its case is `resolved`, or `failed` and `abandoned`. An escalated or blocked case still
 waits for a person, so it keeps the group open. `no_case`: a case of that namespace whose origin is that header exists, still open or opened since the message's `at`; the message then
@@ -3864,7 +3874,30 @@ receivers whose entry declares no `ack_level`.
 
 ### 21.7 Notices
 
-`Notice` rows, one per event and subject. The service in a watched production reads the rows of its own namespace whose state is `due` and route `alert`, by `Shutter.Util.Notices` run in Shutter's namespace, and marks what it raised in its own namespace.
+`Shutter.Util.Notices` is Group Watch's part `notices`. It finds what is due by reading: the cases in `awaiting_approval`, the open groups, `AnswerIndex.CantJudge()`. No other part calls it.
+One notice covers what is due for one event, receiver **and namespace**, at most one in ten minutes, counted from when the last was raised or mailed. The first poll with an event on notes the open
+groups and the receivers that cannot be judged, and tells of them only after a day; an approval that waits is told. An open group is told again after 24 hours, only if it has grown. An incident's
+own `awaiting_approval` is not covered, nor an outage's, which has an email of its own.
+
+`Shutter.Store.Notice` holds one row per event and subject (`case:<id>`, `group:<id>`, `receiver:<name>`): `Receiver` (empty for a name the profile does not list), `Namespace`, `Number` (shared by the rows
+told together; a reset starts it again, so it is always read with `DueAt`), `Route`, `Text`, `DueAt`, `SentAt`, `Since` (when that wait for an approval began), `CountThen`, `Problem`, and `State`:
+
+| State | Means |
+|---|---|
+| `due` | nobody told yet |
+| `mailing` | handed to Escalation Mail (`Shutter.Msg.NoticeSend`), which has not answered; `not_sent` after 15 minutes |
+| `raised` | the alert's own header was seen in the watched production |
+| `mailed` | the mail server took it |
+| `not_sent` | nobody could be told; `Problem` says why. With `Route` `none` it had no address, and goes once the profile has one. An `.eml` file, with no mail server, counts as not sent |
+| `noted` | open when notices were turned on: nobody was told |
+
+**The alert.** `Shutter.Intake.NoticeService`, the item **Shutter Notices** by that exact name, runs every 30 seconds in the watched production, calls `DueFor(namespace)` in Shutter's namespace, and raises each
+as an `Ens.AlertRequest`. It writes only `^Shutter.AlertIntake("notice", key)`, in its own namespace. The text ends in `(notice N)`, which is how Shutter finds its header; the alert intake passes it on and never makes
+a case of it. **By email** to the receiver's `mail.to`: at once when that namespace has no such item on, or no `Ens.Alert` that reaches somebody; and when no alert was seen five minutes after it was due.
+In shadow mode neither route sends, and what was due is dropped.
+
+The text holds the receiver as the profile names it, case and group numbers, counts, times and `reminders.sign_in_url`; never a patient, a message's text, a rule's label or the receiver's words. The Doctor's
+`groups.notices`: `{held, not_sent: [{receiver, event, why, count, last_at}]}`, each only when there is something to say; a notice nobody got also stands as the part's error on the Incidents page.
 
 ### 21.8 The census by itself
 

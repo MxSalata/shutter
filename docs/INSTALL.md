@@ -133,7 +133,7 @@ nothing sent.
   stops no production of the site's: a site production Shutter went into is updated in place, keeps running, and its own
   alert item gets its name back. Every case, approval, incident and setting goes with it, so export what you must keep
   first. `SELECT Shutter_Util.Uninstall_Plan()` says what would go and changes nothing. It gives each watched namespace
-  one line, its onboarding: under it go that namespace's forwarder and alert items, its two mappings and its credential; the user
+  one line, its onboarding: under it go the items the apply added there, its two mappings and its credential; the user
   `shutter-fwd` and the Workflow role `Shutter Approvers` go too.
 - **What the uninstall leaves:** it takes the global `^Shutter.AlertIntake` in each watched namespace and the embedding
   model's folder `<mgr>/shutter/.fastembed_cache` (about 87 MB), both listed in the plan. When Shutter was loaded into an
@@ -783,8 +783,8 @@ that namespace and Shutter have it and what would be done; what is wired already
 Options, for this call and the apply alike: `production` (when several exist and none runs), `shutter_host` and `shutter_port`
 (the forwarder's target: 127.0.0.1 and this instance's web server port by default; on a licensed instance give the Web
 Gateway's), `ssl_config`, `credential` (default `ShutterIntake`), `receivers` (a comma-separated list of items in place of
-the namespace's stock HL7 operations, for a site whose connector is its own class; `other_operations` in the plan lists those)
-and `alert_on_error` (below). A name in `receivers` that matches no item is a warning. If no item is chosen at all, the plan warns and
+the namespace's stock HL7 operations, for a site whose connector is its own class; `other_operations` in the plan lists those),
+`alert_on_error` (below) and, from 1.6.0, `answer_feeds` (9.9). A name in `receivers` that matches no item is a warning. If no item is chosen at all, the plan warns and
 adds no alert intake, because an intake with an empty list would take every item's alerts.
 
 **9.2 Apply it.**
@@ -912,8 +912,9 @@ SELECT Shutter.Setup_OnboardRemove('PATHOLOGY')
 SELECT Shutter.Setup_OnboardRemove('PATHOLOGY', '{"unmap": true, "credential": true}')
 ```
 
-It removes what the apply added: the two items, and the site's item gets the name `Ens.Alert` back, `AlertOnError` goes back,
+It removes what the apply added: its items, and the site's item gets the name `Ens.Alert` back, `AlertOnError` goes back,
 and the drafts still marked `draft` leave the profile. The production is updated, not stopped. It answers `removed` and `kept`.
+A service you pointed at the process of an answer feed (9.9) still names it: `kept` says which, and you take the name out.
 Kept: Shutter's cases and the imported schemas; an entry a person edited; the credential and the user, unless `credential`; and
 the mappings while that namespace still holds messages of Shutter's classes, since its own purge must open them. Purge first, then
 run it again with `unmap`. `unmap` does not refuse if you have not: it takes the mappings anyway and says how many messages were
@@ -995,7 +996,10 @@ service in your namespace. The engine has completed the message by then, and sto
    an AE on that service was dropped, no header reached its target, and no case opened.
 2. **The process `Shutter.Intake.AckProcess` as its target** (from 1.6.0; it comes with the mapping the apply makes, so apply first). `Receiver` names the
    item that delivered, or several, separated by commas, when they answer on one feed. `Target` is the forwarder, `Shutter Forwarder` by default, and
-   `Lookback` how many of the item's messages it searches, 5000 by default. A refusal goes to the forwarder; what it cannot place goes to your alerts,
+   `Lookback` how many of the item's messages it searches, 5000 by default. The apply adds it for you, with these settings, when you name the feed's service and
+   the items it answers for: `SELECT Shutter.Setup_OnboardApply('PATHOLOGY', '{"answer_feeds": {"Lab Answers": "Lab Out,Lab Two Out"}}')` adds the item
+   `Shutter Lab Answers`. Your service stays yours: the plan's `todo` says to add that item to its `TargetConfigNames` and to turn `IgnoreInboundAck` off, and the
+   Doctor (9.5) says while either is not done. A service that sends to a process of your own already is left alone, and the plan says so. A refusal goes to the forwarder; what it cannot place goes to your alerts,
    which must have someone reading them. Up to 1.5.3 this was a class you copied from `tests/e2e/onboard_site/` (`OnbAck.AckProcess.cls`): your copy keeps
    working. To change over, add the new item and put it in the place of yours among the service's targets; a feed needs one of the two.
 3. **Test it:** send a message, and send its AE to the feed.
@@ -1051,6 +1055,7 @@ its forward failed, joins a group of its own kind.
   last day's answers name no message it knows, or could be two messages'; when it is an hour behind; past 500,000 messages of one receiver; and when the
   namespace cannot be read. It judges nothing then, nor while it catches up after a stop, nor for a while after the machine's clock moved.
 - **Every receiver that answers on a feed needs its own entry,** if only at `measure`. The answers of one with none count as answers that fit nothing.
+  Where the feed's process names that receiver, the Doctor says which one it is.
 - **A receiver that sends a transport ACK and nothing else cannot be followed:** nothing it sends tells a filed message from a lost one.
 - An answer is matched by its MSA-2 and nothing else. Two different messages with one control id are left waiting, and counted.
 - A message still in its queue has no clock running, and one your purge took before its answer came counts as gone, not as unanswered.
@@ -1090,6 +1095,62 @@ Then a failed MDM T01 to T11 there opens a case that shows the document number, 
 A further message for the same order or report under another result status is said plainly on the case, both statuses named. That is all it reads of a chain: it doesn't say which message stands, or what changed. An ORU has no confidentiality field, so a report has no restricted view, and the identifiers show to any operator.
 
 The document itself stays in the source's message store, subject to that store's retention. If it's purged, the case stays and says so. Fields and codes: `docs/CONTRACTS.md`, section 11.2.
+
+### 9.11 Notices to your own alerts
+
+From 1.6.0 Shutter can tell the alert process you already have that something waits for a person. It is off until the site profile says so:
+
+```json
+"notices": { "enabled": true }
+```
+
+| `events` (all of them by default) | You are told when |
+| --- | --- |
+| `approval_waiting` | a case starts to wait for an approval |
+| `approval_expiring` | that wait ends within `approval_expiring_hours` (4 by default, 1 to 168), or is half over when it is shorter than twice that |
+| `no_case` | failed messages have no case: a group opened on the Incidents page |
+| `no_answer` | a receiver took messages and its application has not answered (9.9) |
+| `cause` | a receiver refused messages for one cause |
+| `cant_judge` | Shutter cannot tell whether a receiver answers |
+
+Then plan and apply each watched namespace again (9.1, 9.2). The plan adds one item, `Shutter Notices`. Every 30 seconds it reads, in Shutter's namespace, what is due for
+its own, and raises each as an ordinary alert of your production, which goes where your alerts go. Its source is `Shutter Notices`, if your rules sort alerts by source:
+
+> Shutter: 2 cases for Lab wait for an approval. The first expires at 16:40. C-1042, C-1043. Sign in: https://shutter.example/shutter/ (notice 12)
+
+> Shutter: 9 failed messages for Lab have no case (4 when last told). See group 17 on the Incidents page. (notice 13)
+
+A notice names the receiver, case or group numbers, counts and times. It never carries a patient, a message's text or the receiver's words. The address is the profile's
+`reminders.sign_in_url`, left out when there is none, and times are in its `feed.time_zone`, or UTC. No notice opens a case.
+
+- **At most one in ten minutes** for each receiver and event; what comes meanwhile goes into the next one. An open group is told again a day later, and only if it has grown.
+- **What is open when you turn notices on is not told,** except an approval that still waits.
+- **By email instead,** through `Escalation Mail`, to the receiver's own `mail.to`: at once when the namespace has no `Shutter Notices` that is on, or no `Ens.Alert` that passes
+  its alerts to somebody (the plan's `todo` says so: give Shutter's `Ens.Alert` a `PassTo`); and after five minutes when no alert appeared, as when that production is stopped. An
+  approval at a receiver with no watched namespace goes by email too. The receiver's entry holds `"mail": { "to": ["lab.systems@example.nhs.uk"], "on": ["needs_person"] }`: both keys
+  are required, `on` is for its outage emails (section 11), and the address must lie in one of `mail.allowed_domains`. With no address, no mail server set, or an address the server
+  refuses, nobody is told: the Incidents page and the Doctor say so, by receiver and reason.
+- **In shadow mode** nothing is sent, by either route.
+- A stop of the machine between the alert and its record can raise it a second time.
+
+**An account for your productions without `%All`.** Productions run as `_Ensemble`. On a stock instance it holds `%All`, and there is nothing to do. Where you have cut it down, a
+production that holds Shutter's items **does not start** until that account may read the database Shutter's classes are in: measured on 2026.2 and on 2027.1 build 109. The plan checks
+this first, says so in `error`, and the apply then changes nothing. Give the role that IRIS keeps for that namespace's production READ on the database, in the Management Portal
+(System Administration, Security, Roles) or in a terminal, for a namespace `PATHOLOGY` and a database whose resource is `%DB_SHUTTER`:
+
+```
+Set $NAMESPACE = "%SYS"
+Do ##class(Security.Roles).Get("%EnsRole_ProdPrivs_PATHOLOGY", .p)
+Set q("Resources") = p("Resources") _ $SELECT(p("Resources") = "": "", 1: ",") _ "%DB_SHUTTER:R"
+Write ##class(Security.Roles).Modify("%EnsRole_ProdPrivs_PATHOLOGY", .q)
+```
+
+READ was enough for everything Shutter runs there, the notice service included. Where Shutter's data is in a database of its own, give it READ on that one as well: without it
+the production runs, its event log names the role and the right, and the notices go by email. Only a user holding `%Admin_Secure` can see this account's rights, so a plan
+read by anybody else says nothing about them.
+
+**To stop them,** take `enabled` out or set it to false: the item stays and raises nothing. Taking the namespace off (9.7) takes the item too. Before you go back to a version
+before 1.6.0, take the whole `notices` key out of the profile: an older version refuses to save a setting it does not know.
 
 ## 10. What a watched namespace does not get
 
