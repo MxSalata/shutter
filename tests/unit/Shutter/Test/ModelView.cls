@@ -150,13 +150,13 @@ Method TestRouteKeepsItsCapabilities()
 /// The model's JSON with the case's values back in it.
 Method JSONBack(case As Shutter.Store.Case, json As %String) As %String
 {
-    Quit ##class(Shutter.Util.ModelView).Restore(case, json)
+    Quit ##class(Shutter.Util.ModelView).RestoreJSON(case, json)
 }
 
 /// A model's plain text with the case's values back in it.
 Method TextBack(case As Shutter.Store.Case, text As %String) As %String
 {
-    Quit ##class(Shutter.Util.ModelView).Restore(case, text)
+    Quit ##class(Shutter.Util.ModelView).RestoreText(case, text)
 }
 
 /// The case with its map learnt and more values in it, each "KIND:value".
@@ -328,8 +328,8 @@ Method TestTokensAreToldApart()
 /// other mix, which no token can say, withheld.
 Method TestAnotherLetterCaseComesBackAsItStood()
 {
-    Set c = ..Learnt("NAME:O'BRIEN-SMITH"), mv = "Shutter.Util.ModelView"
-    For text = "mrn9003", "Mrn9003", "adt_mrn9003_01", "xmrn9003", "enc-9003", "Enc-9003/2", "Lewis", "lewis", "LEWIS", "LEWIS2", "Lewis2", "for lewis_1", "O'Brien-Smith", "o'brien-smith's" {
+    Set c = ..Learnt("NAME:O'BRIEN-SMITH", "NAME:McLewis"), mv = "Shutter.Util.ModelView"
+    For text = "McLewis2", "LEWIS(lowercase)", "mrn9003", "Mrn9003", "adt_mrn9003_01", "xmrn9003", "enc-9003", "Enc-9003/2", "Lewis", "lewis", "LEWIS", "LEWIS2", "Lewis2", "for lewis_1", "O'Brien-Smith", "o'brien-smith's" {
         Set out = $CLASSMETHOD(mv, "Tokenise", c, text), capitals = $ZCONVERT(out, "U")
         Do $$$AssertNotTrue((capitals [ "9003") || (capitals [ "LEWIS") || (capitals [ "BRIEN"), text _ " is hidden: " _ out)
         Do $$$AssertEquals(..TextBack(c, out), text, "and comes back")
@@ -384,6 +384,11 @@ Method TestSeveralInOneText()
     Set out = $CLASSMETHOD(mv, "Tokenise", c, text)
     Do $$$AssertEquals(out, $TRANSLATE(want, "@"), "each has its own token")
     Do $$$AssertEquals(..TextBack(c, out), text, "and all come back")
+    // Two values that share their digits, and one that is another without its letters: neither takes the other's place.
+    Set c = ..Learnt("VISIT:V00778899-1", "ENC:V00778899", "PID:MRN-100234", "PID:100234")
+    Set text = "V00778899 and V00778899-1, MRN 100234, MRN-100234 or 100234", want = "@V00778899@ and @V00778899-1@, MRN @100234@, @MRN-100234@ or @100234@"
+    For i = 2:2:$LENGTH(want, "@") { Set $PIECE(want, "@", i) = ..Token(c, $PIECE(want, "@", i)) }
+    Do $$$AssertEquals($CLASSMETHOD(mv, "Tokenise", c, text), $TRANSLATE(want, "@"), "each where it stands")
     For text = "born 1980-01-01T00:00:00", "DOB19800101", "dob=1980-01-01;", "19800101_LEWIS" {
         Set out = $CLASSMETHOD(mv, "Tokenise", c, text)
         Do $$$AssertNotTrue((out [ "1980-01-01") || (out [ "19800101"), "the birth date is hidden: " _ out)
@@ -411,10 +416,34 @@ Method TestALookAlikeIsNoToken()
     Set text = view.failure.text
     Do $$$AssertEquals(text, "(withheld) is not MRN-T1; see x(withheld)y, (withheld)", "only the case's own number has the token")
     Do $$$AssertEquals(..TextBack(c, text), "(withheld) is not MRN9003; see x(withheld)y, (withheld)", "and only it comes back")
-    // The characters the masking itself uses, as a symbol font leaves them in a text, are characters like any other.
+    // A person who asks about MRN-T1 has read it in an answer: it means to them what it means to the model.
+    Do $$$AssertEquals(##class(Shutter.Util.ModelView).Tokenise(c, "Is MRN-T1 the same as MRN9003?"), "Is MRN-T1 the same as MRN-T1?", "a question's own token is kept")
+    // The characters the masking itself uses, as a symbol font leaves them in a text or a name, are characters like any other.
+    Set name = "O" _ $CHAR(61623) _ "NEIL", token = ##class(Shutter.Store.CaseToken).Assign(c, "NAME", name)
+    Do ..OutAndBack(c, name, "for " _ name _ ", MRN9003" _ $CHAR(61623))
     Set text = "a" _ $CHAR(57344, 57345, 61623) _ "b MRN9003 999" _ $CHAR(61623) _ "1"
     Set view = ##class(Shutter.Util.ModelView).Reduce(c, {"failure": {"kind": "rejected", "text": (text)}})
     Do $$$AssertEquals(..TextBack(c, view.failure.text), text, "and come back as they were")
+}
+
+/// The failure tool's answer holds a stored item, and passes the view once with it: a second pass would take the tokens of the first
+/// for text of the message.
+Method TestAToolsAnswerPassesTheViewOnce()
+{
+    Set c = ..Learnt(), snap = ##class(Shutter.Store.Snapshot).Begin(c, 300)
+    Do snap.AddItem("operation", "production", "2026-10-15T08:20:00Z", {"operation_key": (c.OperationKey), "patient_id": (c.PatientId), "encounter_id": (c.EncounterId), "event": "transfer"})
+    Do $$$AssertStatusOK(snap.Seal({}), "the snapshot is sealed")
+    Set c.FailureText = "MRN9003 is not on ENC-9003"
+    Do $$$AssertStatusOK(c.%Save(), "the failure is saved")
+    Do $$$AssertStatusOK(c.SetSnapshot(snap), "and the snapshot is the case's")
+    Set answer = ##class(Shutter.Util.CaseEvidence).GetFailure(c.CaseId), key = "PAS^HOSP^MRN-T1^ENC-T1^transfer^2026-10-15T08:20:00Z"
+    Do $$$AssertEquals(answer.operation.item.data."operation_key" _ " " _ answer.operation.item.data."patient_id", key _ " MRN-T1", "the stored operation")
+    Do $$$AssertEquals(answer.failure.text, "MRN-T1 is not on ENC-T1", "and the receiver's words")
+    Do c.SetSnapshot("")
+    Set id = c.%Id(), sid = snap.%Id()
+    &sql(DELETE FROM Shutter_Store.SnapshotItem WHERE Snapshot = :sid)
+    Do ##class(Shutter.Store.Snapshot).%DeleteId(sid)
+    Kill ^Shutter.Counter("snapshot", id)
 }
 
 /// A number that is no text, a key, and the names around a note: no value goes by any of them.
@@ -454,9 +483,9 @@ Method Replaced(text As %String, pattern As %String, by As %String) As %String
 /// or says it is withheld. The same texts every time.
 Method TestWhatComesBackIsWhatStoodThere()
 {
-    Set c = ..Learnt("NHS:9991001026", "PID:00412345", "PID:EXT55501", "VISIT:70551", "PID:A12", "PID:1001026", "NAME:O'BRIEN")
-    Set own = $LISTBUILD("MRN9003", "ENC-9003", "9991001026", "00412345", "EXT55501", "70551", "A12", "1001026", "LEWIS", "ANNE", "O'BRIEN", "LI", "1980-01-01", "19800101", "mrn9003", "Lewis", "o'brien", "enc-9003", "999 100 1026", "412345", "0070551")
-    Set other = $LISTBUILD("_", "-", " ", ", ", "x", "7", "0", "/", "%20", "\u0020", "^", "|", "ADT", " for ", ".", ":", "(", ")", """", "WARD-B", "2026-10-15T08:20:00Z", "T", " and ", $CHAR(10), "é", "MRN", "-T")
+    Set c = ..Learnt("NHS:9991001026", "PID:00412345", "PID:EXT55501", "VISIT:70551", "PID:A12", "PID:1001026", "NAME:O'BRIEN", "VISIT:ENC-9003/1", "PID:EXT-1001026")
+    Set own = $LISTBUILD("ENC-9003/1", "ext 1001026", "MRN9003", "ENC-9003", "9991001026", "00412345", "EXT55501", "70551", "A12", "1001026", "LEWIS", "ANNE", "O'BRIEN", "LI", "1980-01-01", "19800101", "mrn9003", "Lewis", "o'brien", "enc-9003", "999 100 1026", "412345", "0070551")
+    Set other = $LISTBUILD("_", "-", " ", ", ", "x", "7", "0", "/", "%20", "\u0020", "^", "|", "ADT", " for ", ".", ":", "(", ")", """", "WARD-B", "2026-10-15T08:20:00Z", "T", " and ", $CHAR(10), "é", $CHAR(55357, 56832), "MRN", "-T")
     // Six digits or more count anywhere; what is shorter, or a name, only where it is not a part of another number or word.
     Set inside = $LISTBUILD("9991001026", "412345", "1001026")
     Set alone = $LISTBUILD("(?i)(?:MRN|ENC)[^A-Za-z0-9]{0,2}9003(?![0-9])", "(?<![0-9])55501(?![0-9])", "(?<![0-9])70551(?![0-9])", "(?<![A-Za-z0-9])A12(?![A-Za-z0-9])", "(?i)(?<!\p{L})(?:LEWIS|ANNE|O'BRIEN)(?!\p{L})", "(?<![\p{L}0-9])LI(?![\p{L}0-9])", "(?<![0-9])(?:1980-01-01|19800101)(?![0-9]|T[0-2])")
@@ -470,7 +499,7 @@ Method TestWhatComesBackIsWhatStoodThere()
         Set out = ##class(Shutter.Util.ModelView).Tokenise(c, text), back = ..TextBack(c, out), why = ""
         If out [ "withheld" { Set withheld = withheld + 1 } ElseIf back '= text { Set why = "comes back as " _ back }
         // What the model reads, without the times and the tokens, and then without what stands between its letters and digits.
-        Set left = ..Replaced(out, "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z|(?:MRN|NHS|PID|ENC|VISIT|NAME|DOB)-T[0-9]+", "~~~~~")
+        Set left = ..Replaced(..Replaced(out, "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z", "0~~~~Z"), "(?:MRN|NHS|PID|ENC|VISIT|NAME|DOB)-T[0-9]+", "~~~~~")
         Set bare = ..Replaced(left, "%20|\\u0020|[^A-Za-z0-9~]", "")
         For i = 1:1:$LISTLENGTH(inside) { If bare [ $LIST(inside, i) Set why = why _ " lets out " _ $LIST(inside, i) }
         For i = 1:1:$LISTLENGTH(alone) { If $LOCATE(left, $LIST(alone, i)) Set why = why _ " lets out " _ $LIST(alone, i) }

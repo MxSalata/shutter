@@ -534,13 +534,13 @@ ClassMethod Withheld(case As Shutter.Store.Case, why As %String) As %DynamicObje
 /// The evidence keys that are Shutter's own ids, digests and times; what a receiver or a message said is a text.
 Parameter EVIDENCEKEYS = ",case_id,snapshot_id,snapshot_digest,taken_at,fresh_until,";
 
-/// One of the board's evidence tools, as it answers a board member (Shutter.Util.CaseEvidence), then masked as every other
-/// answer is: the model view hides the case's own values, not the message's other numbers nor those only a text names.
+/// One of the board's evidence tools (Shutter.Util.CaseEvidence), with the case's own values as tokens where they stand by
+/// themselves, then masked as every other answer is.
 ClassMethod Evidence(tool As %String, case As Shutter.Store.Case) As %DynamicObject [ Private ]
 {
     Set why = ..Learn(case, {}, .list)
     If why '= "" Return ..Withheld(case, why)
-    Return ..Masked(case, $CLASSMETHOD("Shutter.Util.CaseEvidence", tool, case.CaseId), 0, ..#EVIDENCEKEYS)
+    Return ..Masked(case, $CLASSMETHOD("Shutter.Util.CaseEvidence", tool, case.CaseId, 1), 0, ..#EVIDENCEKEYS)
 }
 
 ClassMethod Unknown(caseId As %String) As %DynamicObject [ Private ]
