@@ -341,6 +341,25 @@ Method TestItStopsInTime()
     Do $$$AssertEquals(seen, all, "and all have an answer now")
 }
 
+/// While refusals keep coming in, the look waits for the rest of them, since the next one is ten minutes away: until none has come for
+/// twenty seconds, or the first has waited for two minutes.
+Method TestItWaitsForTheRestOfABurst()
+{
+    Do ..Poll(0, , 1)
+    Do ..Registration("A28", "UT900^^^HOSP^MR", 9, -100)
+    Set a = ..Unknown("B1", "UT190^^^HOSP^MR", 10)
+    Do ..Poll(20)
+    Do $$$AssertEquals(..SeenOf(a).%Size(), 0, "the first is ten seconds old, and more may come")
+    Set b = ..Unknown("B2", "UT191^^^HOSP^MR", 25)
+    Do ..Poll(40)
+    Do $$$AssertEquals(..SeenOf(a).%Size(), 0, "one did")
+    Do ..Poll(50)
+    For one = a, b { Do $$$AssertEquals(..SeenOf(one).%Get("word"), "none", "one look for both: " _ one.SourceMessageId) }
+    // Refusals that never stop, one every ten seconds.
+    For i = 0:1:14 { Set c(i) = ..Unknown("C" _ i, "UT19" _ i _ "^^^HOSP^MR", 700 + (i * 10)) Do ..Poll(706 + (i * 10)) }
+    Do $$$AssertEquals(..SeenOf(c(0)).%Get("word") _ ..SeenOf(c(12)).%Get("word") _ ..SeenOf(c(13)).%Get("word"), "nonenone", "after two minutes it looks at those there are")
+}
+
 /// A group of one says its message's own sentence.
 Method TestCardOfOne()
 {

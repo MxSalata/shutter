@@ -19,6 +19,12 @@ Class Shutter.Util.PatientSeen [ Abstract ]
 
 Parameter EVERYSECONDS = 600;
 
+/// While refusals keep coming in a pass waits for the rest of them: until none has come for SETTLES seconds, or the first has waited for
+/// PATIENCE.
+Parameter SETTLES = 20;
+
+Parameter PATIENCE = 120;
+
 /// The most headers, days and seconds of a pass.
 Parameter HEADERS = 5000;
 
@@ -66,10 +72,36 @@ ClassMethod Poll(list As %DynamicArray, now As %String) As %Status
         Continue:(since'="")&&(since>=0)&&(since<(..#EVERYSECONDS*1000))
         Continue:$ISOBJECT(best)&&(last]]oldest)
         Do ..Members(r.name, now, .waiting, 1)
-        If waiting Set best = r, oldest = last
+        If waiting, '..StillComing(r.name, now) Set best = r, oldest = last
     }
     Quit:'$ISOBJECT(best) $$$OK
     Quit ..Pass(best, now)
+}
+
+/// Whether a receiver's refusals are still coming in, so that a pass now would leave the rest of them to the next, ten minutes later.
+ClassMethod StillComing(receiver As %String, now As %String) As %Boolean [ Private ]
+{
+    Do ..Groups(receiver, .groups)
+    Set (first, last, group) = ""
+    For {
+        Set group = $ORDER(groups(group)) Quit:group=""
+        Set rs = ..Select("SELECT MIN(""At"") AS Oldest, MAX(""At"") AS Newest FROM Shutter_Store.GroupMember WHERE GroupId = ? AND State = 'open' AND Seen IS NULL", group)
+        Continue:'rs.%Next()||(rs.%Get("Oldest")="")
+        Set:(first="")||(first]]rs.%Get("Oldest")) first = rs.%Get("Oldest")
+        Set:rs.%Get("Newest")]]last last = rs.%Get("Newest")
+    }
+    Quit:last="" 0
+    Set age = ##class(Shutter.Util.Time).MillisBetween(last, now)
+    // One that a clock wrote ahead of this one is no sign of a burst.
+    Quit (age >= 0) && (age < (..#SETTLES * 1000)) && (##class(Shutter.Util.Time).MillisBetween(first, now) < (..#PATIENCE * 1000))
+}
+
+/// The receiver's open groups whose cause asks something about the patient: groups(row id) = the question.
+ClassMethod Groups(receiver As %String, Output groups) [ Private ]
+{
+    Kill groups
+    Set rs = ..Select("SELECT ID, Cause FROM Shutter_Store.ProblemGroup WHERE State = 'open' AND Kind = 'cause' AND Receiver = ?", receiver)
+    While rs.%Next() { Set asks = ..Asks(rs.%Get("Cause")) Set:asks'="" groups(rs.%Get("ID")) = asks }
 }
 
 /// One pass for a receiver, as Shutter.Util.RefusalCause.ReceiverOf gives it, of about so many seconds: the time is looked at after each
@@ -115,8 +147,7 @@ ClassMethod Members(receiver As %String, now As %String, Output members, most As
     Kill members
     Set members = 0
     // By the open groups first, which are few: a query over all messages would read every one there is.
-    Set rs = ..Select("SELECT ID, Cause FROM Shutter_Store.ProblemGroup WHERE State = 'open' AND Kind = 'cause' AND Receiver = ?", receiver)
-    While rs.%Next() { Set asks = ..Asks(rs.%Get("Cause")) Set:asks'="" groups(rs.%Get("ID")) = asks }
+    Do ..Groups(receiver, .groups)
     Set since = ##class(Shutter.Util.Time).PlusMillis(now, -(..#DAYS * 86400000))
     For again = 0, 1 {
         Set group = ""
