@@ -399,15 +399,23 @@ export interface CaseDetail extends CaseSummary {
 }
 
 /**
- * What Group Watch saw of the patient's registrations at a receiver (CONTRACTS 21.1, `Note`): a word, header ids and times,
- * never an identifier. A word this page does not know says nothing.
+ * What Group Watch saw of the patient's registrations at a receiver (CONTRACTS 21.5): words, header ids and times, never an
+ * identifier. A word this page does not know says nothing.
  */
 export interface SeenRegistration {
   word?: 'failed' | 'accepted' | 'none' | 'not_read' | 'second_number' | string | null;
   headerId?: string | null;
   at?: string | null;
+  /** The registration's event, A28 for one. */
+  event?: string | null;
+  /** It went after the refused message. */
+  after?: boolean | null;
+  /** The case of a registration that failed. */
+  caseId?: string | null;
   /** How far back it read. */
   since?: string | null;
+  /** Why it could not be told. */
+  why?: string | null;
   /** A message with the same NHS number and another hospital number. */
   secondHeaderId?: string | null;
   secondAt?: string | null;

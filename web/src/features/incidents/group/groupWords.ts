@@ -98,9 +98,37 @@ const SEEN_LABEL: Record<string, string> = {
 };
 
 /** The short form of what stands on many messages alike; the sentence itself is then said once, above them. */
-export const seenLabel = (seen: SeenRegistration | null | undefined) => SEEN_LABEL[seen?.word ?? ''] ?? '';
+export const seenLabel = (seen: SeenRegistration | null | undefined) =>
+  seen?.word === 'second_number' && !seen.secondHeaderId
+    ? seen.since
+      ? 'no other hospital number seen'
+      : 'another hospital number not looked for'
+    : (SEEN_LABEL[seen?.word ?? ''] ?? '');
 
 const header = (id: string | null | undefined) => (id ? ` (header ${id})` : '');
+
+/** The events that make a patient where there was none. */
+const MAKES = ['A28', 'A01', 'A04', 'A05'];
+
+/** Why it could not be told (CONTRACTS 21.5), as the end of a sentence. */
+const WHY: Record<string, string> = {
+  no_message: 'the refused message is no longer in the engine',
+  no_identifier: 'the message names no patient number with its authority',
+  several_patients: 'the message holds more than one patient',
+  empty: 'no message went to the items that carry its registrations, as far back as Shutter read',
+  no_items: "the receiver's own item carries no registrations, and the site has named no other",
+  no_nhs: 'the message has no NHS number',
+  no_hospital_number: 'the message has no hospital number with its authority',
+  unread_numbers: 'the message holds more numbers of its patient than Shutter reads',
+  unread_messages: "a message that went there could not be read in full, and it may be this patient's",
+};
+
+function because(seen: SeenRegistration): string {
+  if (seen.why === 'queued')
+    return `: ${seen.event ? `an ${seen.event}` : 'a registration'} for this patient is still waiting in the engine${header(seen.headerId)}`;
+  const why = WHY[seen.why ?? ''];
+  return why ? `: ${why}` : '';
+}
 
 /**
  * What was seen of the patient's registrations (design 5.3 and 5.4), as sentences. It never says that no A28 exists: only
@@ -110,13 +138,18 @@ export function seenWords(seen: SeenRegistration | null | undefined, receiver: s
   if (!seen) return [];
   const words: string[] = [];
   const on = seen.at ? ` on ${moment(seen.at)}` : '';
+  const registration = seen.event ? `An ${seen.event}` : 'An A28 or other registration';
   if (seen.word === 'failed')
     words.push(
-      `An A28 or other registration for this patient failed${on}${header(seen.headerId)}, before this message. Without it the patient does not exist there.`,
+      `${registration} for this patient failed${on}${header(seen.headerId)}, ${seen.after ? 'after' : 'before'} this message. ${
+        !seen.event || MAKES.includes(seen.event)
+          ? 'Without it the patient does not exist there.'
+          : 'The patient may not exist there.'
+      }`,
     );
   if (seen.word === 'accepted')
     words.push(
-      `An A28 or other registration for this patient was accepted${on}${header(seen.headerId)}. The receiver may have refused it later.`,
+      `${registration} for this patient was accepted${on}${header(seen.headerId)}${seen.after ? ', after this message' : ''}. The receiver may have refused it later.`,
     );
   if (seen.word === 'none')
     words.push(
@@ -124,12 +157,18 @@ export function seenWords(seen: SeenRegistration | null | undefined, receiver: s
         seen.since ? ` since ${moment(seen.since)}, which is as far back as Shutter read` : ''
       }. The patient may have come with the go-live bulk load or by another route.`,
     );
-  if (seen.word === 'not_read') words.push('Shutter could not read whether one was sent.');
+  if (seen.word === 'not_read') words.push(`Shutter could not read whether one was sent${because(seen)}.`);
   if (seen.secondHeaderId)
     words.push(
       `The NHS number in this message was also sent with another hospital number${
         seen.secondAt ? ` on ${moment(seen.secondAt)}` : ''
       } (header ${seen.secondHeaderId}). The receiver may have tried to merge the two records by itself and failed because their details differ. Shutter does not merge or correct either. The PAS team decides which record is right.`,
+    );
+  else if (seen.word === 'second_number')
+    words.push(
+      seen.since
+        ? `Another hospital number under this NHS number was not seen since ${moment(seen.since)}, which is as far back as Shutter read.`
+        : `Shutter could not look for another hospital number${because(seen)}.`,
     );
   return words;
 }

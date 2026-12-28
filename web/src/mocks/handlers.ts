@@ -913,7 +913,9 @@ const siteEntries = siteEntryHandlers({
   caseOf: (id) => caseOf(id),
   receivers: () => (siteProfile?.profile.receivers ?? []).map((r) => r.name),
   kinds: () =>
-    Object.fromEntries((siteProfile?.profile.receivers ?? []).map((r) => [r.name, r.category ?? 'current_state'])),
+    Object.fromEntries(
+      (siteProfile?.profile.receivers ?? []).map((r) => [r.name, r.category ?? 'current_state']),
+    ),
   teams: () => (siteProfile?.profile.teams ?? []).map((t) => t.id),
 });
 siteEntries.reset();
