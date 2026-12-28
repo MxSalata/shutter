@@ -222,7 +222,7 @@ describe('what the week’s figures leave out', () => {
     expect(looseAnswers(none)).toBe('');
     expect(looseAnswers({ unmatched: null, ambiguous: null, gone: null, unreadable: null })).toBe('');
     expect(looseAnswers({ ...none, unmatched: 12, ambiguous: 2, unreadable: 1 })).toBe(
-      '12 answers named no message Shutter sent, 2 fitted more than one message and 1 could not be read.',
+      '12 answers named no message Shutter knows, 2 fitted more than one message and 1 could not be read.',
     );
     expect(looseAnswers({ ...none, ambiguous: 1 })).toBe('1 answer fitted more than one message.');
   });

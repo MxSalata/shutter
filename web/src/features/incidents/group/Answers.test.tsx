@@ -58,7 +58,7 @@ describe('the answers of a receiver', () => {
       'half within 1 min 35 s, 95% within 40 min, 99% within 1 h 54 min, longest 4 h 12 min',
     ]);
     expect(table.getByRole('row', { name: /ADT\^A08/ })).toHaveTextContent('not answered by this receiver');
-    expect(lab.getByText(/12 answers named no message Shutter sent/)).toBeInTheDocument();
+    expect(lab.getByText(/12 answers named no message Shutter knows/)).toBeInTheDocument();
     expect(lab.getByText(/2 fitted more than one/)).toBeInTheDocument();
     expect(lab.getByText(/1 could not be read/)).toBeInTheDocument();
   });
@@ -157,7 +157,7 @@ describe('a watch that has gone blind', () => {
           mode: 'on',
           state: 'cant_judge',
           limitMinutes: 240,
-          why: '34% of its answers name no message Shutter sent',
+          why: '34% of its answers name no message Shutter knows',
         }),
       ),
     });
@@ -165,7 +165,7 @@ describe('a watch that has gone blind', () => {
       '[data-tone]',
     )!;
     const fault = screen.getByText('Not working').closest('[data-tone]')!;
-    expect(blind).toHaveTextContent('34% of its answers name no message Shutter sent');
+    expect(blind).toHaveTextContent('34% of its answers name no message Shutter knows');
     expect(blind).toHaveTextContent('A message its application lost would not show here.');
     expect(blind.getAttribute('data-tone')).toBe('attention');
     expect(blind.className).toBe(fault.className);
@@ -175,7 +175,7 @@ describe('a watch that has gone blind', () => {
     expect(lab.getByText("Can't judge")).toBeInTheDocument();
     expect(
       lab.getByText(
-        /34% of its answers name no message Shutter sent\. Nothing is judged until this is mended/,
+        /34% of its answers name no message Shutter knows\. Nothing is judged until this is mended/,
       ),
     ).toBeInTheDocument();
   });

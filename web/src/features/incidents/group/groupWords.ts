@@ -367,7 +367,7 @@ export function looseAnswers(
 ): string {
   const loose = (
     [
-      [a.unmatched, 'named no message Shutter sent'],
+      [a.unmatched, 'named no message Shutter knows'],
       [a.ambiguous, 'fitted more than one message'],
       [a.unreadable, 'could not be read'],
     ] as [number | null, string][]
