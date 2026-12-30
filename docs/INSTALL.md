@@ -643,11 +643,12 @@ read differently at once:
 
 **Before you load any upgrade,** true of the earlier ones as well:
 
-- Choose a moment when no receiver is down. A message that fails in the half minute of the load goes to a person for good, outside its
-  outage's set, so look afterwards at the cases opened during it.
-- An item that you switched off runs for a few seconds during the load (above). If it is `Engine Resend`, it sends what an approval has
-  released meanwhile. To hold it, press **Stop Shutter recovery** in Settings before the load, and don't rely on the item's switch: nothing
-  goes then, the approval ends, and after the upgrade and the clearing of the stop you read the set again and approve it again.
+- Choose a moment when no receiver is down. A message that fails in the half minute of the load can go to a person for good, outside
+  its outage's set, so look afterwards at the cases opened during it.
+- An item that you switched off runs for a few seconds during the load (above). If it is `Engine Resend` or `Gate`, it sends what an
+  approval has released meanwhile. To hold it, press **Stop Shutter recovery** in Settings before the load, and don't rely on the item's
+  switch: nothing goes then, and the approval ends. After the upgrade, clear the stop, then read an outage's set again and approve it
+  again; a case is investigated and approved again.
 - With Docker, finish the open outages first. The demo hospital's production starts again with the container, and what failed before a
   start may have reached the receiver, so it goes to a person and is no longer offered.
 - With Docker, take the old container down with `docker compose stop` or `down`. After a kill or a power cut, what people did in the last
@@ -655,8 +656,9 @@ read differently at once:
   the image, or a case that was closed by hand can be open again.
 
 **Going back from 1.6.1 to 1.6.0** takes only steps 3 and 4 below, with `"1.6.0"` as the version: both releases read the same site profile,
-items and tables. With Docker, start the older image on the same volume and run its install once. Finish the open outages first: 1.6.0's
-fault at a busy receiver is back with it. Tried by package and with Docker: every case and group was as it had been, and nothing was sent.
+items and tables. With Docker, start the older image on the same volume, run its install once, then stop and start the production.
+Finish the open outages first: 1.6.0's fault at a busy receiver is back with it. Tried by package and with Docker: every case and group
+was as it had been, and nothing was sent.
 
 **Upgrading to 1.6.0.** Install as above, then stop and start `Shutter.Production`. What is new watches nothing and tells nobody
 until the site profile turns it on. These differ at once:
