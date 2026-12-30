@@ -41,6 +41,15 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
     If '$ISOBJECT(r) Quit r
     If ((code = "ENGINE_STILL_TRYING") || (code = "NEWER_MESSAGE_PENDING")) && (##class(Shutter.Store.SiteProfile).ReceiverKind(case.Receiver) = "fhir_r4") Quit ..ForFHIR(r, code)
     Set order = ..OrderOrResult(case), after = ..AfterFailure(case)
+    If after = "delivered" {
+        Set r = r.%ConstructClone()
+        Set r.Title = "The engine has delivered this message since"
+        Set r.Prerequisite = "A person's look at the receiver"
+        Set r.NextAction = "The engine has delivered it since the case opened: do not send it again and do not enter it by hand. Check at the receiver that it is there, then mark the case handled."
+        Set r.Owner = "Operator", r.ReevaluateWhen = "A person marks the case handled"
+        Set r.Text = "The source's engine marked the delivery Completed after the failure. What that proves is what the receiver's acknowledgement means, as the case's first line says, so a person closes the case."
+        Quit r
+    }
     Set own = 0
     If (code = "UNMAPPABLE") || (code = "RECEIVER_NOT_MODELLED") {
         Set own = order || ((after = "refused") && case.NotModelled())
@@ -48,7 +57,7 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
         // Nothing to read, so nothing to collect again. An entry still the onboarding's draft says that first, unless the
         // receiver has answered.
         Set own = (##class(Shutter.Store.SiteProfile).ReceiverPath(case.Receiver, "state", "E") = "") && (order || (after = "refused") || (##class(Shutter.Store.SiteProfile).DraftDetail(case.Receiver) = ""))
-    } ElseIf (code = "PARSE_FAILED") || (code = "NEW_PATTERN") {
+    } ElseIf (code = "PARSE_FAILED") || (code = "NEW_PATTERN") || (code = "ESCALATED") {
         // The delivery failed at the receiver, and Shutter sends such a receiver nothing whatever the message holds.
         Set own = order && (after '= "") && (case.DocumentJSON = "")
     }
@@ -85,11 +94,12 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
 
 /// What the engine did with a case's message after it failed, from what the case and its evidence hold: "refused" (the
 /// receiver answered with a refusal and the engine set the message aside), "finished" (it failed for good), or "" when the
-/// engine may still have it or nothing says. The engine's own words for a refusal come first, then the custody the evidence
+/// engine may still have it or nothing says; "delivered" once the sweep found that the engine delivered it since. The engine's own words for a refusal come first, then the custody the evidence
 /// read, then the watch's reading of an operation that never tries again.
 ClassMethod AfterFailure(case As Shutter.Store.Case) As %String
 {
     If case.DocumentJSON '= "" Quit ""
+    If ..SaysDelivered(case) Quit "delivered"
     Set refused = (case.FailureOutcome = "rejected")
     If refused && ($PIECE(case.FailureText, "MSA code", 1) [ "Suspending HL7 Message") Quit "refused"
     Set custody = ""
@@ -103,6 +113,14 @@ ClassMethod AfterFailure(case As Shutter.Store.Case) As %String
     If (custody '= "") || '$LISTFIND($LISTBUILD("error", "uncertain"), case.FailureOutcome) Quit ""
     Set reading = ##class(Shutter.Store.ReceiverReading).Find(case.Receiver)
     Quit $SELECT('$ISOBJECT(reading): "", reading.Retry = "none": "finished", 1: "")
+}
+
+/// Whether an open case's headline is the engine's sentence for a delivery (EngineWords.DeliveredWords), as
+/// Shutter.Util.EngineCheck.NoteDeliveries writes it.
+ClassMethod SaysDelivered(case As Shutter.Store.Case) As %Boolean
+{
+    If (case.State '= "blocked") && (case.State '= "escalated") Quit 0
+    Quit ($EXTRACT(case.Headline, 1, 23) = "Delivered by the engine") || ($EXTRACT(case.Headline, 1, 38) = "IRIS marked this delivery Completed. R") || ($EXTRACT(case.Headline, 1, 34) = "IRIS marked the delivery Completed")
 }
 
 /// Whether any agent ran on the case, of the board or alone.

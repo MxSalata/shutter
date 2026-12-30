@@ -44,6 +44,8 @@ Method OnProcessInput(pInput As %RegisteredObject, Output pOutput As %Registered
     Do ##class(Shutter.Setup).RefreshCredentialCache()
     // And what the watched namespaces read as, for the callers that may not read one themselves.
     Do ##class(Shutter.Util.Onboard).KeepWatched()
+    // And whether the engine has delivered, since, what waits for a person: said on the case, which stays open.
+    Try { Do ##class(Shutter.Util.EngineCheck).NoteDeliveries() } Catch ex { $$$LOGWARNING("The deliveries of open cases could not be read: " _ ex.DisplayString()) }
     Set pOutput = ""
     Quit ..Sweep()
 }

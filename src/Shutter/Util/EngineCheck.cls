@@ -66,6 +66,9 @@ ClassMethod HeaderFacts(ns As %String, item As %String, headerId As %String) As 
             // A log that could not be read says nothing of the attempts: that is an unreadable engine, not unknown words.
             Set h.custody = "unreadable", h.why = rows.why
         }
+    } ElseIf custody.answer = "delivered" {
+        Set rows = ##class(Shutter.Util.EngineRead).LogRows(ns, headerId)
+        If rows.answer = "ok" Do h.%Set("twice", ##class(Shutter.Operation.OutageClose).MoreThanOnce("", rows.rows), "boolean")
     }
     Quit h
 }
@@ -125,6 +128,9 @@ ClassMethod Judge(facts As %DynamicObject) As %DynamicObject
     If $ISOBJECT(delivered) Set clock = ..LocalTime(delivered.completedAt)
     If $ISOBJECT(delivered) && 'facts.ackRoute {
         Set words = ##class(Shutter.Util.EngineWords).DeliveredWords(delivered.headerId, clock, facts.effectiveAck, facts.ackReason)
+        // An attempt before it wrote the message and had no answer: the receiver was sent it more than once.
+        Set entry = ##class(Shutter.Store.SiteProfile).Receiver(facts.receiver), duplicates = $SELECT($ISOBJECT(entry): entry.%Get("duplicates"), 1: "")
+        If delivered.%Get("twice") && (##class(Shutter.Util.Json).Str(duplicates, "behaviour") '= "refuses") Set words = words _ " An earlier attempt had reached the receiver too, so it may hold this message twice: check there."
         Set open = (facts.effectiveAck = "not_established")
         Set row = ..Answer("block", "ENGINE_DELIVERED", $SELECT(open: words, 1: "The engine delivered this message itself" _ $SELECT(clock '= "": " at " _ $EXTRACT(clock, 12, 16), 1: "") _ " (header " _ delivered.headerId _ "): nothing to resend."))
         Set row.engine = {"words": (words)}
@@ -186,6 +192,50 @@ ClassMethod Resolvable(case As Shutter.Store.Case, checks As %DynamicArray) As %
     While iter.%GetNext(.i, .c) {
         If ##class(Shutter.Util.Json).Str(c, "reason_code") = "PATIENT_MISMATCH" Return 0
     }
+    Quit 1
+}
+
+/// The most open cases one pass of NoteDeliveries reads, the newest first, and the seconds between two passes.
+Parameter NOTECASES = 200;
+
+Parameter NOTEEVERY = 30;
+
+/// Says on an open case that the engine has delivered its message since, where nothing else looks again: a case that waits for a
+/// person with a message Shutter does not resend from it (an order, a result, an appointment, or anything to an orders and
+/// results receiver). The headline becomes the engine's sentence and the event is noted; the state stays, since a person closes
+/// such a case. The Case Releaser's sweep calls it, as the production's user. Answers how many cases it wrote on.
+ClassMethod NoteDeliveries(force As %Boolean = 0) As %Integer
+{
+    Set now = ##class(Shutter.Util.Time).EpochSeconds(), at = $GET(^Shutter.Release("noted_at")), noted = 0, ids = ""
+    If 'force && (at '= "") && (now >= at) && ((now - at) < ..#NOTEEVERY) Quit 0
+    Set ^Shutter.Release("noted_at") = now
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP " _ ..#NOTECASES _ " ID FROM Shutter_Store.""Case"" WHERE State IN ('blocked', 'escalated') AND FailureOutcome IN ('error', 'uncertain') AND WaitsOnEngine IS NULL AND OriginHeaderId IS NOT NULL AND SourceNamespace IS NOT NULL AND DocumentJSON IS NULL ORDER BY ID DESC")
+    While rs.%Next() { Set ids = ids _ $LISTBUILD(rs.%Get("ID")) }
+    For i = 1:1:$LISTLENGTH(ids) {
+        Set case = ##class(Shutter.Store.Case).%OpenId($LIST(ids, i))
+        Continue:'$ISOBJECT(case)
+        Continue:'..Notable(case)
+        If ..NoteDelivery(case, ..Judge(..Read(case))) Set noted = noted + 1
+    }
+    Quit noted
+}
+
+/// Whether nothing but NoteDeliveries looks at the engine again for this open case, and it doesn't say so yet.
+ClassMethod Notable(case As Shutter.Store.Case) As %Boolean
+{
+    If ##class(Shutter.Store.BlockReason).SaysDelivered(case) Quit 0
+    Quit case.NotModelled() || ##class(Shutter.Store.BlockReason).OrderOrResult(case)
+}
+
+/// Writes the engine's sentence on the open case when Judge's row says the message was delivered. The headline alone is
+/// written, and only while the case is as it was read: the workflow or a person may be writing it. Answers whether it wrote.
+ClassMethod NoteDelivery(case As Shutter.Store.Case, row As %DynamicObject) As %Boolean
+{
+    If ##class(Shutter.Util.Json).Str(row, "reason_code") '= "ENGINE_DELIVERED" Quit 0
+    Set id = case.%Id(), words = $EXTRACT(row.engine.words, 1, 500), was = case.Headline
+    &sql(UPDATE Shutter_Store."Case" SET Headline = :words WHERE ID = :id AND State IN ('blocked', 'escalated') AND Headline = :was)
+    If (SQLCODE '= 0) || (%ROWCOUNT = 0) Quit 0
+    Set sc = case.Note("note", words _ " The case stays open: a person closes it.", "system")
     Quit 1
 }
 

@@ -220,12 +220,19 @@ Method TestTheNextStepSaysWhatTheEngineDid()
     Set reading = ##class(Shutter.Store.ReceiverReading).%New()
     Set reading.Receiver = "UT Lab Out", reading.Namespace = "UTLAB", reading.Item = "UT Lab Out", reading.Retry = "none", reading.CheckedAt = ##class(Shutter.Util.Time).NowUTC()
     Do $$$AssertStatusOK(reading.%Save(), "the watch reads no retry there")
-    For code = "PARSE_FAILED", "NEW_PATTERN" {
+    For code = "PARSE_FAILED", "NEW_PATTERN", "ESCALATED" {
         Set r = $CLASSMETHOD(br, "ForCase", code, adt)
         Do $$$AssertTrue((r.NextAction [ "will not go by itself") && '(r.NextAction [ "schema") && '(r.NextAction [ "board"), code _ ": " _ $EXTRACT(r.NextAction, 1, 80))
         Do $$$AssertTrue(r.Text [ "This receiver keeps orders and results", code _ ": no word that an update is an order")
     }
     Do ##class(Shutter.Store.ReceiverReading).%DeleteId(reading.%Id())
+    // An order the engine delivered after all: the sweep put its sentence on the open case.
+    Set lost.Headline = ##class(Shutter.Util.EngineWords).DeliveredWords("77", "2026-12-30 03:29:45", "commit")
+    For state = "escalated", "resolved" {
+        Set lost.State = state
+        Set r = $CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost)
+        Do $$$AssertEquals(r.NextAction [ "do not send it again", state = "escalated", "delivered since, the case " _ state _ ": " _ $EXTRACT(r.NextAction, 1, 80))
+    }
     // A pattern no entry fits, on an instance where no agent ran: there is no analysis to send the person to.
     Set new = ..NewCase({})
     Set r = $CLASSMETHOD(br, "ForCase", "NEW_PATTERN", new)

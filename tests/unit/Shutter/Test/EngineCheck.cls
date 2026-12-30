@@ -132,6 +132,37 @@ Method TestLiveReadOfNoItemIsUnreadable()
     Do $$$AssertEquals(row.result, "unknown", "which blocks a write")
 }
 
+/// An order a person has, delivered by the engine since: the case says so and stays open, and a transfer's is left to the gate.
+Method TestAnOpenOrderSaysTheEngineDeliveredIt()
+{
+    Set case = ..NewCase()
+    Set case.FailureText = "This message is ORM, not ADT: a person decides", case.Event = "o01", case.FailureOutcome = "error", case.State = "escalated", case.Headline = "The message was not delivered: alert."
+    Do $$$AssertStatusOK(case.%Save(), "the case is saved")
+    Do $$$AssertTrue(##class(Shutter.Util.EngineCheck).Notable(case), "an order is looked at")
+    Do $$$AssertNotTrue(##class(Shutter.Util.EngineCheck).NoteDelivery(case, ##class(Shutter.Util.EngineCheck).Judge(..Facts("engine"))), "nothing is said while the engine still has it")
+    Do $$$AssertTrue(##class(Shutter.Util.EngineCheck).NoteDelivery(case, ##class(Shutter.Util.EngineCheck).Judge(..Facts("delivered"))), "it is said")
+    Do case.%Reload()
+    Do $$$AssertEquals($EXTRACT(case.Headline, 1, 23), "Delivered by the engine", "headline: " _ case.Headline)
+    Do $$$AssertEquals(case.State, "escalated", "and the case stays open")
+    Set reason = ##class(Shutter.Store.BlockReason).ForCase("UNMAPPABLE", case)
+    Do $$$AssertTrue(reason.NextAction [ "do not send it again", "the next step: " _ reason.NextAction)
+    Do $$$AssertNotTrue(##class(Shutter.Util.EngineCheck).Notable(case), "and is said once")
+    Set move = ..NewCase()
+    Set move.State = "blocked"
+    Do $$$AssertNotTrue(##class(Shutter.Util.EngineCheck).Notable(move), "a transfer is the gate's")
+}
+
+/// The receiver was sent it more than once: said, unless its entry says that it refuses a second one.
+Method TestAnEarlierAttemptThatReachedItIsSaid()
+{
+    Set facts = ..Facts("delivered")
+    Do facts.headers.%Get(0).%Set("twice", 1, "boolean")
+    Set row = ##class(Shutter.Util.EngineCheck).Judge(facts)
+    Do $$$AssertTrue(row.engine.words [ "it may hold this message twice", "said: " _ row.engine.words)
+    Set row = ##class(Shutter.Util.EngineCheck).Judge(..Facts("delivered"))
+    Do $$$AssertNotTrue(row.engine.words [ "twice", "not said after one attempt: " _ row.engine.words)
+}
+
 /// A person's reopening clears the wait: the line in the workflow, by reading it, since the reopening needs a production.
 Method TestReopenClearsTheMarker()
 {
