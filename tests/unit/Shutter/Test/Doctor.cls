@@ -87,4 +87,114 @@ Method TestAReadOnlyCallerOnlyReads()
     If keepAt '= "" Set ^Shutter.Health("credentials", "json") = keep, ^Shutter.Health("credentials", "at") = keepAt, ^Shutter.Health("credentials", "iso") = keepIso
 }
 
+/// A caller that may write here and not read a watched namespace (an operator, where that namespace has a database resource of
+/// its own) says nothing about its credential or its items: it answers what the production last read, keeps nothing of its
+/// own, and its refresh is left for the sweep. A user made here with Shutter's operator role alone plays it, against a
+/// namespace whose database no role of Shutter's holds.
+Method TestACallerWithoutTheNamespace()
+{
+    Set key = "^CacheTemp.ShutterDoctorTest(" _ $JOB _ ")"
+    Merge kept = ^Shutter.Health("credentials"), keptOnboard = ^Shutter.Config("onboard")
+    Set ns = ..ForeignNamespace()
+    If ns = "" Do $$$AssertTrue(1, "no namespace here with a resource of its own that the role lacks: nothing to play") Quit
+    Set password = "Unit-" _ $RANDOM(1000000) _ "x", user = "unitdoctor"
+    Do ..User(user, password)
+    Set ^Shutter.Config("onboard", ns) = "Unit.Production"
+    Set now = ##class(Shutter.Util.Time).EpochSeconds()
+    Set ^Shutter.Health("credentials", "json") = "[{""name"":""marker"",""ok"":true}]", ^Shutter.Health("credentials", "at") = now - 601, ^Shutter.Health("credentials", "iso") = "2026-01-01T00:00:00Z"
+    Kill ^Shutter.Health("credentials", "again")
+    Set ^Shutter.Health("watched", ns) = $LISTBUILD(now, "2026-01-01T00:00:00Z", {"namespace": (ns), "marker": "kept", "ok": true}.%ToJSON())
+    Job ..AsUser(user, password, key, ns)
+    For i = 1:1:100 { Quit:$GET(@key@("done"))  Hang 0.1 }
+    Do $$$AssertEquals($GET(@key@("user")), user, "signed in as " _ user _ ": " _ $GET(@key@("error")))
+    Do $$$AssertEquals($GET(@key@("may")), 0, "who may not read " _ ns)
+    Do $$$AssertEquals($GET(@key@("write")), 1, "and may write Shutter's own")
+    Do $$$AssertEquals($GET(@key@("checks")), "stale|marker", "the credential checks answer what was kept")
+    Do $$$AssertEquals($GET(^Shutter.Health("credentials", "json")), "[{""name"":""marker"",""ok"":true}]", "and keep nothing of this caller's")
+    Do $$$AssertEquals($GET(^Shutter.Health("credentials", "again")), 1, "its refresh is left for the sweep")
+    Do $$$AssertEquals($GET(@key@("row")), "kept|2026-01-01T00:00:00Z|1", "the watched namespace is the production's row, with its time")
+    Set ^Shutter.Health("watched", ns) = $LISTBUILD(now - 301, "2026-01-01T00:00:00Z", {"namespace": (ns), "marker": "kept", "ok": true}.%ToJSON())
+    Kill @key
+    Job ..AsUser(user, password, key, ns)
+    For i = 1:1:100 { Quit:$GET(@key@("done"))  Hang 0.1 }
+    Do $$$AssertEquals($PIECE($GET(@key@("row")), "|", 3), 0, "a row over five minutes old counts for nothing: not ok")
+    Do $$$AssertTrue($GET(@key@("problem")) [ "has not in the last 5 minutes", "and says so: " _ $GET(@key@("problem")))
+    Do $$$AssertNotEquals(##class(Shutter.Setup).RefreshCredentialCache(), "stale", "the sweep's own check runs then")
+    Do $$$AssertEquals($DATA(^Shutter.Health("credentials", "again")), 0, "once")
+    Kill @key, ^Shutter.Config("onboard"), ^Shutter.Health("credentials"), ^Shutter.Health("watched", ns)
+    Merge ^Shutter.Config("onboard") = keptOnboard, ^Shutter.Health("credentials") = kept
+    Do ..User(user)
+}
+
+/// What the production keeps for such callers: every watched namespace's row, read again after half a minute and no sooner.
+Method TestTheSweepKeepsTheWatchedRows()
+{
+    Merge kept = ^Shutter.Health("watched"), keptOnboard = ^Shutter.Config("onboard")
+    Set ^Shutter.Config("onboard", "NOSUCHNS") = "Unit.Production", ^Shutter.Health("watched", "GONE") = $LISTBUILD(0, "", "{}")
+    Do ##class(Shutter.Util.Onboard).KeepWatched(1)
+    Set row = ##class(Shutter.Util.Onboard).Kept("NOSUCHNS")
+    Do $$$AssertTrue($ISOBJECT(row) && (row."read_at" '= ""), "the row is kept, with its time")
+    If $ISOBJECT(row) Do $$$AssertTrue('row.ok && (row.problems.%Get(0) [ "No namespace NOSUCHNS"), "as it was read: " _ row.problems.%ToJSON())
+    Do $$$AssertEquals($DATA(^Shutter.Health("watched", "GONE")), 0, "one no longer watched goes")
+    Set $LIST(^Shutter.Health("watched", "NOSUCHNS"), 2) = "marker"
+    Do ##class(Shutter.Util.Onboard).KeepWatched()
+    Do $$$AssertEquals($LISTGET($GET(^Shutter.Health("watched", "NOSUCHNS")), 2), "marker", "not read again within the half minute")
+    Kill ^Shutter.Config("onboard"), ^Shutter.Health("watched"), ^Shutter.Health("watchedAt")
+    Merge ^Shutter.Config("onboard") = keptOnboard, ^Shutter.Health("watched") = kept
+}
+
+/// A namespace whose database has a resource that Shutter's operator role does not hold.
+Method ForeignNamespace() As %String [ Private ]
+{
+    New $NAMESPACE
+    Set $NAMESPACE = "%SYS"
+    Do ##class(Security.Roles).Get("Shutter_Operator", .role)
+    Do ##class(%SYS.Namespace).ListAll(.all)
+    Set ns = ""
+    For {
+        Set ns = $ORDER(all(ns)) Quit:ns=""
+        Continue:($EXTRACT(ns)="^")||(ns="%SYS")
+        Continue:##class(Config.Namespaces).Get(ns, .p)'=1
+        Continue:##class(Config.Databases).Get(p("Globals"), .d)'=1
+        Set db = ##class(SYS.Database).%OpenId(d("Directory"))
+        Continue:'$ISOBJECT(db)
+        Set res = db.ResourceName
+        Continue:(res="")||(res="%DB_%DEFAULT")
+        Continue:($GET(role("Resources")) [ (res _ ":"))
+        Do ##class(Security.Resources).Get(res, .r)
+        If $GET(r("PublicPermission")) = "" Return ns
+    }
+    Quit ""
+}
+
+/// Makes the test's user with the operator role, or takes it away with no password.
+Method User(user As %String, password As %String = "") [ Private ]
+{
+    New $NAMESPACE
+    Set $NAMESPACE = "%SYS"
+    If ##class(Security.Users).Exists(user) Do ##class(Security.Users).Delete(user)
+    If password '= "" Do $$$AssertStatusOK(##class(Security.Users).Create(user, "Shutter_Operator", password, "A unit test's user", "", "", "", 0, 1), "the user")
+}
+
+/// The background process: signs in and asks as that user.
+ClassMethod AsUser(user As %String, password As %String, key As %String, ns As %String)
+{
+    Try {
+        If '$SYSTEM.Security.Login(user, password) Set @key@("error") = "not signed in" Quit
+        Set @key@("user") = $USERNAME
+        Set @key@("may") = ##class(Shutter.Util.Onboard).MayRead(ns), @key@("write") = ##class(Shutter.Setup).CanWriteHealth()
+        Set checks = ##class(Shutter.Setup).CredentialChecks(1, .state)
+        Set @key@("checks") = state _ "|" _ $SELECT(checks.%Size(): checks.%Get(0).name, 1: "")
+        Set iter = ##class(Shutter.Util.Onboard).Watched().%GetIterator()
+        While iter.%GetNext(, .w) {
+            Continue:(w.namespace'=ns)
+            Set @key@("row") = w.%Get("marker") _ "|" _ w.%Get("read_at") _ "|" _ (+w.ok)
+            Set:$ISOBJECT(w.%Get("problems")) @key@("problem") = w.problems.%Get(0)
+        }
+    } Catch ex {
+        Set @key@("error") = ex.DisplayString()
+    }
+    Set @key@("done") = 1
+}
+
 }

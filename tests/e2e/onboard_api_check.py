@@ -123,6 +123,24 @@ check("an approver may not apply", code == 403 and "%Admin_Manage" in ans["detai
 code, ans = appr.call("POST", "/settings/namespaces/PATHOLOGY/remove", {})
 check("nor take off", code == 403, (code, ans))
 
+step("A watched namespace reads the same to a caller whose role has no database resource for it")
+time.sleep(35)  # the production reads the watched namespaces again every 30 s
+doctor = obj("SHUTTER", "##class(Shutter.Setup).Doctor()")
+own = next((w for w in doctor["watched_namespaces"] if w["namespace"] == "ORDERS"), {})
+code, lst = appr.call("GET", "/settings/namespaces")
+seen = next((w for w in lst["watched"] if w["namespace"] == "ORDERS"), {})
+print("  ORDERS, in the terminal:", json.dumps(own)[:300], "\n  and to the approver:", json.dumps(seen)[:300])
+check("the approver reads its production, forwarder, intake and credential as the terminal does",
+      bool(own.get("production")) and all(own.get(k) == seen.get(k) for k in ("production", "production_state", "forwarder", "alert_intake", "classes", "credential", "problems", "ok")), (own, seen))
+check("from what Shutter's production read, with the time", "read_at" in seen and "read_at" not in own, seen)
+code, full = appr.call("GET", "/health?refresh=1")
+check("the health report says the same", full["watched_ok"] == doctor["watched_ok"] and full["credentials_ok"] is True, {k: full.get(k) for k in ("watched_ok", "credentials_ok", "credentials", "watched_namespaces")})
+code, short = nobody.call("GET", "/health")
+check("signed out too, with no namespace named", short["watched_ok"] == doctor["watched_ok"] and short["credentials_ok"] is True and "ORDERS" not in json.dumps(short), short)
+time.sleep(7)
+kept = obj("SHUTTER", '^Shutter.Health("credentials","json")')
+check("nobody's refusal is kept as a credential's fault", kept and all(c["ok"] for c in kept), kept)
+
 appr.call("DELETE", "/session")
 admin = Client()
 admin.sign_in("onbowner")

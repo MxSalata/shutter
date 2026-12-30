@@ -551,13 +551,24 @@ ClassMethod ApplyRuntime(dailyUsd As %String, judgeUsd As %String, publicPw As %
 /// there is none yet. state says which: fresh, refreshed, stale or unchecked. refresh recomputes now when the caller may.
 /// The Doctor carries the list as credentials, with credentials_ok, credentials_state and credentials_checked_at; GET
 /// /health?refresh=1 recomputes for an operator who may write.
+///
+/// A caller that may write here but not read a namespace the checks read (an operator, where a watched namespace has a
+/// database resource of its own) is one that only reads, too: what it could not read says nothing about a credential, and
+/// kept it would be everybody's answer. Its refresh is left for the sweep, which recomputes within seconds, the watched
+/// namespaces' rows too (Shutter.Util.Onboard.KeepWatched).
 ClassMethod CredentialChecks(refresh As %Boolean = 0, Output state As %String, canWrite As %Integer = -1) As %DynamicArray
 {
     Set state = "unchecked"
     Set at = $GET(^Shutter.Health("credentials", "at")), now = ##class(Shutter.Util.Time).EpochSeconds()
     Set cached = "", fresh = (at '= "") && ((now - at) < ..#CACHESECONDS)
     If at '= "" Try { Set cached = ##class(%DynamicArray).%FromJSON($GET(^Shutter.Health("credentials", "json"), "[]")) } Catch ex { Set cached = "" }
-    If canWrite = -1 Set canWrite = ..CanWriteHealth()
+    If canWrite = -1 {
+        Set canWrite = ..CanWriteHealth()
+        If canWrite && '..MayReadChecked() {
+            Set canWrite = 0
+            If refresh Set ^Shutter.Health("credentials", "again") = 1
+        }
+    }
     If $ISOBJECT(cached) && fresh && ('refresh || 'canWrite) Set state = "fresh" Quit cached
     If 'canWrite {
         If $ISOBJECT(cached) Set state = "stale" Quit cached
@@ -595,6 +606,19 @@ ClassMethod CredentialChecks(refresh As %Boolean = 0, Output state As %String, c
     Quit out
 }
 
+/// Whether this process may read every namespace whose stored credentials are checked: the demo hospital's and each
+/// onboarded one's. One that is not there is no question of rights: its check says so.
+ClassMethod MayReadChecked() As %Boolean
+{
+    Set hospital = $GET(^Shutter.Config("hospitalNamespace")), ns = ""
+    If (hospital '= "") && '##class(Shutter.Util.Onboard).MayRead(hospital) Quit 0
+    For {
+        Set ns = $ORDER(^Shutter.Config("onboard", ns)) Quit:ns=""
+        If '##class(Shutter.Util.Onboard).MayRead(ns) Return 0
+    }
+    Quit 1
+}
+
 /// Whether this process may write the health cache: a probe write in ^Shutter.Health, since a request may run as a user
 /// with no roles (a read of the security tables would be refused the same way).
 ClassMethod CanWriteHealth() As %Boolean
@@ -610,11 +634,14 @@ ClassMethod CanWriteHealth() As %Boolean
 }
 
 /// Keeps the credential checks' cache fresh from a process that may write: the production's start and the Case
-/// Releaser's sweep call it; it recomputes only when the cache is older than CACHESECONDS, and never throws.
+/// Releaser's sweep call it; it recomputes only when the cache is older than CACHESECONDS, or when a caller that may not
+/// read every namespace asked for it, and never throws. What the production's own user may not read is kept as it reads:
+/// Shutter can't watch it then.
 ClassMethod RefreshCredentialCache(force As %Boolean = 0) As %String
 {
     Set state = ""
-    Try { Do ..CredentialChecks(force, .state) } Catch ex { Set state = "error: " _ ex.DisplayString() }
+    If $GET(^Shutter.Health("credentials", "again")) Set force = 1 Kill ^Shutter.Health("credentials", "again"), ^Shutter.Health("watchedAt")
+    Try { Do ..CredentialChecks(force, .state, ..CanWriteHealth()) } Catch ex { Set state = "error: " _ ex.DisplayString() }
     Quit state
 }
 

@@ -832,8 +832,8 @@ ClassMethod Apply(ns As %String, options As %DynamicObject = "") As %DynamicObje
         Set ^Shutter.Config("onboard", ns, "credential") = ##class(Shutter.Util.Json).Str(options, "credential", ..#CREDENTIAL)
         If '$DATA(^Shutter.Config("onboard", ns, "at")) Set ^Shutter.Config("onboard", ns, "at") = ##class(Shutter.Util.Time).NowUTC()
         Set ^Shutter.Config("onboard", ns, "by") = $USERNAME
-        // The Doctor's credential cache names the namespaces it checks.
-        Kill ^Shutter.Health("credentials")
+        // The Doctor's credential cache names the namespaces it checks, and the kept rows are those of before.
+        Kill ^Shutter.Health("credentials"), ^Shutter.Health("watchedAt")
         Do out.%Set("ok", out.error = "", "boolean")
         If out.changed.%Size() = 0 Set out.unchanged = "Nothing to do: " _ ns _ " is wired as the plan wants"
     } Catch ex {
@@ -984,7 +984,7 @@ ClassMethod Credential(ns As %String, user As %String = "shutter-fwd", password 
         // Kept apart from the namespace's record: a removal without {"credential": true} and a later apply leave both in place.
         If made Set ^Shutter.Config("onboardMade", "user", user) = 1
         Set ^Shutter.Config("onboardMade", "credential", ns) = credential
-        Kill ^Shutter.Health("credentials")
+        Kill ^Shutter.Health("credentials"), ^Shutter.Health("watchedAt")
         Do out.%Set("ok", 1, "boolean")
     } Catch ex {
         Set out.error = ex.DisplayString()
@@ -1193,7 +1193,7 @@ ClassMethod Remove(ns As %String, options As %DynamicObject = "") As %DynamicObj
         If (messages = 0) || ##class(Shutter.Util.Json).Bool(options, "unmap", 0) Kill kept
         Kill ^Shutter.Config("onboard", ns)
         Set ^Shutter.Config("onboardRemoved", ns) = $ZDATETIME($ZTIMESTAMP, 3, 1)
-        Kill ^Shutter.Health("credentials")
+        Kill ^Shutter.Health("credentials"), ^Shutter.Health("watchedAt")
         If $DATA(kept) Merge ^Shutter.Config("onboardKept", ns, "mappings") = kept
         Do out.%Set("ok", 1, "boolean")
     } Catch ex {
@@ -1496,7 +1496,12 @@ ClassMethod IntakeProblems(onboarded As %Boolean, production As %String, forward
 /// problems in words, for the Doctor. {namespace, onboarded, exists, production, production_state, forwarder,
 /// alert_intake, pass_to, classes, credential, last_forward, last_forward_error, last_case, schemas_missing, answer_feeds, notices,
 /// problems, ok}. notices is there while the site profile has them on: {route: "alert" or "mail", why}, either being a way and no fault.
-ClassMethod Watched() As %DynamicArray
+///
+/// A caller that may not read a namespace (a signed-in user, or nobody, where that namespace has a database resource of its
+/// own) gets the row Shutter's production last read, with its time in read_at, while it is younger than KEPTSECONDS. With none
+/// that young the row stays unread, and says so: a namespace nobody has read lately is not known to be heard. live leaves the
+/// kept rows alone, for the production's own reading.
+ClassMethod Watched(live As %Boolean = 0) As %DynamicArray
 {
     Set out = [], profile = ##class(Shutter.Store.SiteProfile).Current(), notices = ##class(Shutter.Util.GroupSettings).Notices(profile).enabled
     Set ns = ""
@@ -1510,6 +1515,11 @@ ClassMethod Watched() As %DynamicArray
     For {
         Set ns = $ORDER(seen(ns)) Quit:ns=""
         Set read = ..Read(ns, $GET(^Shutter.Config("onboard", ns)), $GET(^Shutter.Config("onboard", ns, "credential")))
+        If 'live && (read.error [ "<PROTECT>") {
+            Set kept = ..Kept(ns)
+            If $ISOBJECT(kept) Do out.%Push(kept) Continue
+            Set read.error = read.error _ ". This user may not read it, and Shutter's production has not in the last " _ (..#KEPTSECONDS \ 60) _ " minutes"
+        }
         Set w = {"namespace": (ns), "production": (read.production), "production_state": (read.state), "problems": []}
         Do w.%Set("onboarded", seen(ns) = 1, "boolean"), w.%Set("exists", read.exists, "boolean")
         Set f = read.forwarder, a = read.alert
@@ -1575,6 +1585,54 @@ ClassMethod Watched() As %DynamicArray
         Do out.%Push(w)
     }
     Quit out
+}
+
+/// How old a kept row of Watched may be and still be told, in seconds, and how often the production reads them again.
+Parameter KEPTSECONDS = 300;
+
+Parameter KEEPEVERY = 30;
+
+/// The row Shutter's production last read of a watched namespace, with read_at, or "" with none younger than KEPTSECONDS.
+ClassMethod Kept(ns As %String) As %DynamicObject
+{
+    Set kept = $GET(^Shutter.Health("watched", ns)), age = ##class(Shutter.Util.Time).EpochSeconds() - $LISTGET(kept, 1)
+    If (kept = "") || (age < 0) || (age > ..#KEPTSECONDS) Quit ""
+    Set row = ##class(Shutter.Util.Json).Parse($LISTGET(kept, 3))
+    If '$ISOBJECT(row) Quit ""
+    Set row."read_at" = $LISTGET(kept, 2)
+    Quit row
+}
+
+/// Keeps what Watched reads for the callers that may not read it themselves: the Case Releaser's sweep calls it, as the
+/// production's user, and it reads again after KEEPEVERY seconds. It never throws.
+ClassMethod KeepWatched(force As %Boolean = 0)
+{
+    Try {
+        Set now = ##class(Shutter.Util.Time).EpochSeconds()
+        Set at = $GET(^Shutter.Health("watchedAt"))
+        If 'force && (at '= "") && (now >= at) && ((now - at) < ..#KEEPEVERY) Quit
+        Set iso = ##class(Shutter.Util.Time).NowUTC(), rows = ..Watched(1), iter = rows.%GetIterator()
+        While iter.%GetNext(, .w) { Set ^Shutter.Health("watched", w.namespace) = $LISTBUILD(now, iso, w.%ToJSON()), seen(w.namespace) = 1 }
+        Set ns = ""
+        For { Set ns = $ORDER(^Shutter.Health("watched", ns)) Quit:ns=""  Kill:'$DATA(seen(ns)) ^Shutter.Health("watched", ns) }
+        Set ^Shutter.Health("watchedAt") = now
+    } Catch ex {
+        // The rows stay as they are, and count for nothing once old.
+    }
+}
+
+/// Whether this process may read a namespace's data, and the database its stored passwords are in: false only when IRIS
+/// refuses it.
+ClassMethod MayRead(ns As %String) As %Boolean
+{
+    Set may = 1
+    New $NAMESPACE
+    Try {
+        Set $NAMESPACE = ns, there = $DATA(^Ens.Config.ItemD) + $DATA(^Ens.SecondaryData.Password)
+    } Catch ex {
+        If ex.Name = "<PROTECT>" Set may = 0
+    }
+    Quit may
 }
 
 }

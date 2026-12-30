@@ -1,6 +1,6 @@
 # Contracts between Shutter's parts
 
-Version 1.76, 28 December 2026. These are the interfaces the parts of Shutter are built against. Change the version and the date when something here changes, and say what changed at the end.
+Version 1.77, 30 December 2026. These are the interfaces the parts of Shutter are built against. Change the version and the date when something here changes, and say what changed at the end.
 
 ## 1. The downstream system's API
 
@@ -2313,9 +2313,9 @@ needs only the packages `Shutter.Intake` and `Shutter.Util` for the forwarder an
   reports `schema_category` that name and `schema_known` false, so the gate blocks `SCHEMA_UNKNOWN`; once it is loaded, a reinvestigation
   types the copy under it in memory and validates. The category is listed in the Doctor's `missing` from
   `^Shutter.Config("schemaNamed", category)` until an import clears it. A held forward (kind `unreadable`) keeps its own path above.
-- **The Doctor** adds `watched_namespaces` (each namespace onboarded or named by a case, read there: `{namespace, onboarded, exists, production,
+- **The Doctor** adds `watched_namespaces` (each namespace onboarded or named by a case, read there, or as Shutter's production last read it where the caller may not: `{namespace, onboarded, exists, production,
   production_state, forwarder, alert_intake, pass_to, classes, credential, last_forward, last_forward_error, refused_72h, last_refused,
-  last_case, last_case_at, schemas_missing, operations_unwatched, documents_mismatch, answer_feeds, notices, removed, problems, ok}`; `answer_feeds` (v1.76) is `[{item, service, receivers, ignore_inbound_ack, ack_mode, note}]`, one for
+  last_case, last_case_at, schemas_missing, operations_unwatched, documents_mismatch, answer_feeds, notices, removed, problems, ok, read_at}`; `read_at` (v1.77), only on a row the production read: a caller with no right to a namespace's database, as every signed-in user where it has a resource of its own, gets the row that the Case Releaser's sweep keeps in Shutter's own namespace every 30 seconds, and with none younger than 5 minutes a row that is not `ok` and says so; `answer_feeds` (v1.76) is `[{item, service, receivers, ignore_inbound_ack, ack_mode, note}]`, one for
   each service that sends to a `Shutter.Intake.AckProcess`, whose faults are also among the `problems`, as is an item its `Receiver` names that has no `app_ack` while another on that feed has (21.6); `notices`, only while the profile has them on, is `{route: "alert" | "mail", why}`, either being a way and no
   fault; `documents_mismatch` says, also among the `problems`, each item the forwarder's `DocumentReceivers` names whose profile has `documents.enabled` off, and each the other way round (11.2); `problems` names an alert intake or forwarder that is disabled wherever it is, and for a namespace onboarded here an item named `Ens.Alert` that is missing or of another class, so `ok` is false then; `failure_timeout` in the plan's reading is the effective value: the item's, the default settings', else the class's; a namespace taken off is recorded under `^Shutter.Config("onboardRemoved", namespace)` and reads `removed` with no problems) and `receivers_without_item`; `credentials` tries each onboarded namespace's forwarder credential and each
   connector item's; `hl7_schemas.needed` adds the watched namespaces' missing categories. `AlertProcess.Classify` reads a TCP connect
@@ -2526,7 +2526,7 @@ and the evidence's newest `ward_state` items (`from`: `connector` or `evidence`;
 `no_answer`, `server_error` (5xx), `refused` (401 or 403), `failing` (a delivery failed after its newest answer, or in the last hour when
 nothing has read it), `answering`, `not_read` or `no_api`. `receivers_ok` is false when any is in the first four, true when none is
 and one answered, and null when nothing is known; `receivers_state` is `read` or the reading's error; `watched_ok` is false when a
-watched namespace's `ok` is. `GET /health` carries `receivers_ok` and `watched_ok` in its anonymous answer too, and no receiver's name. Its anonymous answer also carries `live` with only `enabled` and `every_minutes` (the live hospital's switch and its cadence), so the sign-in page can say what stands behind it; nothing else of the player. Since 1.4.2, when the caller may not read the hospital's database (the hardened demo's UnknownUser holds no roles), they come from the public copy in Shutter's own namespace (4.4), which counts as unknown once older than three of the player's periods (`every_minutes`, else 7), and with neither the hospital nor a current copy the answer has no `live` key.
+watched namespace's `ok` is, and so while nobody has read one in the last 5 minutes. `GET /health` carries `receivers_ok` and `watched_ok` in its anonymous answer too, and no receiver's name. Its anonymous answer also carries `live` with only `enabled` and `every_minutes` (the live hospital's switch and its cadence), so the sign-in page can say what stands behind it; nothing else of the player. Since 1.4.2, when the caller may not read the hospital's database (the hardened demo's UnknownUser holds no roles), they come from the public copy in Shutter's own namespace (4.4), which counts as unknown once older than three of the player's periods (`every_minutes`, else 7), and with neither the hospital nor a current copy the answer has no `live` key.
 The Health page keeps Ready out of its hero while either is false ("Needs a look", naming the first two and counting the rest, all of them in its Other group), and adds nothing to its first
 layer otherwise.
 
@@ -4036,6 +4036,10 @@ stored in that very second counts as later, so a change is read twice rather tha
 
 ## Changes
 
+- v1.77, 30 December 2026: 11.1, 12: `watched_namespaces`, `watched_ok` and `credentials` are the same for every caller. Where a
+  watched namespace has a database resource of its own, a signed-in user and a signed-out caller read what Shutter's production
+  last read there (`read_at`), and none of them keeps a check that failed for want of their own rights; `?refresh=1` from a
+  user who may not read a namespace is done by the next sweep.
 - v1.76, 28 Dec 2026: 21 (new): the groups, their tables, settings, item and routes; everything off until the site profile asks for
   it: refusals by cause (21.5), an application's later answers (21.6), notices to the site's own alert process (21.7) and the census by
   itself (21.8). In use at once: a message typed in at the receiver (21.9), a patient's number in a question (21.10), a suspended site

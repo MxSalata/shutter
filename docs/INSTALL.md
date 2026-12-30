@@ -474,7 +474,8 @@ Shape A:
     choice in the site profile, made once the catalogue's entries are reviewed.
     `ok` in the health route says Shutter's production runs, and no more. `receivers_ok` says whether each receiver answered when
     Shutter last read it, and `watched_ok` whether each watched namespace can still be heard (the alert intake and the forwarder
-    there and enabled). Shutter sends no probe: a receiver that died since its last read reads as it last answered, with the time,
+    there and enabled); Shutter's production reads that twice a minute, and a reading over five minutes old counts as false.
+    Shutter sends no probe: a receiver that died since its last read reads as it last answered, with the time,
     so silence is not proof. An outside monitor on `receivers_ok`, `watched_ok` and `last_forward` is still yours to set up.
 
 Shape B: section 4 in place of steps 1, 2 and 6; the rest as above.
@@ -908,7 +909,8 @@ case: `production`, `production_state`, `forwarder`, `alert_intake`, `pass_to`, 
 in words and `ok`. `last_forward_error` is the last forward only, and the next good one clears it; `refused_72h` counts every refused
 forward over three days, so a daily read still sees a lost failure. `operations_unwatched` lists HL7 operations added since the last
 apply, whose failures reach the site's consumer and open no case: run the plan and the apply again. A namespace taken off reads
-`removed` and has no problems. `credentials` tries each namespace's stored
+`removed` and has no problems. A user who may not read a namespace's database gets what Shutter's production last read there, with the
+time in `read_at`. `credentials` tries each namespace's stored
 sign-in. `hl7_schemas.missing` includes what a watched namespace's services name.
 
 The web application is at `/shutter/index.html`; `/shutter` and `/shutter/` go on to it.

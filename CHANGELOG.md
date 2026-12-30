@@ -4,6 +4,17 @@ Versions follow `major.minor.patch`: a minor release for new features, a patch r
 updates. The version in both `module.xml` files (the one the package manager publishes) is always the version of the
 GitHub tag on the same commit; `scripts/check-versions.py` checks every place the version is written.
 
+## Unreleased
+
+**Mended**
+
+- **The Health page no longer says "Not ready" for ever at a site whose namespace has a database resource of its own.** The
+  report read the watched namespace as whoever asked, and an operator or an approver may not: it said that the forwarder's
+  sign-in no longer worked, kept that as everybody's answer, and `GET /health` answered `credentials_ok` and `watched_ok`
+  false, to an outside monitor as well. Every caller now reads what Shutter's production read there within the last half
+  minute, with the time; the list of watched namespaces in Settings too. A check that could not be made is no longer kept as
+  one that failed.
+
 ## 1.6.0 (28 December 2026)
 
 Failures nobody sees, brought together: messages an application never answered, refusals with one cause, and failures
