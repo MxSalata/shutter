@@ -43,3 +43,9 @@ ARG SHUTTER_ESCALATION_DAYS=
 RUN --mount=type=secret,id=shutter_demo_password,mode=0444 iris start IRIS \
  && SHUTTER_BUILD=1 SHUTTER_WITH_AIHUB="${WITH_AIHUB}" SHUTTER_DEMO_PASSWORD="$(cat /run/secrets/shutter_demo_password 2>/dev/null || true)" SHUTTER_MESSAGE_DAYS="${SHUTTER_MESSAGE_DAYS}" SHUTTER_MESSAGE_PURGE="${SHUTTER_MESSAGE_PURGE}" SHUTTER_ESCALATION_DAYS="${SHUTTER_ESCALATION_DAYS}" iris session IRIS < /home/irisowner/dev/iris.script \
  && iris stop IRIS quietly
+
+# A container that was killed (a power cut, docker kill) leaves the number of its web server's process behind, and at the
+# next start IRIS ends the process that has that number now, before it starts the web server. When that is its superserver,
+# no page opens until another restart. No web server runs before IRIS starts, so the number means nothing there. A container
+# started with arguments of its own takes those instead.
+CMD ["--before", "rm -f \"${ISC_DATA_DIRECTORY:-/usr/irissys}/httpd/logs/httpd.pid\""]

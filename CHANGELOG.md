@@ -19,6 +19,9 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   1,000 as the number delivered. The engine now counts what arrived, whatever the number, and Shutter reads one by one only
   what did not: more than 1,000 of those still go to a person, now with their true number. The rules for what is offered are
   as they were.
+- **After a power cut, the container's next start no longer risks an IRIS that nothing can connect to.** A killed container
+  leaves the number of its web server's process behind, and IRIS ends whatever process has that number at the next start; when
+  that was its superserver, no page opened until another restart. The image now removes the file before IRIS starts.
 - **The documents put right:** the uninstall's name where only the core is loaded (`iris-shutter-core`); where a receiver that
   takes messages and never answers opens no outage (`FailureTimeout` 0); which IRIS versions and which replies the engine's
   lock on the HL7 schemas concerns, and after how many; and the installer's last lines name the page with the first steps.
