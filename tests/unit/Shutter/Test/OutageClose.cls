@@ -620,6 +620,64 @@ Method TestEachMessageCountsOnce()
     For i = 1:1:$LISTLENGTH(made) { Do ##class(Ens.MessageHeader).%DeleteId($LIST(made, i)) }
 }
 
+/// The same where the watched namespace has none of Shutter's classes, as one that is only watched need not: a run sent one message
+/// and stopped, and a person's Read again reads the window, computes the set and counts each message once.
+Method TestReadAgainWhereShutterIsNotMapped()
+{
+    Set ns = "USER", item = "Unit Close Out", completed = ##class(Ens.DataType.MessageStatus).DisplayToLogical("Completed")
+    Do $$$AssertEquals(..Has(ns, "Ens.MessageHeader") _ ..Has(ns, "Shutter.Util.EngineRead"), "10", ns _ " has the engine's classes and none of Shutter's")
+    Set entry = ..Entry(), entry.watch.namespace = ns
+    Do $$$AssertStatusOK(##class(Shutter.Store.Outage).Open(entry, "cant_tell", "a test", "unit", .o), "opened")
+    // Two messages that failed, and Shutter's send of the first.
+    Set made = ..HeadersIn(ns, item, $LISTBUILD(8, 8, completed))
+    Do $$$AssertEquals($LISTLENGTH(made), 3, "three headers in " _ ns)
+    Set run = "R" _ o.%Id() _ "-1", old = ##class(Shutter.Util.Time).PlusMillis(##class(Shutter.Util.Time).NowUTC(), -120000)
+    Do ..Sent(o, run, 1, $LIST(made, 1), $LIST(made, 3), "completed"), ..Sent(o, run, 2, $LIST(made, 2), "", "stopped")
+    Set stale = {"SetStatus": "not_computed", "SetReason": "as the run left it", "SetComputedAt": (old), "Approval": ({"id": (run), "by": "unit"}.%ToJSON())}
+    Do $$$AssertStatusOK(o.Advance("needs_person", "the run stopped", "unit", stale), "with a person after the run")
+    Do $$$AssertStatusOK(o.ReadAgain("unit"), "Read again")
+    Set facts = {"answer": "ok", "productionState": "running", "enabled": 1, "queue": 0, "head": "", "retry": "none", "stayConnected": "-1", "status": "OK", "adapterState": "1 job connected"}, threw = ""
+    Try {
+        Do $$$AssertStatusOK(##class(Shutter.Operation.OutageClose).Step(o, entry, facts, "cant_tell", ##class(Shutter.Util.Time).PlusMillis(##class(Shutter.Util.Time).NowUTC(), 2000)), "the next poll")
+    } Catch ex {
+        Set threw = ex.DisplayString()
+    }
+    Do $$$AssertEquals(threw, "", "nothing is raised")
+    Do $$$AssertTrue((o.ReadAgainAt = "") && (o.SetComputedAt '= old) && (o.SetReason '= "as the run left it"), "the set is read again: " _ o.SetStatus _ " " _ o.SetReason)
+    Do $$$AssertEquals(o.ToJSON().settled.%ToJSON(), "{""completed"":0,""suspended"":0,""error"":2,""other"":0}", "two messages, Shutter's send beside them")
+    Set id = o.%Id()
+    &sql(DELETE FROM Shutter_Store.ResendRecord WHERE OutageId = :id)
+    Do ..HeadersGone(ns, made)
+}
+
+/// Whether a namespace has a class. Like the two below it only touches the engine's own there.
+ClassMethod Has(ns As %String, class As %String) As %Boolean
+{
+    New $NAMESPACE
+    Set $NAMESPACE = ns
+    Quit ##class(%Dictionary.CompiledClass).%ExistsId(class)
+}
+
+/// Headers to an item in a namespace, one per status: their ids.
+ClassMethod HeadersIn(ns As %String, item As %String, statuses As %List) As %List
+{
+    New $NAMESPACE
+    Set $NAMESPACE = ns, made = "", ptr = 0
+    While $LISTNEXT(statuses, ptr, status) {
+        Set h = ##class(Ens.MessageHeader).%New()
+        Set h.SourceConfigName = "Unit Close In", h.TargetConfigName = item, h.Status = status, h.TimeCreated = $ZDATETIME($ZTIMESTAMP, 3, 1, 3)
+        If $SYSTEM.Status.IsOK(h.%Save()) Set made = made _ $LISTBUILD(h.%Id())
+    }
+    Quit made
+}
+
+ClassMethod HeadersGone(ns As %String, made As %List)
+{
+    New $NAMESPACE
+    Set $NAMESPACE = ns, ptr = 0
+    While $LISTNEXT(made, ptr, id) { Do ##class(Ens.MessageHeader).%DeleteId(id) }
+}
+
 /// One row of an approved run.
 Method Sent(o As Shutter.Store.Outage, run As %String, position As %Integer, origin As %String, new As %String, state As %String) [ Private ]
 {

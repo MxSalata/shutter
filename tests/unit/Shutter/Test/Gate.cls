@@ -334,13 +334,16 @@ Method TestTheNextStepLooksAtIncidentsFirst()
     Do $$$AssertStatusOK(snap.Seal({}), "the engine has finished with it")
     Set lost.CurrentSnapshot = snap
     Set step = $CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost).NextAction, plain = "Check at the receiver whether it took the message"
-    Do $$$AssertEquals($PIECE(step, ". "), "Look at Incidents first, since an approver may be able to send it from there", "where an approval can be given")
+    Set look = "Look at Incidents first, since an approver may be able to send it from there"
+    Do $$$AssertEquals($PIECE(step, ". "), look, "where an approval can be given")
     Do $$$AssertTrue(($FIND(step, "do not enter the message by hand") > $FIND(step, "Incidents")) && ($FIND(step, "receiver's team") > $FIND(step, "do not enter the message by hand")), "the team and a hand entry come after: " _ step)
     Set lost.Receiver = "UT Lab Out"
     Do $$$AssertEquals($PIECE($CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost).NextAction, ". "), plain, "not without engine_resend")
     Set lost.Receiver = "UT Results Out"
     Do $$$AssertStatusOK(##class(Shutter.Util.RecoveryControl).Stop("a unit test of the next step", "appr2"), "stopped")
-    Do $$$AssertEquals($PIECE($CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost).NextAction, ". "), plain, "nor after a stop")
+    Do $$$AssertEquals($PIECE($CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost).NextAction, ". "), look, "after a stop still, since the card says that it can be approved once the stop is cleared")
+    Do $CLASSMETHOD(state, "Mode", "shadow")
+    Do $$$AssertEquals($PIECE($CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost).NextAction, ". "), plain, "not in shadow mode, a stop or none")
     Do $CLASSMETHOD(state, "Unstopped"), $CLASSMETHOD(state, "Mode", "shadow")
     Do $$$AssertEquals($PIECE($CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost).NextAction, ". "), plain, "nor in shadow mode")
     Do $CLASSMETHOD(state, "Put", before)

@@ -117,13 +117,11 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
     Quit r
 }
 
-/// Whether an approver can have the engine send a message to this receiver again now, from the Incidents page: its entry says
-/// engine_resend, the build has the sender, and neither shadow mode nor a stop holds recovery.
+/// Whether an approver can have the engine send a message to this receiver again from the Incidents page, now or once a stop of
+/// recovery is cleared, as the outage's card says: its entry says engine_resend, the build has the sender, and it is not shadow mode.
 ClassMethod Approvable(receiver As %String) As %Boolean [ Private ]
 {
-    Quit:'##class(Shutter.Operation.OutageClose).Approvable(receiver) 0
-    Do ##class(Shutter.Util.RecoveryControl).Refusal(.code)
-    Quit code = ""
+    Quit ##class(Shutter.Operation.OutageClose).Approvable(receiver) && (##class(Shutter.Util.RecoveryControl).Mode() = "enabled")
 }
 
 /// What the engine did with a case's message after it failed, from what the case and its evidence hold: "refused" (the

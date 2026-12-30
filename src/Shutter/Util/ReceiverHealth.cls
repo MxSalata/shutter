@@ -14,9 +14,9 @@ Parameter EVIDENCECASES = 5;
 /// How far back a delivery failure counts for a receiver with nothing else to go on, in seconds.
 Parameter FAILUREWINDOW = 3600;
 
-/// The cases opened for a failed delivery, whatever kind the case became (an order's or an appointment's is "unmappable"): the
-/// delivery failed, had no answer or was refused. One that holds a message back, with no delivery tried, is none of them.
-Parameter FAILEDDELIVERY = "(FailureKind IN ('delivery_failed', 'uncertain_outcome', 'rejected') OR FailureOutcome IN ('unavailable', 'error', 'uncertain', 'rejected'))";
+/// The cases opened for a delivery that failed or had no answer, whatever kind the case became (an order's or an appointment's is
+/// "unmappable"). A refused one is none of them: the receiver answered. Nor is one that holds a message back, with no delivery tried.
+Parameter FAILEDDELIVERY = "((FailureKind IN ('delivery_failed', 'uncertain_outcome') OR FailureOutcome IN ('unavailable', 'error', 'uncertain')) AND COALESCE(FailureKind, '') <> 'rejected' AND COALESCE(FailureOutcome, '') <> 'rejected')";
 
 /// Adds to the Doctor's report: receivers, receivers_ok, receivers_state and watched_ok.
 ClassMethod AddTo(report As %DynamicObject)
@@ -58,7 +58,7 @@ ClassMethod Receiver(name As %String, hasApi As %Boolean) As %DynamicObject
 {
     Set one = {"name": (name), "at": "", "from": "", "error": "", "last_answer_at": "", "last_failure_at": "", "incident": ""}
     Do one.%Set("has_api", ''hasApi, "boolean"), one.%Set("http_status", "", "null")
-    Set status = "", failures = 0, unreached = ""
+    Set status = "", failures = 0
     Try {
         Do ..NewestReading(name, .at, .status, .from, .error, .answered)
         Set one.at = at, one.from = from, one.error = $EXTRACT(error, 1, 200), one."last_answer_at" = answered
@@ -66,9 +66,6 @@ ClassMethod Receiver(name As %String, hasApi As %Boolean) As %DynamicObject
         Set since = ##class(Shutter.Util.Time).FromNow(-..#FAILUREWINDOW)
         Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP 1 OpenedAt FROM Shutter_Store.""Case"" WHERE Receiver = ? AND " _ ..#FAILEDDELIVERY _ " ORDER BY ID DESC", name)
         If rs.%Next() Set one."last_failure_at" = rs.%Get("OpenedAt")
-        // Against a reading, only a delivery that never got through counts: a refusal is an answer too.
-        Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP 1 OpenedAt FROM Shutter_Store.""Case"" WHERE Receiver = ? AND FailureKind = 'delivery_failed' ORDER BY ID DESC", name)
-        If rs.%Next() Set unreached = rs.%Get("OpenedAt")
         Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT COUNT(*) AS N FROM Shutter_Store.""Case"" WHERE Receiver = ? AND " _ ..#FAILEDDELIVERY _ " AND OpenedAt >= ?", name, since)
         If rs.%Next() Set failures = +rs.%Get("N")
         Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP 1 IncidentId FROM Shutter_Store.Incident WHERE Receiver = ? AND State <> 'closed' ORDER BY ID DESC", name)
@@ -77,7 +74,7 @@ ClassMethod Receiver(name As %String, hasApi As %Boolean) As %DynamicObject
         Set one.error = $EXTRACT(ex.DisplayString(), 1, 200)
     }
     Set one."failures_hour" = failures
-    Set one.state = ..Judge(hasApi, one.at, status, unreached, failures)
+    Set one.state = ..Judge(hasApi, one.at, status, one."last_failure_at", failures)
     Quit one
 }
 

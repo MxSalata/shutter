@@ -657,6 +657,63 @@ describe('marking a case handled where its next step says so, with no email firs
     );
   });
 
+  describe('and the message was typed in at the receiver', () => {
+    const ASK =
+      "If it was typed in at the receiver, ask an approver to record that on the outage's card under Incidents: until then Shutter may still offer to send it.";
+    /** The dialog, for a role, at a receiver that has `engine_resend` or not. */
+    const dialogFor = async (
+      role: 'operator' | 'approver',
+      change: Record<string, unknown>,
+      engineResend = true,
+    ) => {
+      resetMock(role);
+      const view = recordedSiteProfile()!;
+      view.profile.approvers = { ...view.profile.approvers, close_needs_approver: false };
+      view.profile.receivers = view.profile.receivers.map((r) => ({ ...r, engine_resend: engineResend }));
+      let read = false;
+      server.use(
+        http.get('/api/shutter/site-profile', () => {
+          read = true;
+          return HttpResponse.json(view);
+        }),
+      );
+      serve({ headline: ENGINE, ...change });
+      const panel = await panelOf();
+      await userEvent.click(await within(panel).findByRole('button', { name: 'Mark as handled…' }));
+      await waitFor(() => expect(read).toBe(true));
+      return screen.findByRole('dialog', { name: 'Mark C-000008 as handled' });
+    };
+
+    it('sends a person without the tick to an approver, since Shutter may still offer the message', async () => {
+      const dialog = await dialogFor('operator', { handEntry: { offered: true } });
+      expect(within(dialog).queryByRole('checkbox')).toBeNull();
+      expect(within(dialog).getByText(ASK)).toBeInTheDocument();
+    });
+
+    it('says nothing of it beside the tick', async () => {
+      const dialog = await dialogFor('approver', { handEntry: { offered: true } });
+      expect(within(dialog).getByRole('checkbox', { name: /typed in/ })).toBeInTheDocument();
+      expect(within(dialog).queryByText(ASK)).toBeNull();
+    });
+
+    it('nor where no outage can offer the message', async () => {
+      const dialog = await dialogFor('operator', { handEntry: { offered: true } }, false);
+      await waitFor(() => expect(within(dialog).queryByText(ASK)).toBeNull());
+    });
+
+    it('says it of a message that an outage has had, whatever the profile says now', async () => {
+      const resends = [{ runId: 'R1-1', position: 1, state: 'stopped' }];
+      const dialog = await dialogFor('operator', { handEntry: { offered: true }, resends }, false);
+      expect(within(dialog).getByText(ASK)).toBeInTheDocument();
+    });
+
+    it('nor once the message is recorded as typed in', async () => {
+      const why = 'Already recorded by appr1 on 2026-11-09 at 08:20 UTC';
+      const dialog = await dialogFor('operator', { handEntry: { offered: false, why } });
+      expect(within(dialog).queryByText(ASK)).toBeNull();
+    });
+  });
+
   it('offers it to nobody whose close the server would refuse', async () => {
     const view = recordedSiteProfile()!;
     view.profile.approvers = { ...view.profile.approvers, close_needs_approver: true };

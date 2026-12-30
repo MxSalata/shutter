@@ -354,11 +354,24 @@ ClassMethod OwnSends(outage As Shutter.Store.Outage, to As %String) As %DynamicO
     Quit:rs.%SQLCODE<0 own
     While rs.%Next() { Set:rs.%Get("NewHeaderId")'="" ids = ids _ $LISTBUILD(rs.%Get("NewHeaderId")) }
     Quit:ids="" own
-    Set to = ..EngineTime(to), from = ..EngineTime(outage.WindowFrom), item = outage.Item, ns = outage.Namespace, found = ""
+    Set to = ..EngineTime(to)
     If to '[ "." Set to = to _ ".999"
+    Set found = ..ReadStatuses(outage.Namespace, outage.Item, ..EngineTime(outage.WindowFrom), to, ids), ptr = 0
+    While $LISTNEXT(found, ptr, status) {
+        Set key = ..Disposition(##class(Shutter.Util.EngineRead).StatusWord(status), "").count
+        If key '= "" Do own.%Set(key, own.%Get(key) + 1, "number")
+    }
+    Quit own
+}
+
+/// The logical status of each of these headers of ns that is in the window. It only reads: the watched namespace is the current
+/// one until this returns, and a watched namespace need not have Shutter's packages, so no class of Shutter's is called here.
+ClassMethod ReadStatuses(ns As %String, item As %String, from As %String, to As %String, ids As %List) As %List [ Private ]
+{
+    Set found = "", ptr = 0
     Try {
         New $NAMESPACE
-        Set $NAMESPACE = ns, ptr = 0
+        Set $NAMESPACE = ns
         While $LISTNEXT(ids, ptr, id) {
             Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Status FROM Ens.MessageHeader WHERE ID = ? AND TargetConfigName = ? AND TimeCreated >= ? AND TimeCreated <= ?", id, item, from, to)
             Continue:rs.%SQLCODE<0
@@ -367,12 +380,7 @@ ClassMethod OwnSends(outage As Shutter.Store.Outage, to As %String) As %DynamicO
     } Catch ex {
         Set found = ""
     }
-    Set ptr = 0
-    While $LISTNEXT(found, ptr, status) {
-        Set key = ..Disposition(##class(Shutter.Util.EngineRead).StatusWord(status), "").count
-        If key '= "" Do own.%Set(key, own.%Get(key) + 1, "number")
-    }
-    Quit own
+    Quit found
 }
 
 /// One figure less another, never below 0.
