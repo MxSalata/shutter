@@ -264,6 +264,29 @@ Method TestSortCountsWhatItDidNotList()
     Do $$$AssertEquals(s.settled.completed _ "/" _ s.settled.error _ "/" _ s.settled.suspended _ "/" _ s.queued, "12000/1500/2/4", "not all read: the engine's counts")
 }
 
+/// The limit itself: a thousand messages that did not complete are read whole, and one more goes to a person with its number.
+Method TestTheLimitOfOneClose()
+{
+    Set item = ..Entry().watch.item, stamp = $ZDATETIME($ZTIMESTAMP, 3, 1, 3), most = $PARAMETER("Shutter.Operation.OutageClose", "MAXHEADERS")
+    Set from = $TRANSLATE($EXTRACT(stamp, 1, 19), " ", "T") _ "Z"
+    For i = 1:1:(most + 1) {
+        Set h = ##class(Ens.MessageHeader).%New()
+        Set h.TargetConfigName = item, h.SourceConfigName = "Unit Close In", h.TimeCreated = stamp, h.Type = 1, h.Resent = 0, h.Status = 8
+        Do h.%Save()
+        Set made(h.%Id()) = ""
+        If i >= most Set read(i) = ##class(Shutter.Operation.OutageClose).WindowHeaders($NAMESPACE, item, from, from)
+    }
+    Set id = "" For { Set id = $ORDER(made(id)) Quit:id=""  Do ##class(Ens.MessageHeader).%DeleteId(id) }
+    For i = most, most + 1 {
+        Set s = $CLASSMETHOD(..Close(), "Sort", read(i))
+        Do $$$AssertEquals(s.truncated, (i > most), i _ " that did not complete")
+        Do $$$AssertEquals(s.settled.error, i, "counted")
+        Set w = ..Words(s.settled.error), w.truncated = s.truncated, w.offered = 3
+        Set c = $CLASSMETHOD(..Close(), "CloseWords", w)
+        Do $$$AssertEquals(c.to, $SELECT(i > most: "needs_person", 1: "offered"), "to: " _ $EXTRACT(c.outcome, 1, 100))
+    }
+}
+
 /// A busy receiver's window: twelve thousand messages delivered around the three that never reached it. Every one is
 /// counted, the three are read, and the close is the one a quiet receiver gets.
 Method TestABusyWindowIsReadWhole()
@@ -461,6 +484,26 @@ Method TestNoRetryClosesWithOpenCases()
     Set name = ..#RECEIVER
     &sql(SELECT COUNT(*) INTO :resolved FROM Shutter_Store."Case" WHERE Receiver = :name AND State = 'resolved')
     Do $$$AssertEquals(resolved, 0, "none resolved by membership")
+}
+
+/// More cases than one close judges: the finished ones among them never hide the open ones after them.
+Method TestCasesPastTheOnesJudgedAreCounted()
+{
+    Do $$$AssertStatusOK(##class(Shutter.Store.Outage).Open(..Entry(), "cant_tell", "a test", "unit", .o), "opened")
+    Set most = $PARAMETER("Shutter.Operation.OutageClose", "MAXCASES")
+    For i = 1:1:most { Do ..AddCase("delivery_failed", "", "resolved") }
+    Set now = ##class(Shutter.Util.Time).PlusMillis(##class(Shutter.Util.Time).NowUTC(), 5000)
+    Set linked = ##class(Shutter.Operation.OutageClose).Linked(o, now)
+    Do $$$AssertEquals(linked.linked.%Size() _ "/" _ linked.open.%Size(), most _ "/0", "as many as one close judges, all finished")
+    For i = 1:1:3 { Do ..AddCase("delivery_failed", "", "escalated") }
+    Set linked = ##class(Shutter.Operation.OutageClose).Linked(o, now)
+    Do $$$AssertEquals(linked.linked.%Size(), most, "no more are judged")
+    Do $$$AssertEquals(linked.open.%Size(), 3, "the three open ones after them are listed")
+    Do $$$AssertEquals(linked.more, 0, "and none is left uncounted")
+    Set o.State = "open", facts = {"answer": "ok", "productionState": "running", "enabled": 1, "queue": 0, "head": "", "retry": "none", "stayConnected": "-1", "status": "Error", "adapterState": "1 job disconnected"}
+    Do ##class(Shutter.Operation.OutageClose).Step(o, ..Entry(), facts, "cant_tell", now)
+    Do ##class(Shutter.Operation.OutageClose).Step(o, ..Entry(), facts, "cant_tell", ##class(Shutter.Util.Time).PlusMillis(now, 5000))
+    Do $$$AssertTrue(o.ToJSON().outcome [ "3 delivery exceptions still need review", "and the outcome says so: " _ o.ToJSON().outcome)
 }
 
 /// A row left in closing (the close's save never came) is closed again by the next poll, which reads everything again.

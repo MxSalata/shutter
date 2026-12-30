@@ -23,6 +23,9 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   to 2,000 newer messages to the receiver. It left the outage's own out of that count, so with one of them among the
   newer ones it could stop reading at 2,001 without saying so, and offer a message whose correction came later. It now counts every message
   it reads, and past 2,000 the message is held for a person.
+- **An outage with more than 200 cases counts them all.** A close judges the first 200 cases of its window; the open ones after them
+  were neither listed nor counted, so its card could read "Do: nothing more for this outage" over them. They are now listed and
+  counted as still needing a person; none of them is closed by itself.
 - **A case says what the receiver said, and what to do next follows from what the engine did.** A refused message's case and its
   row in the list start with the receiver's own words ("TEST CODE NOT IN DICTIONARY") in place of "alert". The next step no
   longer says that a message may still be delivered when the receiver refused it or the engine has given up on it, or to

@@ -277,7 +277,7 @@ ClassMethod Close(outage As Shutter.Store.Outage, entry As %DynamicObject, facts
     // Only a close that answers closed or needs_person judges the linked cases.
     Set linked = ..Linked(outage, now)
     Set fields.LinkedCases = linked.linked, fields.OpenCases = linked.open
-    Set w.openCases = linked.open.%Size()
+    Set w.openCases = linked.open.%Size() + linked.more
     Set words = ..CloseWords(w)
     Set fields.Outcome = words.outcome
     // The same state and the same set: a recompute writes the fields and no event.
@@ -543,13 +543,16 @@ ClassMethod AlertKind(text As %String) As %String
 
 /// The cases linked to the outage by receiver and time, each judged from its own delivery header: { "linked": [ { "caseId",
 /// "state", "headerId", "resolved" } ], "open": [ { "caseId", "reason", "owner" } ] }. A case resolved here took the shared
-/// sentence; every other one not finished is listed open with why.
+/// sentence; every other one not finished is listed open with why. MAXCASES are judged; of the cases after them, the ones not
+/// finished are listed open too, as many again, and counted in "more" past that.
 ClassMethod Linked(outage As Shutter.Store.Outage, now As %String) As %DynamicObject
 {
-    Set out = {"linked": [], "open": []}
+    Set out = {"linked": [], "open": []}, read = 0, last = 0, opened = $PIECE(outage.WindowFrom, ".", 1) _ $SELECT(outage.WindowFrom [ ".": "Z", 1: "")
+    Do out.%Set("more", 0, "number")
     Set owner = ..Owner(outage)
-    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP " _ ..#MAXCASES _ " ID FROM Shutter_Store.""Case"" WHERE Receiver = ? AND OpenedAt >= ? AND OpenedAt <= ? ORDER BY ID", outage.Receiver, $PIECE(outage.WindowFrom, ".", 1) _ $SELECT(outage.WindowFrom [ ".": "Z", 1: ""), now)
+    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP " _ ..#MAXCASES _ " ID FROM Shutter_Store.""Case"" WHERE Receiver = ? AND OpenedAt >= ? AND OpenedAt <= ? ORDER BY ID", outage.Receiver, opened, now)
     While rs.%Next() {
+        Set read = read + 1, last = rs.%Get("ID")
         Set case = ##class(Shutter.Store.Case).%OpenId(rs.%Get("ID"))
         If '$ISOBJECT(case) Continue
         Set verdict = ..Judge(case, outage)
@@ -559,6 +562,15 @@ ClassMethod Linked(outage As Shutter.Store.Outage, now As %String) As %DynamicOb
         If verdict.finished Continue
         Do out.open.%Push({"caseId": (case.CaseId), "reason": (verdict.reason), "owner": (owner)})
     }
+    If read < ..#MAXCASES Quit out
+    // The rest are not judged, so none is closed; the ones that aren't finished still need somebody, and are said to.
+    Set more = 0
+    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT CaseId FROM Shutter_Store.""Case"" WHERE Receiver = ? AND OpenedAt >= ? AND OpenedAt <= ? AND ID > ? AND State NOT IN ('resolved', 'failed') ORDER BY ID", outage.Receiver, opened, now, last)
+    While rs.%Next() {
+        If out.open.%Size() >= (2 * ..#MAXCASES) Set more = more + 1 Continue
+        Do out.open.%Push({"caseId": (rs.%Get("CaseId")), "reason": ("one close judges " _ ..#MAXCASES _ " cases, and this one came after them: a person reads it"), "owner": (owner)})
+    }
+    Do out.%Set("more", more, "number")
     Quit out
 }
 

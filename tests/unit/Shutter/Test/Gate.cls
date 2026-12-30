@@ -189,6 +189,20 @@ Method TestTheNextStepSaysWhatTheEngineDid()
     Do $$$AssertTrue((r.NextAction [ "will not go by itself") && '(r.NextAction [ "may still deliver"), "a refused order: " _ $EXTRACT(r.NextAction, 1, 120))
     Do $$$AssertEquals(##class(Shutter.Util.ReplyWords).OfCase(lab), "TEST CODE NOT IN DICTIONARY; BONE IS NOT IN THE TEST DICTIONARY", "and the receiver's words, for the case's first line")
     Do $$$AssertTrue('(r.NextAction _ r.Text [ "BONE"), "which the reason leaves out: the email to a team takes it")
+    // A document's case never carries what its receiver said, which is free text about the document.
+    Set lab.DocumentJSON = "{""title"":""unit""}"
+    Do $$$AssertEquals(##class(Shutter.Util.ReplyWords).OfCase(lab), "", "nor a document's case its receiver's words")
+    Set lab.DocumentJSON = ""
+    // Refused with an answer the engine tries again on (action R): it still has the message, and a second one would be a duplicate.
+    Set again = ..NewCase({"event": "o01", "failure_kind": "unmappable", "failure_text": "This message is ORM, not ADT: a person decides. The source reported: ERROR <Ens>ErrGeneral: Reply MSA|AR|1|BUSY"})
+    Set again.Receiver = "UT Lab Out", again.FailureOutcome = "rejected"
+    Do $$$AssertStatusOK(again.%Save(), "an order refused and tried again")
+    Set snap = ##class(Shutter.Store.Snapshot).%New(), snap.Case = again, snap.Seq = 903
+    Do snap.AddItem("findings", "unit", ##class(Shutter.Util.Time).NowUTC(), {"custody": {"state": "engine"}})
+    Do $$$AssertStatusOK(snap.Seal({}), "its findings: the engine has it")
+    Set again.CurrentSnapshot = snap
+    Set r = $CLASSMETHOD(br, "ForCase", "UNMAPPABLE", again)
+    Do $$$AssertTrue((r.NextAction [ "may still deliver") && '(r.NextAction [ "will not go by itself:"), "the engine still tries it: " _ $EXTRACT(r.NextAction, 1, 100))
     // A refused movement at a receiver with no record to read.
     Set beds = ..NewCase({"failure_kind": "rejected", "failure_text": (refusal _ "UT36 FAILED ERR|PV1^1^3^WARD W05 NOT KNOWN ")})
     Set beds.Receiver = "UT Beds Out", beds.FailureOutcome = "rejected"

@@ -630,7 +630,7 @@ a schema or an analysis for a delivery that failed, and where no agent ran it na
 
 **What the engine delivered after all** (v1.77). A case that waits for a person with a message Shutter does not resend from it
 (one it does not model, or anything to an orders and results receiver) is looked at again by the Case Releaser's sweep (8.1),
-with the reads and the rules of the gate's engine rows (6.5), at most every 30 seconds and the newest 200 such cases
+with the reads and the rules of the gate's engine rows (6.5), at most every 30 seconds, 200 open cases in turn from the newest to the oldest
 (`Shutter.Util.EngineCheck.NoteDeliveries`). When the source's engine has delivered it since, the case's `headline` becomes the
 engine's sentence ("Delivered by the engine at HH:MM (header N); ..."), an event of kind `note` says so, and the next step
 is to check at the receiver and close the case, never to send or enter it again. `state` does not move: a person closes it. For any case,
@@ -3287,8 +3287,9 @@ All under `/api/shutter`, JSON in and out.
   "attempts", "reason", "patient": { "id", "authority" }, "sibling": { "headerId", "status", "at" }, "acts": [..],
   "closure", "closedBy", "closedAt" }`; `acts`, `closure`, `closedBy` and `closedAt` are v1.53's (17.8): `acts` is empty and
   the other three null except where 17.8 sets them. `Resend` is one row of the ledger (17.8). Every field is present from the first moment: empty lists, zero counts, null where
-  nothing has filled it. `linkedCases` is every case linked by receiver and time at the close, `resolved` true for one this
-  close resolved; `openCases` is read again on every read (v1.54): a case finished since (resolved, by Shutter's resend or
+  nothing has filled it. `linkedCases` is every case linked by receiver and time at the close, the first 200 of them, `resolved` true for one this
+  close resolved; of the cases past those 200 none is judged or closed, and the ones not finished join `openCases` (200 at most) and
+  the outcome's count (v1.77); `openCases` is read again on every read (v1.54): a case finished since (resolved, by Shutter's resend or
   by hand, or failed) leaves it, and so does one whose message the card lists already (the ledger, and while the row is
   not closed `lists.offered` and `lists.closed`), each `reason` in plain words as the case reads now; `outcome` is the close's words, such as "Transport outage closed. 2 delivery exceptions still need review."
   or "5 messages failed and were not offered; a person reads the trace.", or null. `Outage.ToJSON()` serialises the row, and
