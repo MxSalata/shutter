@@ -62,6 +62,8 @@ ClassMethod HeaderFacts(ns As %String, item As %String, headerId As %String) As 
         Set rows = ##class(Shutter.Util.EngineRead).LogRows(ns, headerId)
         If rows.answer = "ok" {
             Set h.attempts = ##class(Shutter.Util.EngineWords).Attempts(rows.rows)
+            // Written and no answer: the receiver may have it from here, where another header was delivered.
+            Do h.%Set("twice", ##class(Shutter.Operation.OutageClose).MoreThanOnce("", rows.rows), "boolean")
         } Else {
             // A log that could not be read says nothing of the attempts: that is an unreadable engine, not unknown words.
             Set h.custody = "unreadable", h.why = rows.why
@@ -109,11 +111,12 @@ ClassMethod Judge(facts As %DynamicObject) As %DynamicObject
 {
     If facts.scope = "no" Quit ..Answer("pass", "ENGINE_NOT_IN_SCOPE", "The target is not a stock HL7 TCP operation; the engine's hands are not read here")
     If facts.scope = "unreadable" Quit ..Unreadable($SELECT(facts.why '= "": facts.why, 1: "the item or its class could not be read"))
-    Set (engine, unread, delivered, held) = ""
+    Set (engine, unread, delivered, held) = "", twice = 0
     Set iter = facts.headers.%GetIterator()
     While iter.%GetNext(.i, .h) {
         If (h.custody = "engine") && (engine = "") Set engine = h
         If (h.custody '= "engine") && (h.custody '= "delivered") && (h.custody '= "settled") && (unread = "") Set unread = h
+        If h.%Get("twice") || ((h.custody = "delivered") && $ISOBJECT(delivered)) Set twice = 1
         If (h.custody = "delivered") && (delivered = "") Set delivered = h
         If (h.custody = "settled") && (h.attempts '= "never_opened") && (held = "") Set held = h
     }
@@ -128,9 +131,9 @@ ClassMethod Judge(facts As %DynamicObject) As %DynamicObject
     If $ISOBJECT(delivered) Set clock = ..LocalTime(delivered.completedAt)
     If $ISOBJECT(delivered) && 'facts.ackRoute {
         Set words = ##class(Shutter.Util.EngineWords).DeliveredWords(delivered.headerId, clock, facts.effectiveAck, facts.ackReason)
-        // An attempt before it wrote the message and had no answer: the receiver was sent it more than once.
+        // Another attempt, of this header or of a copy somebody sent, wrote the message and had no answer, or was delivered too.
         Set entry = ##class(Shutter.Store.SiteProfile).Receiver(facts.receiver), duplicates = $SELECT($ISOBJECT(entry): entry.%Get("duplicates"), 1: "")
-        If delivered.%Get("twice") && (##class(Shutter.Util.Json).Str(duplicates, "behaviour") '= "refuses") Set words = words _ " An earlier attempt had reached the receiver too, so it may hold this message twice: check there."
+        If twice && (##class(Shutter.Util.Json).Str(duplicates, "behaviour") '= "refuses") Set words = words _ " Another attempt reached the receiver too, so it may hold this message twice: check there."
         Set open = (facts.effectiveAck = "not_established")
         Set row = ..Answer("block", "ENGINE_DELIVERED", $SELECT(open: words, 1: "The engine delivered this message itself" _ $SELECT(clock '= "": " at " _ $EXTRACT(clock, 12, 16), 1: "") _ " (header " _ delivered.headerId _ "): nothing to resend."))
         Set row.engine = {"words": (words)}
@@ -222,7 +225,7 @@ ClassMethod NoteDeliveries(force As %Boolean = 0, Output looked As %List) As %In
         Set case = ##class(Shutter.Store.Case).%OpenId($LIST(ids, i))
         Continue:'$ISOBJECT(case)
         Continue:'..Notable(case)
-        If ..NoteDelivery(case, ..Judge(..Read(case))) Set noted = noted + 1
+        If ..NoteDelivery(case, ..Read(case)) Set noted = noted + 1
     }
     Quit noted
 }
@@ -234,16 +237,33 @@ ClassMethod Notable(case As Shutter.Store.Case) As %Boolean
     Quit case.NotModelled() || ##class(Shutter.Store.BlockReason).OrderOrResult(case)
 }
 
-/// Writes the engine's sentence on the open case when Judge's row says the message was delivered. The headline alone is
-/// written, and only while the case is as it was read: the workflow or a person may be writing it. Answers whether it wrote.
-ClassMethod NoteDelivery(case As Shutter.Store.Case, row As %DynamicObject) As %Boolean
+/// Writes the engine's sentence on the open case when Judge says of Read's facts that the message was delivered. Not where
+/// Shutter's own ledger names one of its headers, since the sentence says that Shutter resent nothing, and not on a case that one
+/// of the site's entries holds: that one keeps the site's instructions. The headline alone is written, and only while the case is
+/// as it was read: the workflow or a person may be writing it. Answers whether it wrote.
+ClassMethod NoteDelivery(case As Shutter.Store.Case, facts As %DynamicObject) As %Boolean
 {
+    Set row = ..Judge(facts)
     If ##class(Shutter.Util.Json).Str(row, "reason_code") '= "ENGINE_DELIVERED" Quit 0
+    If ..InLedger(facts) || $ISOBJECT(##class(Shutter.Catalogue.SiteEntry).StoppedCase(case)) Quit 0
     Set id = case.%Id(), words = $EXTRACT(row.engine.words, 1, 500), was = case.Headline
     &sql(UPDATE Shutter_Store."Case" SET Headline = :words WHERE ID = :id AND State IN ('blocked', 'escalated') AND Headline = :was)
     If (SQLCODE '= 0) || (%ROWCOUNT = 0) Quit 0
     Set sc = case.Note("note", words _ " The case stays open: a person closes it.", "system")
     Quit 1
+}
+
+/// Whether a row of Shutter's ledger names one of the message's headers, as the one that failed or the one Shutter made. A row
+/// that a stopped run never sent doesn't count; a ledger that can't be read does.
+ClassMethod InLedger(facts As %DynamicObject) As %Boolean [ Private ]
+{
+    Set ns = facts.namespace, iter = facts.headers.%GetIterator()
+    While iter.%GetNext(.i, .h) {
+        Set id = h.headerId
+        &sql(SELECT COUNT(*) INTO :n FROM Shutter_Store.ResendRecord WHERE Namespace = :ns AND (OriginHeaderId = :id OR NewHeaderId = :id) AND State <> 'stopped')
+        If (SQLCODE < 0) || (n > 0) Return 1
+    }
+    Quit 0
 }
 
 ClassMethod Unreadable(why As %String) As %DynamicObject [ Private ]

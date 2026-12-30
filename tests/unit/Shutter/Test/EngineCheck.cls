@@ -139,8 +139,8 @@ Method TestAnOpenOrderSaysTheEngineDeliveredIt()
     Set case.FailureText = "This message is ORM, not ADT: a person decides", case.Event = "o01", case.FailureOutcome = "error", case.State = "escalated", case.Headline = "The message was not delivered: alert."
     Do $$$AssertStatusOK(case.%Save(), "the case is saved")
     Do $$$AssertTrue(##class(Shutter.Util.EngineCheck).Notable(case), "an order is looked at")
-    Do $$$AssertNotTrue(##class(Shutter.Util.EngineCheck).NoteDelivery(case, ##class(Shutter.Util.EngineCheck).Judge(..Facts("engine"))), "nothing is said while the engine still has it")
-    Do $$$AssertTrue(##class(Shutter.Util.EngineCheck).NoteDelivery(case, ##class(Shutter.Util.EngineCheck).Judge(..Facts("delivered"))), "it is said")
+    Do $$$AssertNotTrue(##class(Shutter.Util.EngineCheck).NoteDelivery(case, ..Facts("engine")), "nothing is said while the engine still has it")
+    Do $$$AssertTrue(##class(Shutter.Util.EngineCheck).NoteDelivery(case, ..Facts("delivered")), "it is said")
     Do case.%Reload()
     Do $$$AssertEquals($EXTRACT(case.Headline, 1, 23), "Delivered by the engine", "headline: " _ case.Headline)
     Do $$$AssertEquals(case.State, "escalated", "and the case stays open")
@@ -184,6 +184,43 @@ Method TestAnEarlierAttemptThatReachedItIsSaid()
     Do $$$AssertTrue(row.engine.words [ "it may hold this message twice", "said: " _ row.engine.words)
     Set row = ##class(Shutter.Util.EngineCheck).Judge(..Facts("delivered"))
     Do $$$AssertNotTrue(row.engine.words [ "twice", "not said after one attempt: " _ row.engine.words)
+    // The other attempt is on another header where a person sent the message again.
+    For other = "unanswered", "refused", "delivered" {
+        Set facts = ..Facts("delivered")
+        Set h = {"headerId": "12", "custody": ($SELECT(other = "delivered": other, 1: "settled")), "status": "Error", "itemStatus": "OK", "completedAt": "2026-11-07 03:20:00", "why": "", "attempts": "reached_receiver"}
+        Do h.%Set("twice", (other = "unanswered"), "boolean")
+        Do facts.headers.%Push(h)
+        Set row = ##class(Shutter.Util.EngineCheck).Judge(facts)
+        Do $$$AssertEquals(row.engine.words [ "it may hold this message twice", (other '= "refused"), "sent again after " _ other _ ": " _ row.engine.words)
+    }
+}
+
+/// What Shutter's own ledger names is not told as the engine's own delivery, and a case one of the site's entries holds keeps the
+/// site's instructions: neither gets the note.
+Method TestTheNoteLeavesShuttersResendAndTheSitesHold()
+{
+    Set ec = "Shutter.Util.EngineCheck"
+    Set case = ..NewCase()
+    Set case.FailureText = "This message is ORM, not ADT: a person decides", case.Event = "o01", case.FailureOutcome = "error", case.State = "escalated", case.Headline = "The message was not delivered: alert."
+    Do $$$AssertStatusOK(case.%Save(), "the case is saved")
+    Set r = ##class(Shutter.Store.ResendRecord).%New()
+    Set r.RunId = "UT-ENGINE-1", r.Position = 1, r.Namespace = "RIG", r.Item = "LIMS Out", r.OriginHeaderId = "12", r.NewHeaderId = "17"
+    For state = "sending", "completed", "stopped" {
+        Set r.State = state
+        Do $$$AssertStatusOK(r.%Save(), "a row of the ledger: " _ state)
+        If state '= "stopped" Do $$$AssertNotTrue($CLASSMETHOD(ec, "NoteDelivery", case, ..Facts("delivered")), "Shutter's resend, " _ state _ ": no note")
+    }
+    Set summary = {"catalogue": {"decision": "person", "entry": "L7", "outcome": "escalate", "matches": [{"id": "L7", "version": 1, "origin": "site", "decides": "person", "title": "Results for the renal unit", "instructions": "Ring the renal unit"}]}}
+    Set held = ..NewCase()
+    Set held.FailureText = case.FailureText, held.Event = "o01", held.FailureOutcome = "error", held.State = "escalated", held.Headline = case.Headline, held.OriginHeaderId = "18"
+    Do $$$AssertStatusOK(held.%Save(), "another case")
+    Set snap = ##class(Shutter.Store.Snapshot).Begin(held, 300)
+    Do $$$AssertStatusOK(snap.Seal(summary), "evidence with the site's entry")
+    Do $$$AssertStatusOK(held.SetSnapshot(snap), "as its current evidence")
+    Do $$$AssertTrue($ISOBJECT(##class(Shutter.Catalogue.SiteEntry).StoppedCase(held)), "the site's entry holds the case")
+    Do $$$AssertNotTrue($CLASSMETHOD(ec, "NoteDelivery", held, ..Facts("delivered")), "held by the site: no note")
+    Do $$$AssertTrue($CLASSMETHOD(ec, "NoteDelivery", case, ..Facts("delivered")), "with a stopped row only, and no hold: noted")
+    Do ##class(Shutter.Store.ResendRecord).%DeleteId(r.%Id())
 }
 
 /// A person's reopening clears the wait: the line in the workflow, by reading it, since the reopening needs a production.

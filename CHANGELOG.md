@@ -42,9 +42,9 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   or "ar" in it (`ae.trust.nhs.uk`) no longer reads as an answer.
 - **What the engine delivered after all is said on the case.** An order, a result or an appointment that waits for a
   person says "Delivered by the engine at HH:MM" once the source's engine has delivered it, so that nobody sends it or
-  types it in a second time. The case stays open, and a person closes it. Where an earlier attempt had reached the
-  receiver too, the sentence says that it may hold the message twice. The case page starts with it, and the Cases page
-  counts the ones the engine delivered in a tile of their own.
+  types it in a second time. The case stays open, and a person closes it. Where another attempt had reached the receiver
+  too, one sent by hand included, the sentence says that it may hold the message twice. The case page starts with it,
+  and the Cases page counts the ones the engine delivered in a tile of their own.
 - **Home and the navigation count the open groups.** A group's messages may have no case, so nothing but the foot of the
   Incidents page told of them.
 - **Nobody is sent to a receiver that is well.** Once an outage at a receiver retried without limit is over (connected,
