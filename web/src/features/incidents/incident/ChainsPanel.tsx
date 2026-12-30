@@ -120,7 +120,12 @@ function ChainCard({
   const named = entries.filter((e) => !e.startsWith('+'));
   const more = entries.find((e) => e.startsWith('+'))?.slice(1);
   return (
-    <Card padding="sm" withBorder component="article" aria-label={`Chain ${chain.seq}, ${chainEncounter(chain)}`}>
+    <Card
+      padding="sm"
+      withBorder
+      component="article"
+      aria-label={`Chain ${chain.seq}, ${chainEncounter(chain)}`}
+    >
       <Stack gap="xs">
         <Group justify="space-between" wrap="wrap" gap="xs" align="flex-start">
           <Stack gap={2} style={{ minWidth: 0, flex: '1 1 240px' }}>

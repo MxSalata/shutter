@@ -85,9 +85,7 @@ export function receiverWords(description: string): { name: string; api: string 
 
 /** The receiver's answer as it gave it: "HTTP 503 ward_unavailable"; empty when it gave none. */
 function answerOf(c: CaseDetail): string {
-  return [c.failureHttpStatus ? `HTTP ${c.failureHttpStatus}` : '', reasonCode(c)]
-    .filter(Boolean)
-    .join(' ');
+  return [c.failureHttpStatus ? `HTTP ${c.failureHttpStatus}` : '', reasonCode(c)].filter(Boolean).join(' ');
 }
 
 /** The hop to the receiver, by how the delivery failed. */

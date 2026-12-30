@@ -499,9 +499,7 @@ export function failedSummary(c: CaseDetail, what = whatWasSent(c)): string {
   // A withheld message was never sent, so its reason code ("merge") is no error, and a code that only repeats the event
   // reads as a slip: the words already say what happened
   const reason =
-    failureKindInWords(c) === 'withheld' || str(c.failureReasonCode) === str(c.event)
-      ? ''
-      : reasonCode(c);
+    failureKindInWords(c) === 'withheld' || str(c.failureReasonCode) === str(c.event) ? '' : reasonCode(c);
   const detail = [c.failureHttpStatus ? `HTTP ${str(c.failureHttpStatus)}` : '', reason]
     .filter(Boolean)
     .join(', ');

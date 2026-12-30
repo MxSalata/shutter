@@ -397,9 +397,9 @@ describe('whatHappened', () => {
       first: 'To BEDS refused it: "WARD W05 NOT KNOWN".',
       rest: c.headline,
     });
-    expect(whatHappened({ ...c, state: 'resolved', headline: 'Handled by hand at the receiver.' }).first).toBe(
-      'Handled by hand at the receiver.',
-    );
+    expect(
+      whatHappened({ ...c, state: 'resolved', headline: 'Handled by hand at the receiver.' }).first,
+    ).toBe('Handled by hand at the receiver.');
   });
 
   const at = (headline: string) =>

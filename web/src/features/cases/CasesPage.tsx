@@ -217,7 +217,8 @@ export function whatHappened(
   let used = 1;
   // A sentence inside a bracket ends nothing: "(C-000033: Escalated to a person. ...)" is read whole
   const inBracket = (s: string) => s.split('(').length > s.split(')').length;
-  while ((wordCount(first) < 6 || inBracket(first)) && used < sentences.length) first += ` ${sentences[used++]}`;
+  while ((wordCount(first) < 6 || inBracket(first)) && used < sentences.length)
+    first += ` ${sentences[used++]}`;
   return { first, rest: sentences.slice(used).join(' ') };
 }
 
