@@ -663,7 +663,10 @@ export default function CasesPage() {
   // A chosen tile stays, or the filter on show could not be turned off where it was turned on
   // Not as expected, delivered by the engine, sent again and closed by a reset show only when they have cases
   const closedShown = CLOSED_GROUPS.filter(
-    (g) => !['unexpected', 'engine', 'resent', 'reset'].includes(g.id) || outcome === g.id || (counts?.[g.id] ?? 0) > 0,
+    (g) =>
+      !['unexpected', 'engine', 'resent', 'reset'].includes(g.id) ||
+      outcome === g.id ||
+      (counts?.[g.id] ?? 0) > 0,
   );
   // More cases than the read holds: the Closed tiles count the newest ones only, and say so
   const overBase = (newest.data?.total ?? 0) > NEWEST;
