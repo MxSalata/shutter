@@ -8,56 +8,60 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
 
 **Mended**
 
-- **The Health page no longer says "Not ready" for ever at a site whose namespace has a database resource of its own.** The
-  report read the watched namespace as whoever asked, and an operator or an approver may not: it said that the forwarder's
-  sign-in no longer worked, kept that as everybody's answer, and `GET /health` answered `credentials_ok` and `watched_ok`
-  false, to an outside monitor as well. Every caller now reads what Shutter's production read there within the last half
-  minute, with the time; the list of watched namespaces in Settings too. A check that could not be made is no longer kept as
-  one that failed.
-- **An outage at a busy receiver closes, or offers its messages, like any other.** With more than 1,000 messages around the
-  outage, those that arrived counted too, it always ended with a person and nothing could be approved, and its card gave
-  1,000 as the number delivered. The engine now counts what arrived, whatever the number, and Shutter reads one by one only
-  what did not: more than 1,000 of those still go to a person, now with their true number. The rules for what is offered are
-  as they were.
-- **A result that a later correction has overtaken is held, however busy its receiver was since.** The check before a resend reads up
-  to 2,000 newer messages to the receiver. It left the outage's own out of that count, so with one of them among the
-  newer ones it could stop reading at 2,001 without saying so, and offer a message whose correction came later. It now counts every message
-  it reads, and past 2,000 the message is held for a person.
-- **While an outage is open, its card no longer tells you to send by hand what one approval will send.** At a receiver with
-  `engine_resend` the card said "Shutter will not send these messages. Review them in the Message Viewer" until the outage was
-  over, and the outage's `outcome` said it even beside the offered messages.
-- **"Delivery backlog drained at" keeps its time.** It moved on each minute while the outage waited for a person; now it is when
-  the queue was first seen empty, and it goes when a message is tried again.
-- **An outage with more than 200 cases counts them all.** A close judges the first 200 cases of its window; the open ones after them
-  were neither listed nor counted, so its card could read "Do: nothing more for this outage" over them. They are now listed and
-  counted as still needing a person; none of them is closed by itself.
-- **A case says what the receiver said, and what to do next follows from what the engine did.** A refused message's case and
-  its row in the list start with the receiver's own words ("TEST CODE NOT IN DICTIONARY") in place of "alert". The next step
-  no longer says that a message may still be delivered when the receiver refused it or the engine has given up on it, or to
-  collect the evidence again at a receiver that has no record to read, or to import a schema for a message whose delivery
-  failed, or to read a board's analysis where no agent ran, or, on the onboarding's own test, to ring a receiver's team. For a
-  refused message it says to look first whether somebody has sent it again and whether the receiver holds it already, and the
-  drafted email says the same.
-- **What the engine delivered after all is said on the case.** An order, a result or an appointment that waits for a person says
-  "Delivered by the engine at HH:MM" once the source's engine has delivered it, so that nobody sends it or types it in a second
-  time. The case stays open, and a person closes it. Where an earlier attempt had reached the receiver too, the sentence says that it may
-  hold the message twice. The case page starts with it, and the Cases page counts the ones the engine delivered in a tile of their own.
+- **The Health page no longer says "Not ready" for ever at a site whose namespace has a database resource of its own.**
+  The report read the watched namespace as whoever asked, and an operator or an approver may not: it said that the
+  forwarder's sign-in no longer worked, kept that as everybody's answer, and `GET /health` answered `credentials_ok` and
+  `watched_ok` false, to an outside monitor as well. Every caller now reads what Shutter's production read there within
+  the last half minute, with the time; the list of watched namespaces in Settings too. A check that could not be made is
+  no longer kept as one that failed.
+- **An outage at a busy receiver closes, or offers its messages, like any other.** With more than 1,000 messages around
+  the outage, those that arrived counted too, it always ended with a person and nothing could be approved, and its card
+  gave 1,000 as the number delivered. The engine now counts what arrived, whatever the number, and Shutter reads one by
+  one only what did not: more than 1,000 of those still go to a person, now with their true number. The rules for what
+  is offered are as they were.
+- **A result that a later correction has overtaken is held, however busy its receiver was since.** The check before a
+  resend reads up to 2,000 newer messages to the receiver. It left the outage's own out of that count, so with one of
+  them among the newer ones it could stop reading at 2,001 without saying so, and offer a message whose correction came
+  later. It now counts every message it reads, and past 2,000 the message is held for a person.
+- **While an outage is open, its card no longer tells you to send by hand what one approval will send.** At a receiver
+  with `engine_resend` the card said "Shutter will not send these messages. Review them in the Message Viewer" until the
+  outage was over, and the outage's `outcome` said it even beside the offered messages.
+- **"Delivery backlog drained at" keeps its time.** It moved on each minute while the outage waited for a person; now it
+  is when the queue was first seen empty, and it goes when a message is tried again.
+- **An outage with more than 200 cases counts them all.** A close judges the first 200 cases of its window; the open
+  ones after them were neither listed nor counted, so its card could read "Do: nothing more for this outage" over them.
+  They are now listed and counted as still needing a person; none of them is closed by itself.
+- **A case says what the receiver said, and what to do next follows from what the engine did.** A refused message's case
+  and its row in the list start with the receiver's own words ("TEST CODE NOT IN DICTIONARY") in place of "alert". The
+  next step no longer says that a message may still be delivered when the receiver refused it or the engine has given up
+  on it, or to collect the evidence again at a receiver that has no record to read, or to import a schema for a message
+  whose delivery failed, or to read a board's analysis where no agent ran, or, on the onboarding's own test, to ring a
+  receiver's team. For a refused message it says to look first whether somebody has sent it again and whether the
+  receiver holds it already, and the drafted email says the same.
+- **What the engine delivered after all is said on the case.** An order, a result or an appointment that waits for a
+  person says "Delivered by the engine at HH:MM" once the source's engine has delivered it, so that nobody sends it or
+  types it in a second time. The case stays open, and a person closes it. Where an earlier attempt had reached the
+  receiver too, the sentence says that it may hold the message twice. The case page starts with it, and the Cases page
+  counts the ones the engine delivered in a tile of their own.
 - **Home and the navigation count the open groups.** A group's messages may have no case, so nothing but the foot of the
   Incidents page told of them.
 - **Nobody is sent to a receiver that is well.** Once an outage at a receiver retried without limit is over (connected,
   nothing queued, nothing left aside), its card says that there is nothing to do but the open cases, not the site's line
   for a listener that is down.
-- **Two names and a count.** For a message another production forwarded, the links on a case say that they open Shutter's copy. The Health
-  page says "1 case opened for a failed delivery in the last hour", where it said that 1 delivery had failed.
-- **An outage's list and the Incidents page say who has the messages now.** A message the engine suspended is no longer "not a
-  delivery that failed"; a closed incident whose chains went to a person says so; a chain of messages with no visit number,
-  such as merges, says that they may be for several patients.
-- **After a power cut, the container's next start no longer risks an IRIS that nothing can connect to.** A killed container
-  leaves the number of its web server's process behind, and IRIS ends whatever process has that number at the next start; when
-  that was its superserver, no page opened until another restart. The image now removes the file before IRIS starts.
-- **The documents put right:** the uninstall's name where only the core is loaded (`iris-shutter-core`); where a receiver that
-  takes messages and never answers opens no outage (`FailureTimeout` 0); which IRIS versions and which replies the engine's
-  lock on the HL7 schemas concerns, and after how many; and the installer's last lines name the page with the first steps.
+- **Two names and a count.** For a message another production forwarded, the links on a case say that they open
+  Shutter's copy. The Health page says "1 case opened for a failed delivery in the last hour", where it said that 1
+  delivery had failed.
+- **An outage's list and the Incidents page say who has the messages now.** A message the engine suspended is no longer
+  "not a delivery that failed"; a closed incident whose chains went to a person says so; a chain of messages with no
+  visit number, such as merges, says that they may be for several patients.
+- **After a power cut, the container's next start no longer risks an IRIS that nothing can connect to.** A killed
+  container leaves the number of its web server's process behind, and IRIS ends whatever process has that number at the
+  next start; when that was its superserver, no page opened until another restart. The image now removes the file before
+  IRIS starts.
+- **The documents put right:** the uninstall's name where only the core is loaded (`iris-shutter-core`); where a
+  receiver that takes messages and never answers opens no outage (`FailureTimeout` 0); which IRIS versions and which
+  replies the engine's lock on the HL7 schemas concerns, and after how many; and the installer's last lines name the
+  page with the first steps.
 
 ## 1.6.0 (28 December 2026)
 

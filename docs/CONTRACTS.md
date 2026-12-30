@@ -4077,7 +4077,9 @@ stored in that very second counts as later, so a change is read twice rather tha
   next step that says what the engine did with the message. 17.8: a Suspended row's reason says that the engine set it aside
   after the receiver's answer and that it will not go by itself, no longer that it is "not a delivery that failed". A case of a
   message that is not resent from it says when the engine has delivered it since, and stays open (8.1's sweep). 17.4: the card's
-  `do` once an outage at a receiver retried without limit is over at the engine.
+  `do` once an outage at a receiver retried without limit is over at the engine; the one approval named from the opening on, and
+  in `outcome`; `drainedAt` is the first close's time over one quiet. 17.2: a close judges 200 cases, and the open ones after
+  them are listed and counted. 17.8: the patient check counts the set's own headers among the 2,000 newer ones it reads.
 - v1.76, 28 Dec 2026: 21 (new): the groups, their tables, settings, item and routes; everything off until the site profile asks for
   it: refusals by cause (21.5), an application's later answers (21.6), notices to the site's own alert process (21.7) and the census by
   itself (21.8). In use at once: a message typed in at the receiver (21.9), a patient's number in a question (21.10), a suspended site
