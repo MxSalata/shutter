@@ -19,6 +19,14 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   1,000 as the number delivered. The engine now counts what arrived, whatever the number, and Shutter reads one by one only
   what did not: more than 1,000 of those still go to a person, now with their true number. The rules for what is offered are
   as they were.
+- **A case says what the receiver said, and what to do next follows from what the engine did.** A refused message's case and its
+  row in the list start with the receiver's own words ("TEST CODE NOT IN DICTIONARY") in place of "alert". The next step no
+  longer says that a message may still be delivered when the receiver refused it or the engine has given up on it, or to
+  collect the evidence again at a receiver that has no record to read, or to import a schema for a message whose delivery
+  failed, or to read a board's analysis where no agent ran.
+- **An outage's list and the Incidents page say who has the messages now.** A message the engine suspended is no longer "not a
+  delivery that failed"; a closed incident whose chains went to a person says so; a chain of messages with no visit number,
+  such as merges, says that they may be for several patients.
 - **After a power cut, the container's next start no longer risks an IRIS that nothing can connect to.** A killed container
   leaves the number of its web server's process behind, and IRIS ends whatever process has that number at the next start; when
   that was its superserver, no page opened until another restart. The image now removes the file before IRIS starts.

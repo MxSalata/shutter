@@ -152,7 +152,8 @@ ClassMethod Settle(case As Shutter.Store.Case, row As %DynamicObject, checks As 
         Quit case.Transition("blocked", detail, "gate", ref)
     }
     If code = "RECEIVER_MAY_HOLD_IT" {
-        Set case.Headline = "Stopped for a person: the receiver may hold this message, so check its own screen first"
+        // A receiver that answered with a refusal has said what it did with the message: its answer comes before its screen.
+        Set case.Headline = "Stopped for a person: the receiver " _ $SELECT(##class(Shutter.Store.BlockReason).AfterFailure(case) = "refused": "refused this message, so read its answer first", 1: "may hold this message, so check its own screen first")
         Quit case.Transition("blocked", detail, "gate", ref)
     }
     Set words = ##class(Shutter.Util.Json).Str(engine, "words")

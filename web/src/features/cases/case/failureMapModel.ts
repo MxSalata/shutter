@@ -4,7 +4,7 @@ import type { CaseOutcome } from '@/lib/status';
 import type { Tone } from '@/lib/tone';
 import { notModelled, orderOrResult } from './derive';
 import { evidenceOf } from './message';
-import { SYSTEMS } from './outcome';
+import { SYSTEMS, reasonCode } from './outcome';
 import { deliveredByEngine, deliveredByEngineWords } from './receiver';
 
 const str = (v: unknown) => (v === undefined || v === null ? '' : String(v));
@@ -85,7 +85,7 @@ export function receiverWords(description: string): { name: string; api: string 
 
 /** The receiver's answer as it gave it: "HTTP 503 ward_unavailable"; empty when it gave none. */
 function answerOf(c: CaseDetail): string {
-  return [c.failureHttpStatus ? `HTTP ${c.failureHttpStatus}` : '', str(c.failureReasonCode)]
+  return [c.failureHttpStatus ? `HTTP ${c.failureHttpStatus}` : '', reasonCode(c)]
     .filter(Boolean)
     .join(' ');
 }
@@ -96,7 +96,7 @@ function hopOf(c: CaseDetail): FailureMap['hop'] {
   if (deliveredByEngine(c))
     return { label: 'Delivered by the engine', answer: '', code: '', tone: 'neutral', broken: false };
   const answer = answerOf(c);
-  const code = str(c.failureReasonCode);
+  const code = reasonCode(c);
   // An order, a result or a document: "Not sent" would be false when the receiver refused it or never answered
   switch (notModelled(c)) {
     case 'not_delivered':

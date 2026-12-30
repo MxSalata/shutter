@@ -172,6 +172,67 @@ Method TestOrdersAndResultsReceiverWithNoApi()
     Do $$$AssertTrue('(body [ "/downstream/api") && '(body [ "resends only ADT"), "no demo address and no ADT claim")
 }
 
+/// The next step says what the engine did with the message: one that the receiver refused, or that failed for good, is never
+/// said to be on its way still, and a receiver with no record to read is never to be read again.
+Method TestTheNextStepSaysWhatTheEngineDid()
+{
+    Set br = "Shutter.Store.BlockReason", recs = ##class(Shutter.Store.SiteProfile).Current().%Get("receivers")
+    Do recs.%Push({"name": "UT Lab Out", "system": "Unit Lab", "category": "orders_results", "tier": 3})
+    Do recs.%Push({"name": "UT Beds Out", "system": "Unit Beds", "category": "current_state", "tier": 2, "features": {"conditional_writes": false, "receipts": false, "history": false, "dry_run": false}})
+    Do ..ChangeProfile({"receivers": (recs)})
+    Set refusal = "Alert from UT Lab Out at 2026-12-30 03:27:43 UTC: ERROR <Ens>ErrGeneral: Suspending HL7 Message body 10@EnsLib.HL7.Message / 186447 because response 11@EnsLib.HL7.Message MSA code 'AE' matched ReplyCodeActions 1-6 : ':?R=RF,:?E=S', resulting in Action code S : MSH|^~\&|LAB||PAS||20261230032743||ACK|A1|P|2.4 MSA|AE|UT36|"
+    Set lab = ..NewCase({"event": "o01", "failure_kind": "unmappable", "failure_text": ("This message is ORM, not ADT: a person decides. The source reported: " _ refusal _ "TEST CODE NOT IN DICTIONARY ERR|^^^207&BONE IS NOT IN THE TEST DICTIONARY ")})
+    Set lab.Receiver = "UT Lab Out", lab.FailureOutcome = "rejected"
+    Do $$$AssertStatusOK(lab.%Save(), "a refused order")
+    Set r = $CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lab)
+    If '$ISOBJECT(r) Do $$$AssertTrue(0, "the catalogue of reasons is loaded") Quit
+    Do $$$AssertTrue((r.NextAction [ "will not go by itself") && '(r.NextAction [ "may still deliver"), "a refused order: " _ $EXTRACT(r.NextAction, 1, 120))
+    Do $$$AssertEquals(##class(Shutter.Util.ReplyWords).OfCase(lab), "TEST CODE NOT IN DICTIONARY; BONE IS NOT IN THE TEST DICTIONARY", "and the receiver's words, for the case's first line")
+    Do $$$AssertTrue('(r.NextAction _ r.Text [ "BONE"), "which the reason leaves out: the email to a team takes it")
+    // A refused movement at a receiver with no record to read.
+    Set beds = ..NewCase({"failure_kind": "rejected", "failure_text": (refusal _ "UT36 FAILED ERR|PV1^1^3^WARD W05 NOT KNOWN ")})
+    Set beds.Receiver = "UT Beds Out", beds.FailureOutcome = "rejected"
+    Do $$$AssertStatusOK(beds.%Save(), "a refused movement")
+    Set r = $CLASSMETHOD(br, "ForCase", "RECEIVER_UNREADABLE", beds)
+    Do $$$AssertTrue((r.NextAction [ "The receiver refused it") && '(r.NextAction [ "Collect the evidence"), "a refused movement: " _ $EXTRACT(r.NextAction, 1, 120))
+    Do $$$AssertEquals(##class(Shutter.Util.ReplyWords).OfCase(beds), "WARD W05 NOT KNOWN", "its words, without the message's own control id")
+    // Its line in the list, where the gate can't rule out that the receiver holds it.
+    Do ##class(Shutter.Util.EngineCheck).Settle(beds, {"reason_code": "RECEIVER_MAY_HOLD_IT", "detail": "unit"}, [], "")
+    Do $$$AssertTrue(beds.Headline [ "refused this message", "its headline: " _ beds.Headline)
+    // An order that failed for good: the evidence read that the engine had settled it.
+    Set lost = ..NewCase({"event": "o01", "failure_kind": "unmappable", "failure_text": "This message is ORM, not ADT: a person decides. The source reported: ERROR <Ens>ErrOutConnectExpired"})
+    Set lost.Receiver = "UT Lab Out", lost.FailureOutcome = "error"
+    Do $$$AssertStatusOK(lost.%Save(), "an order nobody took")
+    Set r = $CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost)
+    Do $$$AssertTrue(r.NextAction [ "may still deliver", "with nothing read of the engine it may still go")
+    For custody = "settled", "engine" {
+        Set snap = ##class(Shutter.Store.Snapshot).%New(), snap.Case = lost, snap.Seq = $SELECT(custody = "settled": 901, 1: 902)
+        Do snap.AddItem("findings", "unit", ##class(Shutter.Util.Time).NowUTC(), {"custody": {"state": (custody)}})
+        Do $$$AssertStatusOK(snap.Seal({}), "a snapshot with its findings")
+        Set lost.CurrentSnapshot = snap
+        Set r = $CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost)
+        Do $$$AssertEquals(r.NextAction [ "will not go by itself: the engine has finished", custody = "settled", "the engine reads " _ custody _ ": " _ $EXTRACT(r.NextAction, 1, 60))
+    }
+    // An update to a receiver of orders whose operation never tries again: not the words of a message that can't be parsed.
+    Set adt = ..NewCase({"failure_kind": "delivery_failed", "failure_text": "Alert from UT Lab Out: ERROR <Ens>ErrOutConnectExpired: TCP Connect timeout period (5) expired for 127.0.0.1:9202"})
+    Set adt.Receiver = "UT Lab Out", adt.FailureOutcome = "error"
+    Do $$$AssertStatusOK(adt.%Save(), "an update nobody took")
+    Set reading = ##class(Shutter.Store.ReceiverReading).%New()
+    Set reading.Receiver = "UT Lab Out", reading.Namespace = "UTLAB", reading.Item = "UT Lab Out", reading.Retry = "none", reading.CheckedAt = ##class(Shutter.Util.Time).NowUTC()
+    Do $$$AssertStatusOK(reading.%Save(), "the watch reads no retry there")
+    For code = "PARSE_FAILED", "NEW_PATTERN" {
+        Set r = $CLASSMETHOD(br, "ForCase", code, adt)
+        Do $$$AssertTrue((r.NextAction [ "will not go by itself") && '(r.NextAction [ "schema") && '(r.NextAction [ "board"), code _ ": " _ $EXTRACT(r.NextAction, 1, 80))
+        Do $$$AssertTrue(r.Text [ "This receiver keeps orders and results", code _ ": no word that an update is an order")
+    }
+    Do ##class(Shutter.Store.ReceiverReading).%DeleteId(reading.%Id())
+    // A pattern no entry fits, on an instance where no agent ran: there is no analysis to send the person to.
+    Set new = ..NewCase({})
+    Set r = $CLASSMETHOD(br, "ForCase", "NEW_PATTERN", new)
+    Do $$$AssertTrue((r.NextAction [ "No agent ran") && '(r.Text [ "The board analysed"), "no board ran: " _ $EXTRACT(r.NextAction, 1, 80))
+    Do $$$AssertTrue($CLASSMETHOD(br, "ByCode", "NEW_PATTERN").NextAction [ "board's analysis", "the stored row is unchanged")
+}
+
 /// A receiver entry with no capabilities endpoint that declares no features vouches for nothing: the route the evidence
 /// collector builds records its capabilities as unread, and the gate answers unknown, never CONNECTOR_CAPABLE on the
 /// defaults. An entry that declares its features still passes, and every receiver the stored profile names declares them.

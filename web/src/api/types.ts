@@ -332,6 +332,8 @@ export interface CaseSummary {
   /** The downstream system's answer to the failed delivery, when it gave one: its HTTP status and reason code. */
   failureHttpStatus?: number;
   failureReasonCode?: string;
+  /** What a receiver that refused the message said, as one line (v1.77); absent for any other failure and a document. */
+  receiverWords?: string;
   /** The source message's control id (MSH-10), as the case recorded it. */
   sourceMessageId?: string;
   /**

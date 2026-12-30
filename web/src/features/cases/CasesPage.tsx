@@ -192,13 +192,19 @@ const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
  * What happened, in sentences: the headline's first sentence in full (a sentence of under six words, such as "Valid
  * message." or "Escalated to a person.", takes the next one with it), and the rest for the "More about" disclosure.
  * Never cut with an ellipsis: an escalation the server cut stops at its catalogue entry's title, and the rest holds the
- * cut text. A case with no headline reads what the summary's own fields say.
+ * cut text. A case with no headline reads what the summary's own fields say. A case that waits for a person because its
+ * receiver refused the message starts with what the receiver said: two causes are two different calls to make.
  */
-export function whatHappened(c: Pick<CaseSummary, 'headline' | 'event' | 'ward' | 'encounterId'>): {
+export function whatHappened(
+  c: Pick<CaseSummary, 'headline' | 'event' | 'ward' | 'encounterId'> &
+    Partial<Pick<CaseSummary, 'state' | 'receiver' | 'receiverWords'>>,
+): {
   first: string;
   rest: string;
 } {
   const text = clampHeadline(c.headline).trim();
+  if (c.receiverWords && (c.state === 'blocked' || c.state === 'escalated'))
+    return { first: `${c.receiver || 'The receiver'} refused it: "${c.receiverWords}".`, rest: text };
   if (!text)
     return {
       first: `${humanize(c.event)}${c.ward ? ` to ${c.ward}` : ''} for ${c.encounterId}`,
@@ -209,7 +215,9 @@ export function whatHappened(c: Pick<CaseSummary, 'headline' | 'event' | 'ward' 
   const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z0-9(])/);
   let first = sentences[0];
   let used = 1;
-  while (wordCount(first) < 6 && used < sentences.length) first += ` ${sentences[used++]}`;
+  // A sentence inside a bracket ends nothing: "(C-000033: Escalated to a person. ...)" is read whole
+  const inBracket = (s: string) => s.split('(').length > s.split(')').length;
+  while ((wordCount(first) < 6 || inBracket(first)) && used < sentences.length) first += ` ${sentences[used++]}`;
   return { first, rest: sentences.slice(used).join(' ') };
 }
 

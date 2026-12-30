@@ -13549,6 +13549,10 @@
               "failureReasonCode": {
                 "type": "string"
               },
+              "receiverWords": {
+                "type": "string",
+                "description": "What a receiver that refused the message said, as one line; absent for any other failure, an answer of codes only and a document's case."
+              },
               "patientId": {
                 "type": "string"
               },

@@ -617,6 +617,17 @@ sent them. None of them names the patient: of the message they read MSH-9 only. 
 them with the Detail switch on Technical, beside the failure's `failureHttpStatus` and `failureReasonCode`, the control id
 `sourceMessageId` and the session and header ids; Plain shows none of them.
 
+**A message the receiver refused, or that failed for good** (v1.77). `receiverWords`, on `GET /cases/{id}` and the list's
+items, is what a receiver that refused the message said, as one line of at most 160 characters read from `failureText`
+(`Shutter.Util.ReplyWords.OfCase`): MSA-3 and each ERR's words, without the message's own control id. It is absent for any
+other failure, for an answer of codes only and for a document's case. It is free text, so it goes to no model and into no
+email. The case's first line gives it, and so does "What happened" in the list while the case waits for a person. The next step
+of `GET /cases/{id}/blocked-reason` says what the engine did with the message (`Shutter.Store.BlockReason.AfterFailure`):
+refused and set aside; failed for good (the evidence read its custody as `settled`, or the watched operation has
+`FailureTimeout` 0); or, only where neither is known, that an operation that retries may still deliver it. At a receiver with
+no record Shutter can read it never says to collect the evidence again, at an orders and results receiver it never speaks of
+a schema or an analysis for a delivery that failed, and where no agent ran it names no analysis to read.
+
 **What a case cost** (v1.73). `GET /cases/{id}` carries `cost`, the sum of what the case's agent runs spent, read from
 the `AgentRun` rows of the case (`Shutter.Util.CaseCost`), the questions' runs (14.2) included: the figure `GET /costs`
 gives the case in `byCase`. `{usd, unpriced, runs, modelRuns, replayedRuns, mockRuns, unpricedRuns, questionRuns,
@@ -4043,7 +4054,9 @@ stored in that very second counts as later, so a change is read twice rather tha
   watched namespace has a database resource of its own, a signed-in user and a signed-out caller read what Shutter's production
   last read there (`read_at`), and none of them keeps a check that failed for want of their own rights; `?refresh=1` from a
   user who may not read a namespace is done by the next sweep. 17.2: a close counts a window's Completed headers whatever their
-  number, and only more than 1,000 that did not complete go to a person for their number.
+  number, and only more than 1,000 that did not complete go to a person for their number. The cases: `receiverWords`, and a
+  next step that says what the engine did with the message. 17.8: a Suspended row's reason says that the engine set it aside
+  after the receiver's answer and that it will not go by itself, no longer that it is "not a delivery that failed".
 - v1.76, 28 Dec 2026: 21 (new): the groups, their tables, settings, item and routes; everything off until the site profile asks for
   it: refusals by cause (21.5), an application's later answers (21.6), notices to the site's own alert process (21.7) and the census by
   itself (21.8). In use at once: a message typed in at the receiver (21.9), a patient's number in a question (21.10), a suspended site

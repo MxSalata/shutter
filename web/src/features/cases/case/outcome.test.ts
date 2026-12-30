@@ -555,8 +555,13 @@ describe('an order or a result, and a message resent with its outage', () => {
 
   it('names a result as a result, going to no ward', () => {
     const { c } = result();
-    expect(headerSentence(c)).toBe('The QUILLON result was not delivered: alert.');
-    expect(failedSummary(c)).toBe('QUILLON result was not delivered: alert.');
+    // "alert" says by which way the failure was reported, which is no cause
+    expect(headerSentence(c)).toBe('The QUILLON result was not delivered.');
+    expect(failedSummary(c)).toBe('QUILLON result was not delivered.');
+    // What the receiver said when it refused it, in place of a code
+    const words = 'TEST CODE NOT IN DICTIONARY; BONE IS NOT IN THE TEST DICTIONARY';
+    const refused = { ...c, failureOutcome: 'rejected', receiverWords: words };
+    expect(headerSentence(refused)).toBe(`The QUILLON result was refused: "${words}".`);
     expect(failedTitle(c)).toBe('Result was not delivered');
   });
 

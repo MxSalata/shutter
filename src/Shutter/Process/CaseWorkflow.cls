@@ -1303,7 +1303,7 @@ Method NotModelledToPerson(case As Shutter.Store.Case) As %Status
     Set plan = {}
     Set plan.disposition = "escalate", plan.action = {"type": "none"}
     Set plan.why = "The receiver keeps orders and results, and Shutter's catalogue of single-message recoveries covers patient movements only"
-    Set plan.summary = "An order or result: Shutter does not resend one by itself, so a person decides, starting from the source's Message Viewer"
+    Set plan.summary = $SELECT(##class(Shutter.Store.BlockReason).IsOrder(case): "An order or result: Shutter does not resend one by itself", 1: "This receiver keeps orders and results: Shutter sends it nothing by itself") _ ", so a person decides, starting from the source's Message Viewer"
     Set plan.preconditions = [], plan."evidence_refs" = ["route"], plan.disagreements = []
     Quit ..AdoptPlan(case, plan, "policy:not_modelled")
 }

@@ -376,6 +376,32 @@ const summaries = Object.values(recording.cases as unknown as Record<string, { s
 const scenarioOf = (c: CaseSummary) => scenarios.find((s) => s.id === c.scenario);
 
 describe('whatHappened', () => {
+  it('never stops inside a bracket', () => {
+    const headline =
+      'Not released: chain 1 of incident I-000001 escalated at item 1 (C-000033: Escalated to a person. The receiver keeps orders and results). Read it first.';
+    expect(whatHappened({ headline, event: 'merge', ward: '', encounterId: '-' }).first).toBe(
+      'Not released: chain 1 of incident I-000001 escalated at item 1 (C-000033: Escalated to a person. The receiver keeps orders and results).',
+    );
+  });
+
+  it('starts with what the receiver said, while a refused message waits for a person', () => {
+    const c = {
+      headline: 'Stopped for a person: the receiver refused this message, so read its answer first',
+      event: 'transfer',
+      ward: 'W05',
+      encounterId: 'ENC-1',
+      receiver: 'To BEDS',
+      receiverWords: 'WARD W05 NOT KNOWN',
+    };
+    expect(whatHappened({ ...c, state: 'blocked' })).toEqual({
+      first: 'To BEDS refused it: "WARD W05 NOT KNOWN".',
+      rest: c.headline,
+    });
+    expect(whatHappened({ ...c, state: 'resolved', headline: 'Handled by hand at the receiver.' }).first).toBe(
+      'Handled by hand at the receiver.',
+    );
+  });
+
   const at = (headline: string) =>
     whatHappened({ headline, event: 'transfer', ward: 'WARD-B', encounterId: 'ENC-1' });
 

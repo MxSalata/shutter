@@ -77,6 +77,39 @@ ClassMethod FromLog(logText As %String) As %DynamicObject
     Quit ..Finish(out, text)
 }
 
+/// The receiver's words alone, for one line: each ERR's user message, diagnostic or text, and MSA-3, each once and without the
+/// message's own control id, at most <var>max</var> characters; "" when it gave codes only or nothing was read. Free text:
+/// for the case's own pages, never for an email or a model.
+ClassMethod Plain(words As %DynamicObject, max As %Integer = 160) As %String
+{
+    If '$ISOBJECT(words) Quit ""
+    If (words.kind '= "words") && (words.kind '= "code_only") Quit ""
+    Set said = $ZSTRIP(words.msa3, "<>W"), out = ""
+    If (words.msa2 '= "") && (said [ words.msa2) Set said = ""
+    Set parts = $LISTBUILD(said), iter = words.errors.%GetIterator()
+    While iter.%GetNext(, .err) {
+        // The older ERR-1 puts code&text where a code stands: words are words there too.
+        Set text = $SELECT($PIECE(err.code, "&", 2) '= "": $PIECE(err.code, "&", 2), err.code [ " ": err.code, 1: "")
+        Set parts = parts _ $LISTBUILD($SELECT(err."user_message" '= "": err."user_message", err.diagnostic '= "": err.diagnostic, err."code_text" '= "": err."code_text", 1: text))
+    }
+    For i = 1:1:$LISTLENGTH(parts) {
+        Set part = $ZSTRIP($LISTGET(parts, i), "<>W")
+        Continue:(part="")||(out[part)
+        Set out = out _ $SELECT(out = "": "", 1: "; ") _ part
+    }
+    // The control id was all it said beside its code.
+    If out = "" Set out = $ZSTRIP(words.msa3, "<>W")
+    Quit $SELECT($LENGTH(out) > max: $ZSTRIP($EXTRACT(out, 1, max - 3), ">W") _ "...", 1: out)
+}
+
+/// The words of a refused delivery as a case's line shows them, from the engine's words the case keeps; "" for any other
+/// case, and for a document's, whose own part of the page says what may be shown of it.
+ClassMethod OfCase(case As Shutter.Store.Case) As %String
+{
+    If (case.FailureOutcome '= "rejected") || (case.DocumentJSON '= "") || '(case.FailureText [ "MSA|") Quit ""
+    Quit ..Plain(..FromLog(case.FailureText))
+}
+
 /// The view with no free text: MSA-1, MSA-2 and each ERR's code and table, for facts that may leave IRIS.
 ClassMethod Codes(words As %DynamicObject) As %DynamicObject
 {

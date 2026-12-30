@@ -30,7 +30,9 @@ ClassMethod ByCode(code As %String) As Shutter.Store.BlockReason
 
 /// The reason as a person reads it for one case: ForReceiver's, and for an order or a result (a message Shutter does not
 /// model, or one to an orders and results receiver) its own words where the catalogue's speak of a mapping that failed, a
-/// category not modelled or a receiver's record that could not be read (one with no API has none to read); and for a
+/// category not modelled or a receiver's record that could not be read (one with no API has none to read); the same for
+/// any message to a receiver with no record to read, and for a refused one. Its next step says what the engine did with
+/// the message (<method>AfterFailure</method>): one that will not go by itself is never called one that may. For a
 /// case of a FHIR receiver its own words where the catalogue's promise a wait (<method>ForFHIR</method>). The stored row
 /// is never changed.
 ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Store.BlockReason
@@ -38,15 +40,86 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
     Set r = ..ForReceiver(code, case.Receiver)
     If '$ISOBJECT(r) Quit r
     If ((code = "ENGINE_STILL_TRYING") || (code = "NEWER_MESSAGE_PENDING")) && (##class(Shutter.Store.SiteProfile).ReceiverKind(case.Receiver) = "fhir_r4") Quit ..ForFHIR(r, code)
-    If '..OrderOrResult(case) Quit r
-    If '((code = "UNMAPPABLE") || (code = "RECEIVER_NOT_MODELLED") || ((code = "RECEIVER_UNREADABLE") && ##class(Shutter.Operation.Gate).NoRecordToRead(case.Receiver))) Quit r
-    Set r.Title = "Shutter does not resend one order or result by itself"
-    Set r.Prerequisite = "A person's decision on this order or result"
-    Set r.NextAction = "Check the source's Message Viewer: an operation that retries may still deliver it. If it will not go by itself, send the case to the receiver's team, or mark it handled once it has been sent again or entered at the receiver by hand."
+    Set order = ..OrderOrResult(case), after = ..AfterFailure(case)
+    Set own = 0
+    If (code = "UNMAPPABLE") || (code = "RECEIVER_NOT_MODELLED") {
+        Set own = order || ((after = "refused") && case.NotModelled())
+    } ElseIf code = "RECEIVER_UNREADABLE" {
+        // Nothing to read, so nothing to collect again. An entry still the onboarding's draft says that first, unless the
+        // receiver has answered.
+        Set own = (##class(Shutter.Store.SiteProfile).ReceiverPath(case.Receiver, "state", "E") = "") && (order || (after = "refused") || (##class(Shutter.Store.SiteProfile).DraftDetail(case.Receiver) = ""))
+    } ElseIf (code = "PARSE_FAILED") || (code = "NEW_PATTERN") {
+        // The delivery failed at the receiver, and Shutter sends such a receiver nothing whatever the message holds.
+        Set own = order && (after '= "") && (case.DocumentJSON = "")
+    }
+    If 'own && (code = "NEW_PATTERN") && '..AgentsRan(case) {
+        Set r = r.%ConstructClone()
+        Set r.NextAction = "No agent ran on this case, so there is no analysis to read. Find out at the receiver whether it took the message, then resolve the case by hand; flag it as a candidate catalogue entry."
+        Set r.Text = "No entry in the scenario catalogue matches this case's evidence, so nothing is proposed: a person settles a new pattern, and it may become a new entry."
+        Quit r
+    }
+    If 'own Quit r
+    // The stored row is an object of this process: a copy, so that what is said of one case is not said of the next.
+    Set r = r.%ConstructClone()
     Set r.Owner = "Operator"
+    Set r.Title = $SELECT(order: "Shutter does not resend one order or result by itself", 1: "Shutter sends this receiver nothing by itself")
+    Set r.Prerequisite = "A person's decision on this " _ $SELECT(order: "order or result", 1: "message")
+    Set r.ReevaluateWhen = "The message is sent again by hand or entered at the receiver"
+    Set r.Text = $SELECT(..IsOrder(case): "This is an order or a result. Shutter sends nothing for one such message on its own", order: "This receiver keeps orders and results, and Shutter sends it nothing on its own", 1: "This receiver has no record Shutter can read, so what it holds can't be compared, collecting the evidence again changes nothing, and Shutter sends it nothing on its own")
+    If after = "refused" {
+        Set r.Title = "The receiver refused this message"
+        Set r.NextAction = "The receiver refused it and the engine has set it aside: it will not go by itself. Read the receiver's answer and put right with its team what it names. Then send the message again from the source's Message Viewer or enter it at the receiver by hand, and mark the case handled; also when the answer says that the receiver holds it already."
+        Set r.Text = r.Text _ ". The receiver answered, and its answer says why it did not take the message."
+        Quit r
+    }
+    If after = "finished" {
+        Set r.NextAction = "It will not go by itself: the engine has finished with it. Check at the receiver whether it took the message, unless the log shows that none of the attempts reached it. Then send the case to the receiver's team, or mark it handled once it has been sent again or entered at the receiver by hand."
+        Set r.Text = r.Text _ ", and the message itself may be sound: a person decides, starting from the source's Message Viewer."
+        Quit r
+    }
+    Set r.NextAction = "Check the source's Message Viewer: an operation that retries may still deliver it. If it will not go by itself, send the case to the receiver's team, or mark it handled once it has been sent again or entered at the receiver by hand."
     Set r.ReevaluateWhen = "The message is delivered, sent again by hand or entered at the receiver"
-    Set r.Text = "This is an order or a result. Shutter sends nothing for one such message on its own, and the message itself may be sound: a person decides, starting from the source's Message Viewer."
+    Set r.Text = r.Text _ ", and the message itself may be sound: a person decides, starting from the source's Message Viewer."
     Quit r
+}
+
+/// What the engine did with a case's message after it failed, from what the case and its evidence hold: "refused" (the
+/// receiver answered with a refusal and the engine set the message aside), "finished" (it failed for good), or "" when the
+/// engine may still have it or nothing says. The engine's own words for a refusal come first, then the custody the evidence
+/// read, then the watch's reading of an operation that never tries again.
+ClassMethod AfterFailure(case As Shutter.Store.Case) As %String
+{
+    If case.DocumentJSON '= "" Quit ""
+    Set refused = (case.FailureOutcome = "rejected")
+    If refused && ($PIECE(case.FailureText, "MSA code", 1) [ "Suspending HL7 Message") Quit "refused"
+    Set custody = ""
+    If $ISOBJECT(case.CurrentSnapshot) {
+        Set iter = case.CurrentSnapshot.Items().%GetIterator()
+        While iter.%GetNext(.i, .item) {
+            If (item.kind = "findings") && $ISOBJECT(item.data) Set custody = ##class(Shutter.Util.Json).Str(item.data.%Get("custody"), "state")
+        }
+    }
+    If custody = "settled" Quit $SELECT(refused: "refused", 1: "finished")
+    If (custody '= "") || '$LISTFIND($LISTBUILD("error", "uncertain"), case.FailureOutcome) Quit ""
+    Set reading = ##class(Shutter.Store.ReceiverReading).Find(case.Receiver)
+    Quit $SELECT('$ISOBJECT(reading): "", reading.Retry = "none": "finished", 1: "")
+}
+
+/// Whether any agent ran on the case, of the board or alone.
+ClassMethod AgentsRan(case As Shutter.Store.Case) As %Boolean
+{
+    Set id = case.%Id(), n = 0
+    If id '= "" {
+        &sql(SELECT COUNT(*) INTO :n FROM Shutter_Store.AgentRun WHERE "Case" = :id)
+    }
+    Quit n > 0
+}
+
+/// Whether the message itself is an order or a result, one of those Shutter does not model ("This message is ORU, not ADT:
+/// ...", every such structure starting with O).
+ClassMethod IsOrder(case As Shutter.Store.Case) As %Boolean
+{
+    Quit case.NotModelled() && ($EXTRACT($PIECE(case.FailureText, " ", 4)) = "O")
 }
 
 /// The two reasons that elsewhere hold a case until something has finished, as a person reads them for a case of a
@@ -67,13 +140,12 @@ ClassMethod ForFHIR(stored As Shutter.Store.BlockReason, code As %String) As Shu
     Quit r
 }
 
-/// Whether a case is an order or a result: not a document case, and either an order or result message Shutter does not
-/// model ("This message is ORU, not ADT: ...", every such structure starting with O) or one to an orders and results
-/// receiver.
+/// Whether a case is an order's or a result's: not a document case, and either an order or result message
+/// (<method>IsOrder</method>) or any message to an orders and results receiver.
 ClassMethod OrderOrResult(case As Shutter.Store.Case) As %Boolean
 {
     If case.DocumentJSON '= "" Quit 0
-    If case.NotModelled() && ($EXTRACT($PIECE(case.FailureText, " ", 4)) = "O") Quit 1
+    If ..IsOrder(case) Quit 1
     Quit ##class(Shutter.Store.SiteProfile).ReceiverCategory(case.Receiver) = "orders_results"
 }
 

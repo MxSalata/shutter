@@ -595,6 +595,8 @@ ClassMethod Cases() As %Status
         Continue:'$ISOBJECT(c)
         Set o = ..Project(c)
         If $ISOBJECT(c.Incident) Set o.incidentId = c.Incident.IncidentId
+        Set said = ##class(Shutter.Util.ReplyWords).OfCase(c)
+        If said '= "" Set o.receiverWords = said
         // Who made the current plan (the board's or the investigator's run, the site's policy, rules alone)
         If rs.%Get("PlanCreatedBy") '= "" Set o.planCreatedBy = rs.%Get("PlanCreatedBy")
         Set o.writes = +rs.%Get("Writes"), o.verification = rs.%Get("Verification")
@@ -614,6 +616,9 @@ ClassMethod CaseGet(caseId As %String) As %Status
     Set case = ..CaseOr404(caseId)
     If '$ISOBJECT(case) Quit $$$OK
     Set o = ..Project(case)
+    // What a receiver that refused it said, as one line (failureText holds it whole, among the engine's words).
+    Set said = ##class(Shutter.Util.ReplyWords).OfCase(case)
+    If said '= "" Set o.receiverWords = said
     If case.DocumentJSON '= "" Set o.document = ##class(Shutter.Util.DocumentCase).View(case)
     If $ISOBJECT(case.CurrentPlan) Set o.planCreatedBy = case.CurrentPlan.CreatedBy
     // The case's place in its incident (CONTRACTS 7.5), when one holds it.

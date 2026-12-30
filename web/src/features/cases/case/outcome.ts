@@ -480,15 +480,28 @@ export function whatWasSent(c: CaseDetail): string {
   return `${system}${humanize(c.event).toLowerCase()}${c.ward ? ` to ${c.ward}` : ''}`;
 }
 
-/** "PAS transfer to WARD-B was not delivered: HTTP 503, ward_unavailable." */
+/** The codes that say only by which way the failure was reported, an alert of the engine: no cause, so no page shows one. */
+const REPORTED_BY = ['alert', 'alert_unread'];
+
+/** The failure's own reason code, or empty when all it says is how the failure was reported. */
+export function reasonCode(c: Pick<CaseDetail, 'failureReasonCode'>): string {
+  const code = str(c.failureReasonCode);
+  return REPORTED_BY.includes(code) ? '' : code;
+}
+
+/**
+ * "PAS transfer to WARD-B was not delivered: HTTP 503, ward_unavailable.", or what a receiver that refused it said:
+ * "QUILLON order was refused: "TEST CODE NOT IN DICTIONARY"."
+ */
 export function failedSummary(c: CaseDetail, what = whatWasSent(c)): string {
   const how = failedHow(c);
+  if (c.receiverWords) return `${what} ${how}: "${c.receiverWords}".`;
   // A withheld message was never sent, so its reason code ("merge") is no error, and a code that only repeats the event
   // reads as a slip: the words already say what happened
   const reason =
     failureKindInWords(c) === 'withheld' || str(c.failureReasonCode) === str(c.event)
       ? ''
-      : str(c.failureReasonCode);
+      : reasonCode(c);
   const detail = [c.failureHttpStatus ? `HTTP ${str(c.failureHttpStatus)}` : '', reason]
     .filter(Boolean)
     .join(', ');
