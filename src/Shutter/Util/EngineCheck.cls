@@ -216,7 +216,7 @@ ClassMethod NoteDeliveries(force As %Boolean = 0, Output looked As %List) As %In
     If 'force && (at '= "") && (now >= at) && ((now - at) < ..#NOTEEVERY) Quit 0
     Set ^Shutter.Release("noted_at") = now
     Set below = $GET(^Shutter.Release("noted_below"))
-    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP " _ ..#NOTECASES _ " ID FROM Shutter_Store.""Case"" WHERE ID < ? AND State IN ('blocked', 'escalated') AND FailureOutcome IN ('error', 'uncertain') AND WaitsOnEngine IS NULL AND OriginHeaderId IS NOT NULL AND SourceNamespace IS NOT NULL AND DocumentJSON IS NULL ORDER BY ID DESC", $SELECT(below = "": 999999999999999, 1: below))
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP " _ ..#NOTECASES _ " ID FROM Shutter_Store.""Case"" WHERE ID < ? AND State IN ('blocked', 'escalated') AND FailureOutcome IN ('error', 'uncertain', 'rejected') AND WaitsOnEngine IS NULL AND OriginHeaderId IS NOT NULL AND SourceNamespace IS NOT NULL AND DocumentJSON IS NULL ORDER BY ID DESC", $SELECT(below = "": 999999999999999, 1: below))
     While rs.%Next() { Set ids = ids _ $LISTBUILD(rs.%Get("ID")) }
     // A pass that wasn't full reached the oldest: the next one begins with the newest again.
     If $LISTLENGTH(ids) < ..#NOTECASES { Kill ^Shutter.Release("noted_below") } Else { Set ^Shutter.Release("noted_below") = $LIST(ids, *) }
@@ -239,18 +239,28 @@ ClassMethod Notable(case As Shutter.Store.Case) As %Boolean
 
 /// Writes the engine's sentence on the open case when Judge says of Read's facts that the message was delivered. Not where
 /// Shutter's own ledger names one of its headers, since the sentence says that Shutter resent nothing, and not on a case that one
-/// of the site's entries holds: that one keeps the site's instructions. The headline alone is written, and only while the case is
+/// of the site's entries holds: that one keeps the site's instructions. Nor where the header the receiver refused reads Completed
+/// itself, since an operation's reply actions can complete a refused message: only a copy sent since says anything. The headline alone is written, and only while the case is
 /// as it was read: the workflow or a person may be writing it. Answers whether it wrote.
 ClassMethod NoteDelivery(case As Shutter.Store.Case, facts As %DynamicObject) As %Boolean
 {
     Set row = ..Judge(facts)
     If ##class(Shutter.Util.Json).Str(row, "reason_code") '= "ENGINE_DELIVERED" Quit 0
+    If (case.FailureOutcome = "rejected") && ..OwnCompleted(facts) Quit 0
     If ..InLedger(facts) || $ISOBJECT(##class(Shutter.Catalogue.SiteEntry).StoppedCase(case)) Quit 0
     Set id = case.%Id(), words = $EXTRACT(row.engine.words, 1, 500), was = case.Headline
     &sql(UPDATE Shutter_Store."Case" SET Headline = :words WHERE ID = :id AND State IN ('blocked', 'escalated') AND Headline = :was)
     If (SQLCODE '= 0) || (%ROWCOUNT = 0) Quit 0
     Set sc = case.Note("note", words _ " The case stays open: a person closes it.", "system")
     Quit 1
+}
+
+/// Whether the case's own header is among the delivered ones.
+ClassMethod OwnCompleted(facts As %DynamicObject) As %Boolean [ Private ]
+{
+    Set iter = facts.headers.%GetIterator()
+    While iter.%GetNext(.i, .h) { If (h.custody = "delivered") && (h.headerId = facts.deliveryHeader) Return 1 }
+    Quit 0
 }
 
 /// Whether a row of Shutter's ledger names one of the message's headers, as the one that failed or the one Shutter made. A row

@@ -57,6 +57,7 @@ import type { Hue } from '@/lib/hues';
 import {
   caseOutcome,
   caseState,
+  engineDelivered,
   verification,
   writes,
   type CaseOutcomeKey,
@@ -203,7 +204,9 @@ export function whatHappened(
   rest: string;
 } {
   const text = clampHeadline(c.headline).trim();
-  if (c.receiverWords && (c.state === 'blocked' || c.state === 'escalated'))
+  // The engine has delivered it since: that comes before what the receiver had answered
+  const delivered = engineDelivered({ state: c.state ?? '', headline: c.headline });
+  if (!delivered && c.receiverWords && (c.state === 'blocked' || c.state === 'escalated'))
     return { first: `${c.receiver || 'The receiver'} refused it: "${c.receiverWords}".`, rest: text };
   if (!text)
     return {

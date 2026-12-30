@@ -47,6 +47,10 @@ XData Rows [ MimeType = application/json ]
   "has": {"first": ["Shutter lists them for one approval"]}, "not": {"first": ["Shutter will not send these messages"]}},
  {"name": "open, before the first close, at a receiver whose entry says engine_resend: the approval to come, nobody told to send by hand", "category": "orders_results", "engine_resend": true, "build": {"setGate": true, "send": true},
   "has": {"first": ["Shutter lists them for one approval as soon as the engine shows them settled"]}, "not": {"first": ["Shutter will not send these messages", "Message Viewer"]}},
+ {"name": "open at a receiver whose entry says no engine_resend: Shutter sends nothing there", "category": "orders_results", "engine_resend": false, "build": {"setGate": true, "send": true},
+  "has": {"first": ["Shutter will not send these messages."]}, "not": {"first": ["approval"]}},
+ {"name": "open at a receiver whose entry says nothing of engine_resend", "category": "orders_results", "build": {"setGate": true, "send": true},
+  "has": {"first": ["Shutter will not send these messages."]}, "not": {"first": ["approval"]}},
  {"name": "open in shadow mode: no approval is promised", "category": "orders_results", "engine_resend": true, "build": {"setGate": true, "send": true, "recovery": "recovery_shadow"},
   "has": {"first": ["Shutter will not send these messages. Review them in the Message Viewer using the site's recovery procedure."]}, "not": {"first": ["approval", "Shutter checks each again"]}},
  {"name": "in shadow mode after the first close too", "category": "orders_results", "engine_resend": true, "over": {"approvable": true, "kind": "cant_tell"}, "build": {"setGate": true, "send": true, "recovery": "recovery_shadow"},
@@ -114,6 +118,8 @@ XData Rows [ MimeType = application/json ]
   "has": {"first": ["Nothing is listed yet: the queue holds 4 messages: nothing is listed while anything is being tried (read at 03:18 UTC). Shutter reads the engine again every minute and lists the messages once nothing of the window is being tried; Read again does it now."]}, "not": {"first": ["A person must act here"], "do": ["The run stopped"]}},
  {"name": "over at a receiver that is retried without limit: nobody is sent to it", "category": "orders_results", "over": {"state": "needs_person", "kind": "refusing", "drainedAt": "2026-11-08T03:13:20Z", "set": {"status": "not_computed", "reason": "FailureTimeout is -1"}, "settled": {"completed": 12, "suspended": 0, "error": 0, "other": 0}}, "reading": {"retry": "unlimited", "failureTimeout": -1, "reading": "healthy", "queue": 0},
   "has": {"do": ["Do: the connection is back and nothing is queued, so there is nothing to do for this outage"]}, "not": {"do": ["Restart the made-up listener", "a person decides in the Message Viewer", "Entering one by hand", "Down longer"]}},
+ {"name": "the same with a queue again: the site's line stays", "category": "orders_results", "over": {"state": "needs_person", "kind": "refusing", "drainedAt": "2026-11-08T03:13:20Z", "set": {"status": "not_computed", "reason": "FailureTimeout is -1"}, "settled": {"completed": 12, "suspended": 0, "error": 0, "other": 0}}, "reading": {"retry": "unlimited", "failureTimeout": -1, "reading": "healthy", "queue": 3},
+  "not": {"do": ["nothing to do for this outage", "nothing is queued"]}},
  {"name": "the same with a message the engine set aside: the site's line stays", "category": "orders_results", "over": {"state": "needs_person", "drainedAt": "2026-11-08T03:13:20Z", "set": {"status": "not_computed", "reason": "FailureTimeout is -1"}, "settled": {"completed": 12, "suspended": 1, "error": 0, "other": 0}}, "reading": {"retry": "unlimited", "failureTimeout": -1, "queue": 0},
   "has": {"do": ["Do: Restart the made-up listener"]}, "not": {"do": ["nothing to do for this outage"]}}
 ]
@@ -152,7 +158,7 @@ Method TestWordsTable()
             }
         }
     }
-    Do $$$AssertEquals(n, 37, "the table has its rows")
+    Do $$$AssertEquals(n, 40, "the table has its rows")
 }
 
 /// No word on a card names a supplier, a value or "Verified".

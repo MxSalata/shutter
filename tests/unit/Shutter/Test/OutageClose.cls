@@ -535,6 +535,7 @@ Method TestCasesPastTheOnesJudgedAreCounted()
     For i = 1:1:most { Do ..AddCase("delivery_failed", "", "resolved") }
     Set now = ##class(Shutter.Util.Time).PlusMillis(##class(Shutter.Util.Time).NowUTC(), 5000)
     Set linked = ##class(Shutter.Operation.OutageClose).Linked(o, now)
+    Set listed = 2 * most
     Do $$$AssertEquals(linked.linked.%Size() _ "/" _ linked.open.%Size(), most _ "/0", "as many as one close judges, all finished")
     For i = 1:1:3 { Do ..AddCase("delivery_failed", "", "escalated") }
     Set linked = ##class(Shutter.Operation.OutageClose).Linked(o, now)
@@ -544,7 +545,14 @@ Method TestCasesPastTheOnesJudgedAreCounted()
     Set o.State = "open", facts = {"answer": "ok", "productionState": "running", "enabled": 1, "queue": 0, "head": "", "retry": "none", "stayConnected": "-1", "status": "Error", "adapterState": "1 job disconnected"}
     Do ##class(Shutter.Operation.OutageClose).Step(o, ..Entry(), facts, "cant_tell", now)
     Do ##class(Shutter.Operation.OutageClose).Step(o, ..Entry(), facts, "cant_tell", ##class(Shutter.Util.Time).PlusMillis(now, 5000))
-    Do $$$AssertTrue(o.ToJSON().outcome [ "3 delivery exceptions still need review", "and the outcome says so: " _ o.ToJSON().outcome)
+    Do $$$AssertTrue(o.ToJSON().outcome [ " 3 delivery exceptions still need review", "and the outcome says so: " _ o.ToJSON().outcome)
+    // More open ones than the outage lists: the rest are in the number.
+    For i = 1:1:listed { Do ..AddCase("delivery_failed", "", "escalated") }
+    Do $$$AssertStatusOK(##class(Shutter.Store.Outage).Open(..Entry(), "cant_tell", "a test", "unit", .p), "opened again")
+    Do $$$AssertStatusOK(p.Advance("closing", "queue 0 on two polls", "unit"), "closing")
+    Set later = ##class(Shutter.Util.Time).PlusMillis(##class(Shutter.Util.Time).NowUTC(), 5000)
+    Do ##class(Shutter.Operation.OutageClose).Step(p, ..Entry(), facts, "cant_tell", later)
+    Do $$$AssertTrue(p.Outcome [ (" " _ (listed + 3) _ " delivery exceptions still need review"), "all of them counted: " _ p.Outcome)
 }
 
 /// A row left in closing (the close's save never came) is closed again by the next poll, which reads everything again.

@@ -463,6 +463,21 @@ describe('whatHappened', () => {
   });
 });
 
+describe('what happened, once the engine has delivered it', () => {
+  it('says that before what the receiver had answered', () => {
+    const headline = 'Delivered by the engine at 03:43 (header 633400); nothing was resent by Shutter.';
+    const said = whatHappened({
+      ...base,
+      state: 'escalated',
+      receiver: 'To LAB',
+      receiverWords: 'UNKNOWN TEST',
+      headline,
+    });
+    expect(`${said.first} ${said.rest}`).toContain('Delivered by the engine at 03:43');
+    expect(said.first).not.toContain('refused it');
+  });
+});
+
 describe('the closed outcomes', () => {
   it('count the recorded cases by outcome, each against its own scenario: the rules-only S8 resend is not a delivery', () => {
     const counts = closedCounts(summaries, scenarioOf);

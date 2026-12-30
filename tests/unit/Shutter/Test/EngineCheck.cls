@@ -195,6 +195,56 @@ Method TestAnEarlierAttemptThatReachedItIsSaid()
     }
 }
 
+/// The sweep's copy of a case can be old by the time it writes: a person's words, and another job's, stay.
+Method TestTheNoteNeverWritesOverAChange()
+{
+    Set case = ..NewCase()
+    Set case.FailureText = "This message is ORM, not ADT: a person decides", case.Event = "o01", case.FailureOutcome = "error", case.State = "escalated", case.Headline = "The message was not delivered: alert."
+    Do $$$AssertStatusOK(case.%Save(), "the case is saved")
+    Set id = case.%Id()
+    For change = "headline", "state" {
+        If change = "headline" &sql(UPDATE Shutter_Store."Case" SET Headline = 'Another job wrote this' WHERE ID = :id)
+        If change = "state" &sql(UPDATE Shutter_Store."Case" SET Headline = 'The message was not delivered: alert.', State = 'resolved' WHERE ID = :id)
+        Do $$$AssertEquals(SQLCODE, 0, "changed by somebody else: " _ change)
+        Do $$$AssertNotTrue(##class(Shutter.Util.EngineCheck).NoteDelivery(case, ..Facts("delivered")), "nothing is written: " _ change)
+        &sql(SELECT Headline INTO :now FROM Shutter_Store."Case" WHERE ID = :id)
+        Do $$$AssertEquals(now, $SELECT(change = "headline": "Another job wrote this", 1: "The message was not delivered: alert."), "it reads as it was left: " _ change)
+    }
+}
+
+/// A refused message sent again by hand is noted like any other. One whose own header reads Completed is not: the operation's reply
+/// actions can complete a message that the receiver refused.
+Method TestARefusedOneSentAgainIsNoted()
+{
+    Set case = ..NewCase()
+    Set case.FailureText = "This message is ORM, not ADT: Reply MSA|AE|1|UNKNOWN TEST", case.Event = "o01", case.FailureOutcome = "rejected", case.State = "escalated", case.Headline = "The message was refused."
+    Do $$$AssertStatusOK(case.%Save(), "a refused order")
+    Do $$$AssertNotTrue(##class(Shutter.Util.EngineCheck).NoteDelivery(case, ..Facts("delivered")), "its own header reads Completed: nothing is said")
+    Set facts = ..Facts("settled")
+    Set facts.headers.%Get(0).attempts = "reached_receiver"
+    Do facts.headers.%Push({"headerId": "23", "custody": "delivered", "status": "Completed", "itemStatus": "OK", "completedAt": "2026-11-07 03:20:00", "why": "", "attempts": ""})
+    Do $$$AssertTrue(##class(Shutter.Util.EngineCheck).NoteDelivery(case, facts), "the copy sent since was taken: said")
+    Do case.%Reload()
+    Do $$$AssertTrue((case.Headline [ "header 23") && '(case.Headline [ "twice"), "the copy's header, and once: " _ case.Headline)
+    Kill ^Shutter.Release("noted_below")
+    Set other = ..NewCase()
+    Set other.FailureText = case.FailureText, other.Event = "o01", other.FailureOutcome = "rejected", other.State = "escalated"
+    Do $$$AssertStatusOK(other.%Save(), "another refused order")
+    Do ##class(Shutter.Util.EngineCheck).NoteDeliveries(1, .looked)
+    Do $$$AssertTrue($LISTFIND(looked, other.%Id()), "and a pass looks at it")
+    // Within 30 seconds of a pass the next one looks at nothing.
+    Do ##class(Shutter.Util.EngineCheck).NoteDeliveries(0, .looked)
+    Do $$$AssertEquals(looked, "", "not again at once")
+    // The production's own sweep may take the turn between the two lines, so more than one try.
+    For try = 1:1:5 {
+        Set ^Shutter.Release("noted_at") = ##class(Shutter.Util.Time).EpochSeconds() - $PARAMETER("Shutter.Util.EngineCheck", "NOTEEVERY") - 1
+        Do ##class(Shutter.Util.EngineCheck).NoteDeliveries(0, .looked)
+        Quit:looked'=""
+    }
+    Do $$$AssertTrue($LISTFIND(looked, other.%Id()), "again after them")
+    Kill ^Shutter.Release("noted_below")
+}
+
 /// What Shutter's own ledger names is not told as the engine's own delivery, and a case one of the site's entries holds keeps the
 /// site's instructions: neither gets the note.
 Method TestTheNoteLeavesShuttersResendAndTheSitesHold()
