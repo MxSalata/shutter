@@ -145,7 +145,14 @@ export function FailureMap({ map }: { map: Map }) {
             technical={technical ? receiverTechnical : ''}
           >
             {receiver.now ? (
-              <Text size="xs" fw={600} lh={1.35} mt={4} className="fm-now">
+              // Green for what was verified there alone: "Not checked at the receiver" is no good news
+              <Text
+                size="xs"
+                fw={600}
+                lh={1.35}
+                mt={4}
+                className={shutter.outcome.key === 'delivered' ? 'fm-now' : undefined}
+              >
                 {receiver.now}
               </Text>
             ) : null}
