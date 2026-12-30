@@ -13,7 +13,15 @@ import { TRIAL } from '@/env/mode';
 import { displayZone, formatZoned, humanize } from '@/lib/format';
 import type { EvidenceRef } from '@/lib/evidenceRefs';
 import { asArray, asObject } from '@/lib/json';
-import { APPROVALS, caseState, gateOutcome, PROVENANCE, ranOnIris, type OutcomeCase } from '@/lib/status';
+import {
+  APPROVALS,
+  caseState,
+  engineDelivered,
+  gateOutcome,
+  PROVENANCE,
+  ranOnIris,
+  type OutcomeCase,
+} from '@/lib/status';
 import type { Status } from '@/lib/tone';
 import {
   checksOf,
@@ -142,6 +150,7 @@ export function outcomeCaseOf(f: CaseFacts): OutcomeCase {
     disposition: c.disposition,
     receiver: c.receiver,
     mode: c.mode,
+    headline: c.headline,
   };
   if (f.attempts === undefined) return base;
   return {
@@ -525,6 +534,9 @@ export const SYSTEMS: Record<string, string> = {
  * in a `Term`, a click away, rather than spelling it out in the sentence.
  */
 export function headerSentence(c: CaseDetail): string {
+  // The engine has delivered it since: that, before what failed, which the first step of the story still tells
+  const delivered = engineDelivered(c);
+  if (delivered) return delivered;
   const system = c.sourceSystem ? `${c.sourceSystem} ` : '';
   const summary = failedSummary(c, whatWasSent(c));
   // A system's name keeps its capitals; an event's first letter is lowered after "The"

@@ -559,6 +559,7 @@ export type CaseOutcomeKey =
   | 'abandoned'
   | 'closed-by-reset'
   | 'already-delivered'
+  | 'delivered-by-engine'
   | 'awaiting-approval'
   | 'escalated'
   | 'blocked'
@@ -583,6 +584,16 @@ const o = (
   icon: Status['icon'],
   hint?: string,
 ): CaseOutcome => ({ key, tone, label, short, icon, hint });
+
+/**
+ * The engine's own sentence on a case whose message it delivered without Shutter (EngineWords.DeliveredWords), which is the
+ * case's headline then: "Delivered by the engine at 03:43 (header 633400); ...". Empty on any other case.
+ */
+export function engineDelivered(c: { state: string; headline?: string | null }): string {
+  if (!['resolved', 'blocked', 'escalated'].includes(c.state)) return '';
+  const words = c.headline ?? '';
+  return /^(Delivered by the engine|IRIS marked (this|the) delivery Completed)/.test(words) ? words : '';
+}
 
 /**
  * What came of a case, coloured by its outcome rather than its workflow state: the first rule that matches wins. A
@@ -636,6 +647,16 @@ export function caseOutcome(c: OutcomeCase, scenario?: ExpectedScenario | null):
     return o('running', 'info', label, label, IconProgress);
   }
   if (c.state === 'resolved') {
+    // The engine got it through by itself: its record, not a verification
+    if (engineDelivered(c) && !c.writes)
+      return o(
+        'delivered-by-engine',
+        'neutral',
+        'Delivered by the engine',
+        'Delivered by the engine',
+        IconCircleCheck,
+        'The engine delivered it by itself after the case opened; Shutter sent nothing',
+      );
     const expectation = expectationOf(c, scenario);
     if (expectation.kind === 'differs')
       return o('not-as-expected', 'blocking', expectation.label, 'Not as expected', IconTargetOff);

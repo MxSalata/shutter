@@ -23,6 +23,7 @@ import { useTechnical } from '@/stores/appearance';
 import { hueVar } from '@/lib/hues';
 import {
   PORTAL_PAGE,
+  useGroupsOpen,
   useNeedAPerson,
   usePortalPage,
   useSections,
@@ -224,7 +225,8 @@ function SectionCard({ item }: { item: SectionItem }) {
             <Title order={3} size="h4">
               {item.label}
             </Title>
-            {item.to === '/cases' ? <NeedAPerson /> : null}
+            {item.count === 'cases' ? <NeedAPerson /> : null}
+            {item.count === 'groups' ? <GroupsOpen /> : null}
             {item.to === '/health' ? <ProductionState /> : null}
           </Group>
           <Text size="sm">{item.about}</Text>
@@ -242,6 +244,17 @@ function NeedAPerson() {
   return (
     <Badge size="sm" color="yellow" variant="light">
       {`${atMost ? 'At most ' : ''}${n} ${n === 1 ? 'needs' : 'need'} a person`}
+    </Badge>
+  );
+}
+
+/** The open groups, whose messages may have no case: nothing at 0 or while it isn't known. */
+function GroupsOpen() {
+  const open = useGroupsOpen();
+  if (!open) return null;
+  return (
+    <Badge size="sm" color="yellow" variant="light">
+      {open.words}
     </Badge>
   );
 }

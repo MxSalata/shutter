@@ -628,6 +628,17 @@ refused and set aside; failed for good (the evidence read its custody as `settle
 no record Shutter can read it never says to collect the evidence again, at an orders and results receiver it never speaks of
 a schema or an analysis for a delivery that failed, and where no agent ran it names no analysis to read.
 
+**What the engine delivered after all** (v1.77). A case that waits for a person with a message Shutter does not resend from it
+(one it does not model, or anything to an orders and results receiver) is looked at again by the Case Releaser's sweep (8.1),
+with the reads and the rules of the gate's engine rows (6.5), at most every 30 seconds and the newest 200 such cases
+(`Shutter.Util.EngineCheck.NoteDeliveries`). When the source's engine has delivered it since, the case's `headline` becomes the
+engine's sentence ("Delivered by the engine at HH:MM (header N); ..."), an event of kind `note` says so, and the next step
+is to check at the receiver and close the case, never to send or enter it again. `state` does not move: a person closes it. For any case,
+when the log shows that an attempt before the delivered one had written the message and got no answer, the sentence adds "An
+earlier attempt had reached the receiver too, so it may hold this message twice: check there.", unless the receiver's
+`duplicates` says that it refuses a second one. The web app shows a case whose headline is this sentence with it as its first
+line and with no proposed action, and counts the resolved ones as "Delivered by the engine".
+
 **What a case cost** (v1.73). `GET /cases/{id}` carries `cost`, the sum of what the case's agent runs spent, read from
 the `AgentRun` rows of the case (`Shutter.Util.CaseCost`), the questions' runs (14.2) included: the figure `GET /costs`
 gives the case in `byCase`. `{usd, unpriced, runs, modelRuns, replayedRuns, mockRuns, unpricedRuns, questionRuns,
@@ -2533,7 +2544,7 @@ says healthy and `docker compose up --wait` returns when Shutter is ready.
 **What each receiver last answered** (v1.50). `ok` stays the production's, since the healthcheck above must not turn on another system's
 health. The Doctor adds `receivers`: for each receiver in the site profile `{name, has_api, state, at, http_status, from, error,
 last_answer_at, last_failure_at, failures_hour, incident}`, from the connector's newest `Shutter.Msg.WardResult` that made a call
-and the evidence's newest `ward_state` items (`from`: `connector` or `evidence`; the status alone, never the body), with no probe. `state` is
+and the evidence's newest `ward_state` items (`from`: `connector` or `evidence`; the status alone, never the body), with no probe. `failures_hour` counts the cases opened, not the messages. `state` is
 `no_answer`, `server_error` (5xx), `refused` (401 or 403), `failing` (a delivery failed after its newest answer, or in the last hour when
 nothing has read it), `answering`, `not_read` or `no_api`. `receivers_ok` is false when any is in the first four, true when none is
 and one answered, and null when nothing is known; `receivers_state` is `read` or the reading's error; `watched_ok` is false when a
@@ -3336,7 +3347,10 @@ words follow the build (`Shutter.API.Outages.Words`, a pure method with a table 
   runs sent again, whatever came of it, from the ledger),
   with "The integration engine may still be delivering or retrying." while messages are queued or a head message is read, and "Nothing
   is sent to the receiver to check this."
-- `do`: "Do: " and the site's runbook line; closed, "Do: nothing more for this outage." only while no message's last ledger
+- `do`: "Do: " and the site's runbook line; where a person has an outage that is over at the engine (`needs_person`, `retry`
+  `unlimited`, its backlog drained, nothing queued, nothing of the window suspended or in error, and no run of Shutter's that
+  stopped), "Do: the connection is back and nothing is queued, so there is nothing to do for this outage" and the open cases,
+  in place of that line and of the two sentences below (v1.77); closed, "Do: nothing more for this outage." only while no message's last ledger
   row is `failed` or `unknown` (v1.55: else "Do: read in the Message Viewer the message listed below whose resend failed
   ...; Shutter sends nothing more for it."); at Refusing "Do: a person decides in the Message Viewer; Shutter does not
   suspend or discard."; while paused, "Down on purpose until ..." in its place. At a retrying receiver (`unlimited` or
@@ -4056,7 +4070,9 @@ stored in that very second counts as later, so a change is read twice rather tha
   user who may not read a namespace is done by the next sweep. 17.2: a close counts a window's Completed headers whatever their
   number, and only more than 1,000 that did not complete go to a person for their number. The cases: `receiverWords`, and a
   next step that says what the engine did with the message. 17.8: a Suspended row's reason says that the engine set it aside
-  after the receiver's answer and that it will not go by itself, no longer that it is "not a delivery that failed".
+  after the receiver's answer and that it will not go by itself, no longer that it is "not a delivery that failed". A case of a
+  message that is not resent from it says when the engine has delivered it since, and stays open (8.1's sweep). 17.4: the card's
+  `do` once an outage at a receiver retried without limit is over at the engine.
 - v1.76, 28 Dec 2026: 21 (new): the groups, their tables, settings, item and routes; everything off until the site profile asks for
   it: refusals by cause (21.5), an application's later answers (21.6), notices to the site's own alert process (21.7) and the census by
   itself (21.8). In use at once: a message typed in at the receiver (21.9), a patient's number in a question (21.10), a suspended site

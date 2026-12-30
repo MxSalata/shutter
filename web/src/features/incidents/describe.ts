@@ -204,12 +204,22 @@ export function allVerified(i: Pick<IncidentSummary, 'state' | 'progress'>): boo
  * and while the incident is open, "so far, taking cases".
  */
 export function heroSentence(
-  i: Pick<IncidentSummary, 'state' | 'openedAt' | 'closedAt' | 'progress'>,
+  i: Pick<IncidentSummary, 'state' | 'openedAt' | 'closedAt' | 'progress'> & {
+    chains?: Pick<Chain, 'encounterId'>[];
+  },
 ): string {
   const p = i.progress;
   if (!p || !p.cases) return i.state === 'open' ? 'Taking failed messages for the receiver.' : 'Closed.';
   const messages = plural(p.cases, 'failed message');
-  const encounters = p.chains ? ` for ${plural(p.chains, 'patient encounter')}` : '';
+  // Messages with no visit number share one chain, whoever they are for: a chain isn't a patient's encounter then
+  const noVisit = (i.chains ?? []).filter((c) => !hasEncounter(c)).length;
+  const encounters = !p.chains
+    ? ''
+    : !noVisit
+      ? ` for ${plural(p.chains, 'patient encounter')}`
+      : noVisit === p.chains
+        ? ' with no visit number'
+        : ` in ${plural(p.chains, 'chain')}`;
   if (i.state === 'open') return `${messages}${encounters} so far, taking cases.`;
   if (allVerified(i)) {
     const ms = openToClosed(i);

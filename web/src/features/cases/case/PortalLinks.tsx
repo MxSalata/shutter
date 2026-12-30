@@ -36,7 +36,7 @@ export function PortalLinks({
               what={`the Visual Trace of session ${c.ensSessionId}`}
               screenshot={traceScreenshot(c)}
             >
-              Message trace
+              {c.sourceNamespace ? 'Trace in Shutter' : 'Message trace'}
             </PortalLink>
           </List.Item>
         ) : null}

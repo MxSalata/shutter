@@ -52,6 +52,18 @@ describe('HomePage', () => {
     expect(screen.queryByText(/Start with S2/)).not.toBeInTheDocument();
   });
 
+  it('counts the open groups at Incidents, whose messages may have no case, and says nothing at none', async () => {
+    let items: unknown[] = [{ id: '1' }, { id: '2' }];
+    server.use(http.get('*/api/shutter/groups', () => HttpResponse.json({ items, parts: [] })));
+    const shown = renderHome();
+    expect(await screen.findByText('2 groups open')).toBeInTheDocument();
+    shown.unmount();
+    items = [];
+    renderHome();
+    await waitFor(() => expect(client?.getQueryState(['groups'])?.status).toBe('success'));
+    expect(screen.queryByText(/groups? open/)).not.toBeInTheDocument();
+  });
+
   it('tells a role that may not run scenarios to follow the recovery, not to run it', async () => {
     renderHome({ ...ALL, configure: false, scenarios: false });
     expect(await screen.findByText('Follow the recovery and who decided.')).toBeInTheDocument();

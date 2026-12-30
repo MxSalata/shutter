@@ -553,6 +553,13 @@ describe('an order or a result, and a message resent with its outage', () => {
     };
   };
 
+  it('says first that the engine delivered it since', () => {
+    const { c } = result();
+    const words = 'Delivered by the engine at 03:43 (header 633400); nothing was resent by Shutter.';
+    expect(headerSentence({ ...c, state: 'escalated', headline: words })).toBe(words);
+    expect(failedSummary({ ...c, headline: words })).toBe('QUILLON result was not delivered.');
+  });
+
   it('names a result as a result, going to no ward', () => {
     const { c } = result();
     // "alert" says by which way the failure was reported, which is no cause

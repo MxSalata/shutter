@@ -101,7 +101,11 @@ XData Rows [ MimeType = application/json ]
  {"name": "drained while the reading shows a queue: never nothing queued", "category": "orders_results", "over": {"state": "closing", "drainedAt": "2026-11-08T03:13:20Z"}, "reading": {"queue": 4},
   "has": {"first": ["4 messages are still queued."]}, "not": {"first": ["Nothing remains queued"]}},
  {"name": "a busy feed with no approval: when the reason was read, and that the poll reads again", "category": "orders_results", "over": {"state": "needs_person", "set": {"status": "not_computed", "reason": "the queue holds 4 messages: nothing is listed while anything is being tried", "computedAt": "2026-11-08T03:18:05Z"}},
-  "has": {"first": ["Nothing is listed yet: the queue holds 4 messages: nothing is listed while anything is being tried (read at 03:18 UTC). Shutter reads the engine again every minute and lists the messages once nothing of the window is being tried; Read again does it now."]}, "not": {"first": ["A person must act here"], "do": ["The run stopped"]}}
+  "has": {"first": ["Nothing is listed yet: the queue holds 4 messages: nothing is listed while anything is being tried (read at 03:18 UTC). Shutter reads the engine again every minute and lists the messages once nothing of the window is being tried; Read again does it now."]}, "not": {"first": ["A person must act here"], "do": ["The run stopped"]}},
+ {"name": "over at a receiver that is retried without limit: nobody is sent to it", "category": "orders_results", "over": {"state": "needs_person", "kind": "refusing", "drainedAt": "2026-11-08T03:13:20Z", "set": {"status": "not_computed", "reason": "FailureTimeout is -1"}, "settled": {"completed": 12, "suspended": 0, "error": 0, "other": 0}}, "reading": {"retry": "unlimited", "failureTimeout": -1, "reading": "healthy", "queue": 0},
+  "has": {"do": ["Do: the connection is back and nothing is queued, so there is nothing to do for this outage"]}, "not": {"do": ["Restart the made-up listener", "a person decides in the Message Viewer", "Entering one by hand", "Down longer"]}},
+ {"name": "the same with a message the engine set aside: the site's line stays", "category": "orders_results", "over": {"state": "needs_person", "drainedAt": "2026-11-08T03:13:20Z", "set": {"status": "not_computed", "reason": "FailureTimeout is -1"}, "settled": {"completed": 12, "suspended": 1, "error": 0, "other": 0}}, "reading": {"retry": "unlimited", "failureTimeout": -1, "queue": 0},
+  "has": {"do": ["Do: Restart the made-up listener"]}, "not": {"do": ["nothing to do for this outage"]}}
 ]
 }
 
@@ -137,7 +141,7 @@ Method TestWordsTable()
             }
         }
     }
-    Do $$$AssertEquals(n, 30, "the table has its rows")
+    Do $$$AssertEquals(n, 32, "the table has its rows")
 }
 
 /// No word on a card names a supplier, a value or "Verified".

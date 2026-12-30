@@ -52,6 +52,18 @@ describe('IrisLinks', () => {
   });
 });
 
+describe('a message another production forwarded', () => {
+  it("is called Shutter's copy, since the source's own is in the source's namespace", () => {
+    const links = caseIrisLinks({ ...CASE, sourceNamespace: 'XVH' }, '/');
+    expect(links.map((l) => l.label)).toEqual([
+      'Trace in Shutter',
+      'Workflow trace',
+      "Shutter's copy of the message",
+    ]);
+    expect(links[2].what).toContain("the source's own is in XVH");
+  });
+});
+
 describe('the sign-in the Management Portal asks for first', () => {
   it('is said on the online demo, whose portal sits behind it', () => {
     env.live = true;

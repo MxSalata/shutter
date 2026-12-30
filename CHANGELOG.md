@@ -24,6 +24,17 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   longer says that a message may still be delivered when the receiver refused it or the engine has given up on it, or to
   collect the evidence again at a receiver that has no record to read, or to import a schema for a message whose delivery
   failed, or to read a board's analysis where no agent ran.
+- **What the engine delivered after all is said on the case.** An order, a result or an appointment that waits for a person says
+  "Delivered by the engine at HH:MM" once the source's engine has delivered it, so that nobody sends it or types it in a second
+  time. The case stays open, and a person closes it. Where an earlier attempt had reached the receiver too, the sentence says that it may
+  hold the message twice. The case page starts with it, and the Cases page counts the ones the engine delivered in a tile of their own.
+- **Home and the navigation count the open groups.** A group's messages may have no case, so nothing but the foot of the
+  Incidents page told of them.
+- **Nobody is sent to a receiver that is well.** Once an outage at a receiver retried without limit is over (connected,
+  nothing queued, nothing left aside), its card says that there is nothing to do but the open cases, not the site's line
+  for a listener that is down.
+- **Two names and a count.** For a message another production forwarded, the links on a case say that they open Shutter's copy. The Health
+  page says "1 case opened for a failed delivery in the last hour", where it said that 1 delivery had failed.
 - **An outage's list and the Incidents page say who has the messages now.** A message the engine suspended is no longer "not a
   delivery that failed"; a closed incident whose chains went to a person says so; a chain of messages with no visit number,
   such as merges, says that they may be for several patients.

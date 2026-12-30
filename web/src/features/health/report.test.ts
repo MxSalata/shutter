@@ -827,12 +827,14 @@ describe('a receiver that does not answer, and a watched namespace that cannot h
       receiverLine(receiverReadings([{ name: 'Docs Out', state: 'failing', at: '', ...fields }])[0]);
     const at = '2026-11-06T14:02:09Z';
     expect(line({ failures_hour: 3, last_failure_at: at })).toBe(
-      'Docs Out: 3 deliveries failed in the last hour, the last at 6 Nov 2026, 14:02 UTC.',
+      'Docs Out: 3 cases opened for a failed delivery in the last hour, the last at 6 Nov 2026, 14:02 UTC.',
     );
     expect(line({ failures_hour: 1, last_failure_at: at })).toBe(
-      'Docs Out: 1 delivery failed in the last hour, at 6 Nov 2026, 14:02 UTC.',
+      'Docs Out: 1 case opened for a failed delivery in the last hour, at 6 Nov 2026, 14:02 UTC.',
     );
-    expect(line({ failures_hour: 2 })).toBe('Docs Out: 2 deliveries failed in the last hour.');
+    expect(line({ failures_hour: 2 })).toBe(
+      'Docs Out: 2 cases opened for a failed delivery in the last hour.',
+    );
   });
 
   it('says not answering only of a receiver that gave no answer', () => {

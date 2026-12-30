@@ -86,6 +86,7 @@ export function caseIrisLinks(
     workflowSessionId?: string;
     sourceMessageId?: string;
     sourceHeaderId?: string;
+    sourceNamespace?: string | null;
     links?: { visualTrace?: string; workflowTrace?: string };
     scenario?: string;
     mode?: string;
@@ -93,9 +94,11 @@ export function caseIrisLinks(
   portalBase: string,
 ): IrisLink[] {
   const links: IrisLink[] = [];
+  // A message another production forwarded: these pages open Shutter's own copy of it, not the source's
+  const copy = !!c.sourceNamespace;
   if (c.links?.visualTrace)
     links.push({
-      label: 'Message trace',
+      label: copy ? 'Trace in Shutter' : 'Message trace',
       number: c.ensSessionId || undefined,
       numberLabel: 'session',
       href: c.links.visualTrace,
@@ -114,10 +117,12 @@ export function caseIrisLinks(
     });
   if (c.sourceHeaderId)
     links.push({
-      label: 'Source message',
+      label: copy ? "Shutter's copy of the message" : 'Source message',
       number: c.sourceMessageId || c.sourceHeaderId,
       href: messageContentsLink(portalBase, c.sourceHeaderId),
-      what: `message ${c.sourceHeaderId}, the HL7 message whose delivery failed`,
+      what: copy
+        ? `message ${c.sourceHeaderId}, Shutter's copy; the source's own is in ${c.sourceNamespace}`
+        : `message ${c.sourceHeaderId}, the HL7 message whose delivery failed`,
     });
   return links;
 }

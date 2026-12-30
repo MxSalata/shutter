@@ -43,7 +43,7 @@ import { DetailSwitch } from '@/components/DetailSwitch';
 import { useAppearance, type ContrastSetting, type PaletteSetting } from '@/stores/appearance';
 import { hueVar } from '@/lib/hues';
 import { useResolvedContrast } from './useApplyAppearance';
-import { PORTAL_PAGE, useNeedAPerson, usePortalPage, useSections } from './sections';
+import { PORTAL_PAGE, useGroupsOpen, useNeedAPerson, usePortalPage, useSections } from './sections';
 import { MAIN_ID, SkipLink } from './SkipLink';
 import { ENV } from '@/env/mode';
 import { LiveHelpMenu } from '@/features/guide/LiveHelpMenu';
@@ -110,6 +110,17 @@ export function NavCount() {
       aria-label={`${atMost ? 'At most ' : ''}${n} ${n === 1 ? 'case needs' : 'cases need'} a person`}
     >
       {atMost ? `at most ${n}` : n}
+    </Badge>
+  );
+}
+
+/** The count beside Incidents: the open groups, whose messages may have no case. Nothing at 0 or while it isn't known. */
+export function NavGroups() {
+  const open = useGroupsOpen();
+  if (!open) return null;
+  return (
+    <Badge size="sm" color="yellow" variant="light" className="nav-count" aria-label={open.words}>
+      {open.count}
     </Badge>
   );
 }
@@ -410,7 +421,13 @@ export function AppLayout() {
                   className="nav-link"
                   style={{ '--nav-icon': hueVar(item.hue) } as CSSProperties}
                   leftSection={<item.icon size={18} stroke={1.6} className="nav-icon" aria-hidden />}
-                  rightSection={item.count ? <NavCount /> : undefined}
+                  rightSection={
+                    item.count === 'cases' ? (
+                      <NavCount />
+                    ) : item.count === 'groups' ? (
+                      <NavGroups />
+                    ) : undefined
+                  }
                   onClick={close}
                 />
               ))}

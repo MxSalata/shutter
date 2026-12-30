@@ -226,6 +226,8 @@ ClassMethod Words(o As %DynamicObject, entry As %DynamicObject = "", build As %D
         } Else {
             Set do = $SELECT(o.openCases.%Size() > 0: "Do: review the delivery exceptions listed below with their owners.", 1: "Do: nothing more for this outage.")
         }
+    } ElseIf ..Returned(o, state, retry, queue) {
+        Set do = "Do: the connection is back and nothing is queued, so there is nothing to do for this outage" _ $SELECT(o.openCases.%Size() > 0: " but the cases listed below.", 1: ", unless a case for this receiver is open.")
     } ElseIf kind = "refusing" {
         Set do = "Do: a person decides in the Message Viewer; Shutter does not suspend or discard." _ $SELECT(runbook '= "": " The site's line: " _ ..Stop(runbook), 1: "")
     } Else {
@@ -236,7 +238,7 @@ ClassMethod Words(o As %DynamicObject, entry As %DynamicObject = "", build As %D
         Set do = do _ " At this receiver a duplicate is " _ $SELECT(behaviour = "files_twice": "filed twice", 1: "unknown") _ ": before approving, check the receiver for each message. For one already entered by hand, choose Already handled by hand; Shutter then sends nothing for it."
     }
     If (state = "needs_person") && $ISOBJECT(o.%Get("approval")) Set do = do _ " The run stopped: read the message that stopped it in the Message Viewer; once it is settled, Read again lists what is left."
-    If (state '= "closed") && (state '= "paused") {
+    If (state '= "closed") && (state '= "paused") && '..Returned(o, state, retry, queue) {
         If $LISTFIND($LISTBUILD("unlimited", "bounded"), retry) Set do = do _ " " _ ..DuplicateLine(entry)
         If ..Overdue(o, now) Set do = do _ " Down longer than the site's limit: the lab's downtime procedure applies."
     }
@@ -516,6 +518,17 @@ ClassMethod Clock(time As %String) As %String
     Set clock = ""
     Set found = $LOCATE(time, "(?<!\d)\d\d:\d\d", 1, , clock)
     Quit clock
+}
+
+/// Whether an outage a person has is over at the engine: at an operation that retries without limit, its backlog delivered,
+/// nothing queued, no message of the window suspended or in error, and no run of Shutter's that stopped. The site's runbook
+/// line ("look at the listener, ring its team") would send somebody to a system that is well.
+ClassMethod Returned(o As %DynamicObject, state As %String, retry As %String, queue As %String) As %Boolean
+{
+    If (state '= "needs_person") || (retry '= "unlimited") || (..S(o, "drainedAt") = "") || (queue '= 0) || $ISOBJECT(o.%Get("approval")) Quit 0
+    Set settled = o.%Get("settled")
+    If '$ISOBJECT(settled) Quit 0
+    Quit (settled.%Get("suspended") = 0) && (settled.%Get("error") = 0) && (settled.%Get("other") = 0)
 }
 
 ClassMethod SetReason(o As %DynamicObject) As %String

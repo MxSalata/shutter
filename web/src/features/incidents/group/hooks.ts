@@ -16,20 +16,28 @@ function absent(e: unknown): boolean {
 
 const KEY = ['groups'] as const;
 
+async function openGroups(): Promise<MessageGroupList | null> {
+  try {
+    return await api.get<MessageGroupList>('/groups?state=open');
+  } catch (e) {
+    if (absent(e)) return null;
+    throw e;
+  }
+}
+
 /** The open groups and the parts of Group Watch; null when this server has no group routes. */
 export function useGroups() {
+  return useQuery({ queryKey: KEY, queryFn: openGroups, refetchInterval: 15_000 });
+}
+
+/** How many groups are open, for the navigation and Home: the same read as the Incidents page's, once a minute elsewhere. */
+export function useOpenGroupCount(): number | undefined {
   return useQuery({
     queryKey: KEY,
-    queryFn: async (): Promise<MessageGroupList | null> => {
-      try {
-        return await api.get<MessageGroupList>('/groups?state=open');
-      } catch (e) {
-        if (absent(e)) return null;
-        throw e;
-      }
-    },
-    refetchInterval: 15_000,
-  });
+    queryFn: openGroups,
+    refetchInterval: 60_000,
+    select: (l) => l?.items?.length ?? 0,
+  }).data;
 }
 
 /**

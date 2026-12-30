@@ -13,6 +13,7 @@ import {
 } from '@tabler/icons-react';
 import { useCases, useFailedCount, useHealth } from '@/api/hooks';
 import { TRIAL } from '@/env/mode';
+import { useOpenGroupCount } from '@/features/incidents/group/hooks';
 import type { Hue } from '@/lib/hues';
 import { useTechnical } from '@/stores/appearance';
 
@@ -24,8 +25,8 @@ export interface SectionItem {
   label: string;
   icon: typeof IconFlask2;
   hue: NavHue;
-  /** The count of cases that need a person stands beside it. */
-  count?: true;
+  /** What is counted beside it: the cases that need a person, or the open groups of messages, which may have no case. */
+  count?: 'cases' | 'groups';
   /** What the section is for, for the Home page: one sentence of at most 15 words, close to its page's own lead. */
   about: string;
 }
@@ -65,7 +66,7 @@ export const SECTIONS: SectionGroup[] = [
         label: 'Cases',
         icon: IconListDetails,
         hue: 'indigo',
-        count: true,
+        count: 'cases',
         about: 'Each failed delivery: what happened, who decided, what was written.',
       },
       {
@@ -73,6 +74,7 @@ export const SECTIONS: SectionGroup[] = [
         label: 'Incidents',
         icon: IconStack2,
         hue: 'pink',
+        count: 'groups',
         about: 'Many failures to one receiver, handled together and released in order.',
       },
       {
@@ -174,6 +176,16 @@ export function useNeedAPerson(): NeedAPerson | null {
   const failed = useFailedCount();
   if (!a.data || !b.data || !c.data || failed === undefined) return null;
   return { count: a.data.total + b.data.total + c.data.total + failed.count, atMost: failed.atMost };
+}
+
+/**
+ * The open groups in a sentence, for the count beside Incidents; null at 0 or while it isn't known. A group holds messages
+ * that failed with no case in Shutter, or many for one cause, so the cases' count doesn't tell of them.
+ */
+export function useGroupsOpen(): { count: number; words: string } | null {
+  const count = useOpenGroupCount();
+  if (!count) return null;
+  return { count, words: `${count} ${count === 1 ? 'group' : 'groups'} open` };
 }
 
 /**

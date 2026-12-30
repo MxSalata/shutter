@@ -494,10 +494,19 @@ describe('the closed outcomes', () => {
       { ...base, caseId: 'c', disposition: 'superseded', writes: 0, verification: 'verified' },
       { ...base, caseId: 'd', disposition: 'superseded', writes: 0, verification: '' },
       { ...base, caseId: 'e', disposition: 'resend', writes: 1, verification: 'verified' },
+      {
+        ...base,
+        caseId: 'f',
+        disposition: 'resend',
+        writes: 0,
+        verification: '',
+        headline: 'Delivered by the engine at 03:43 (header 633400); nothing was resent by Shutter.',
+      },
     ] as CaseSummary[];
     expect(closedCounts(items, () => undefined)).toEqual({
       unexpected: 0,
       delivered: 1,
+      engine: 1,
       nothing: 2,
       'by-hand': 2,
       reset: 1,

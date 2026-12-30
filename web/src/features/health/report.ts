@@ -280,11 +280,13 @@ function failingSinceAnswer(r: ReceiverReading): string {
   return `deliveries failing since it last answered at ${utcMinute(r.lastAnswerAt || r.at)}`;
 }
 
-/** Nothing has read this receiver, so its failures in the last hour are all that is known of it. */
+/**
+ * Nothing has read this receiver, so its cases of the last hour are all that is known of it. They are cases, not deliveries: an
+ * outage with one open exception can stand for many messages that failed.
+ */
 function failedLately(r: ReceiverReading): string {
-  const count =
-    r.failuresHour === 1 ? '1 delivery' : r.failuresHour ? `${r.failuresHour} deliveries` : 'deliveries';
-  const words = `${count} failed in the last hour`;
+  const count = r.failuresHour === 1 ? '1 case' : r.failuresHour ? `${r.failuresHour} cases` : 'cases';
+  const words = `${count} opened for a failed delivery in the last hour`;
   if (!r.lastFailureAt) return words;
   return `${words}, ${r.failuresHour === 1 ? 'at' : 'the last at'} ${utcMinute(r.lastFailureAt)}`;
 }

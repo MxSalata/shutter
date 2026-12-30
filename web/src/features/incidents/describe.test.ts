@@ -67,6 +67,17 @@ describe('heroSentence', () => {
     ).toBe('8 failed messages for 6 patient encounters: 4 chains verified, 1 stopped, 1 with a person.');
   });
 
+  it('claims no patient encounters for messages with no visit number', () => {
+    const merges = { ...base, progress: progress(1, 10, { escalated: 1 }), chains: [{ encounterId: '-' }] };
+    expect(heroSentence(merges)).toBe('10 failed messages with no visit number: 1 chain with a person.');
+    const mixed = {
+      ...base,
+      progress: progress(2, 5, { escalated: 2 }),
+      chains: [{ encounterId: '-' }, { encounterId: 'ENC-1' }],
+    };
+    expect(heroSentence(mixed)).toBe('5 failed messages in 2 chains: 2 chains with a person.');
+  });
+
   it('starts the count with whatever came first when none was verified', () => {
     expect(heroSentence({ ...base, progress: progress(2, 2, { stopped: 1, rejected: 1 }) })).toBe(
       '2 failed messages for 2 patient encounters: 1 chain stopped, 1 rejected.',
