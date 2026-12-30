@@ -6,6 +6,9 @@ Class Shutter.Test.PatientCheck Extends %UnitTest.TestCase
 
 Property Item As %String;
 
+/// The rows a test broke, put back before its own are taken away (Shutter.Test.BrokenRow).
+Property Broken As Shutter.Test.BrokenRow [ InitialExpression = {##class(Shutter.Test.BrokenRow).%New()} ];
+
 Property Headers As %String [ MultiDimensional ];
 
 Property Bodies As %String [ MultiDimensional ];
@@ -28,6 +31,7 @@ Method OnBeforeOneTest(testname As %String) As %Status
 
 Method OnAfterOneTest(testname As %String) As %Status
 {
+    Do ..Broken.PutBack()
     Set id = "" For { Set id = $ORDER(..Headers(id)) Quit:id=""  Do ##class(Ens.MessageHeader).%DeleteId(id) }
     Set id = "" For { Set id = $ORDER(..Bodies(id)) Quit:id=""  Do ##class(EnsLib.HL7.Message).%DeleteId(id) }
     Set id = "" For { Set id = $ORDER(..Cases(id)) Quit:id=""  Do ##class(Shutter.Store.Case).%DeleteId(id) }
@@ -158,6 +162,65 @@ Method TestCapCountsTheMembersToo()
     Set r = ..Check(failed, "", members)
     Do $$$AssertTrue(r.hold, "2,002 newer rows, one of them the set's: held")
     Do $$$AssertTrue(r.why [ "more than 2000", "and why: " _ r.why)
+}
+
+/// A read that breaks off part way is no list: the message that comes after the break may be the one that holds. Each read of the
+/// check in turn holds the patient, and once the row can be read again the newer one is found.
+Method TestNewerReadThatBreaksOffHolds()
+{
+    Set origin = ..Header(..ORU($LISTBUILD("9990000109^^^NHS^NH")), 8)
+    Set other = ..Header(..ORU($LISTBUILD("9990000198^^^NHS^NH")), 9)
+    Do ..Header(..ORU($LISTBUILD("9990000109^^^NHS^NH"), "CTL-LATER"), 9)
+    Do ..Broken.Break("Ens.MessageHeader", other)
+    Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out")
+    Do $$$AssertEquals(r.hold _ "/" _ r.patients.%Get(0).rule, "1/unreadable", "held: " _ r.why)
+    Do $$$AssertTrue(r.why [ "headers could not all be read", "and why: " _ r.why)
+    Do ..Broken.PutBack()
+    Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out")
+    Do $$$AssertTrue(r.why [ "control id CTL-LATER", "read whole, the later one holds: " _ r.why)
+}
+
+Method TestTypedInReadThatBreaksOffHolds()
+{
+    Set origin = ..Header(..ORU($LISTBUILD("9990000109^^^NHS^NH")), 8), newer = ..Header(..ORU($LISTBUILD("9990000109^^^NHS^NH"), "CTL-TYPED"), 8)
+    For of = origin + 1000000, newer {
+        Set row = ##class(Shutter.Store.ResendRecord).%New()
+        Set row.RunId = "GUT", row.Namespace = $NAMESPACE, row.Item = ..Item, row.OriginHeaderId = of, row.State = "handled_by_hand", row.RecordedBy = "appr1"
+        Do $$$AssertStatusOK(row.%Save(), "a record")
+        Set ..Ledger(row.%Id()) = ""
+        If of '= newer Set first = row.%Id()
+    }
+    Do ..Broken.Break("Shutter.Store.ResendRecord", first)
+    Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out")
+    Do $$$AssertTrue(r.hold && (r.why [ "typed in by hand could not all be read"), "held: " _ r.why)
+}
+
+Method TestMergeReadThatBreaksOffHolds()
+{
+    Do ..OrdersReceiver()
+    Set origin = ..Header(..Order("ORU^R01", "9990000226^^^NHS^NH", "ORD1", "", {}), 8)
+    Set other = ..AdtBody(..ADT("A08", "9990000285^^^NHS^NH", ""), "2.5.1:ADT_A01")
+    Do ..AdtBody(..ADT("A40", "9990000280^^^NHS^NH", "9990000226^^^NHS^NH"), "2.5.1:ADT_A39")
+    Do ..Broken.Break("EnsLib.HL7.Message", other)
+    Set r = ..Check(origin)
+    Do $$$AssertEquals(r.hold _ "/" _ r.patients.%Get(0).rule, "1/unreadable", "held: " _ r.why)
+    Do $$$AssertTrue(r.why [ "could not all be read for merges", "and why: " _ r.why)
+}
+
+/// Shutter's own cases, for an order (its merge cases) and for any other message (its open ones).
+Method TestCaseReadThatBreaksOffHolds()
+{
+    Do ..OrdersReceiver()
+    Set order = ..Header(..Order("ORU^R01", "9990000228^^^NHS^NH", "ORD1", "", {}), 8)
+    Set first = ..Case("T-PC-0061", "9990000284", "NHS", "escalated")
+    Do ..Case("T-PC-0062", "9990000228", "NHS", "escalated")
+    Do ..Broken.Break("Shutter.Store.Case", first)
+    Set merge = ..Check(order), result = ..Header(..ORU($LISTBUILD("9990000228^^^NHS^NH")), 8), open = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, result, "Results Out")
+    Do ##class(Shutter.Util.PatientCheck).OpenCases([{"identifier": "9990000228", "authority": "NHS"}], "Results Out", "", 1, .why)
+    Do ..Broken.PutBack()
+    Do $$$AssertTrue(merge.hold && (merge.why [ "so a merge of this patient can't be ruled out"), "an order: " _ merge.why)
+    Do $$$AssertTrue(open.hold && (open.why [ "so an unresolved one for this patient can't be ruled out"), "a result: " _ open.why)
+    Do $$$AssertTrue(why [ "could not all be read", "the read says so: " _ why)
 }
 
 /// Two failed messages for one patient with cases open: no self-hit and no hit on each other when both are in the set;

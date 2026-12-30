@@ -281,6 +281,71 @@ Method TestTheNextStepSaysWhatTheEngineDid()
     Do $$$AssertTrue($CLASSMETHOD(br, "ByCode", "NEW_PATTERN").NextAction [ "board's analysis", "the stored row is unchanged")
 }
 
+/// The page's first line shows only the first sentence of the next step, or a long one's first clause: it is a step, not a state.
+/// A merge that a receiver with no record to read refused has the refused step too, whatever stopped its plan.
+Method TestTheNextStepBeginsWithTheStep()
+{
+    Set br = "Shutter.Store.BlockReason", recs = ##class(Shutter.Store.SiteProfile).Current().%Get("receivers")
+    Do recs.%Push({"name": "UT Lab Out", "system": "Unit Lab", "category": "orders_results", "tier": 3})
+    Do recs.%Push({"name": "UT Images Out", "system": "Unit Images", "category": "current_state", "tier": 2, "features": {"conditional_writes": false, "receipts": false, "history": false, "dry_run": false}})
+    Do ..ChangeProfile({"receivers": (recs)})
+    If '$ISOBJECT($CLASSMETHOD(br, "ByCode", "ESCALATED")) Do $$$AssertTrue(0, "the catalogue of reasons is loaded") Quit
+    Set refusal = "ERROR <Ens>ErrGeneral: Suspending HL7 Message body 10@EnsLib.HL7.Message because response 11@EnsLib.HL7.Message MSA code 'AE' matched ReplyCodeActions 1-6 : ':?R=RF,:?E=S', resulting in Action code S : MSA|AE|UT36|MERGE DISABLED "
+    Set refused = "Read the receiver's answer, then look whether the message has gone since"
+    Set lab = ..NewCase({"event": "o01", "failure_kind": "unmappable", "failure_text": (refusal)})
+    Set lab.Receiver = "UT Lab Out", lab.FailureOutcome = "rejected"
+    Do $$$AssertEquals($PIECE($CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lab).NextAction, ". "), refused, "a refused order")
+    Set merge = ..NewCase({"event": "merge", "failure_kind": "rejected", "failure_text": (refusal)})
+    Set merge.Receiver = "UT Images Out", merge.FailureOutcome = "rejected"
+    For code = "ESCALATED", "PARSE_FAILED", "NEW_PATTERN" {
+        Set r = $CLASSMETHOD(br, "ForCase", code, merge)
+        Do $$$AssertEquals($PIECE(r.NextAction, ". "), refused, "a refused merge, " _ code _ ": " _ $EXTRACT(r.NextAction, 1, 90))
+        Do $$$AssertEquals(r.Title, "The receiver refused this message", "and its title")
+        Do $$$AssertTrue('(r.Text [ "order or a result") && '(r.Text [ "orders and results"), "no word that a merge is an order: " _ r.Text)
+    }
+    // Where Shutter reads the receiver's record its board has findings to read, so the catalogue's step stays.
+    Set merge.Receiver = $PARAMETER("Shutter.Production", "RECEIVER")
+    Do $$$AssertEquals($CLASSMETHOD(br, "ForCase", "ESCALATED", merge).NextAction, $CLASSMETHOD(br, "ByCode", "ESCALATED").NextAction, "a receiver whose record Shutter reads")
+    Set lost = ..NewCase({"event": "o01", "failure_kind": "unmappable", "failure_text": "ERROR <Ens>ErrOutConnectExpired"})
+    Set lost.Receiver = "UT Lab Out", lost.FailureOutcome = "error"
+    Set snap = ##class(Shutter.Store.Snapshot).%New(), snap.Case = lost, snap.Seq = 905
+    Do snap.AddItem("findings", "unit", ##class(Shutter.Util.Time).NowUTC(), {"custody": {"state": "settled"}})
+    Do $$$AssertStatusOK(snap.Seal({}), "the engine has finished with it")
+    Set lost.CurrentSnapshot = snap
+    Do $$$AssertEquals($PIECE($CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost).NextAction, ". "), "Check at the receiver whether it took the message", "one that failed for good")
+    Set lost.State = "escalated", lost.Headline = ##class(Shutter.Util.EngineWords).DeliveredWords("77", "2026-12-30 03:29:45", "commit")
+    Do $$$AssertEquals($PIECE($CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost).NextAction, ". "), "Check the receiver has it, and do not send it again or enter it by hand", "one the engine delivered since")
+}
+
+/// A message that failed for good may wait for an approval on the Incidents page: the step begins there, before anybody has it
+/// typed in as well. Only where an approval can be given: not without engine_resend, in shadow mode or after a stop.
+Method TestTheNextStepLooksAtIncidentsFirst()
+{
+    Set br = "Shutter.Store.BlockReason", state = "Shutter.Test.RecoveryState", before = $CLASSMETHOD(state, "Keep")
+    Set recs = ##class(Shutter.Store.SiteProfile).Current().%Get("receivers")
+    Do recs.%Push({"name": "UT Results Out", "system": "Unit Results", "category": "orders_results", "tier": 3, "engine_resend": true})
+    Do recs.%Push({"name": "UT Lab Out", "system": "Unit Lab", "category": "orders_results", "tier": 3})
+    Do ..ChangeProfile({"receivers": (recs), "recovery": {"mode": "enabled"}})
+    Do $CLASSMETHOD(state, "Unstopped")
+    Set lost = ..NewCase({"event": "r01", "failure_kind": "unmappable", "failure_text": "ERROR <Ens>ErrOutConnectExpired"})
+    Set lost.Receiver = "UT Results Out", lost.FailureOutcome = "error"
+    Set snap = ##class(Shutter.Store.Snapshot).%New(), snap.Case = lost, snap.Seq = 906
+    Do snap.AddItem("findings", "unit", ##class(Shutter.Util.Time).NowUTC(), {"custody": {"state": "settled"}})
+    Do $$$AssertStatusOK(snap.Seal({}), "the engine has finished with it")
+    Set lost.CurrentSnapshot = snap
+    Set step = $CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost).NextAction, plain = "Check at the receiver whether it took the message"
+    Do $$$AssertEquals($PIECE(step, ". "), "Look at Incidents first, since an approver may be able to send it from there", "where an approval can be given")
+    Do $$$AssertTrue(($FIND(step, "do not enter the message by hand") > $FIND(step, "Incidents")) && ($FIND(step, "receiver's team") > $FIND(step, "do not enter the message by hand")), "the team and a hand entry come after: " _ step)
+    Set lost.Receiver = "UT Lab Out"
+    Do $$$AssertEquals($PIECE($CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost).NextAction, ". "), plain, "not without engine_resend")
+    Set lost.Receiver = "UT Results Out"
+    Do $$$AssertStatusOK(##class(Shutter.Util.RecoveryControl).Stop("a unit test of the next step", "appr2"), "stopped")
+    Do $$$AssertEquals($PIECE($CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost).NextAction, ". "), plain, "nor after a stop")
+    Do $CLASSMETHOD(state, "Unstopped"), $CLASSMETHOD(state, "Mode", "shadow")
+    Do $$$AssertEquals($PIECE($CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost).NextAction, ". "), plain, "nor in shadow mode")
+    Do $CLASSMETHOD(state, "Put", before)
+}
+
 /// A receiver entry with no capabilities endpoint that declares no features vouches for nothing: the route the evidence
 /// collector builds records its capabilities as unread, and the gate answers unknown, never CONNECTOR_CAPABLE on the
 /// defaults. An entry that declares its features still passes, and every receiver the stored profile names declares them.

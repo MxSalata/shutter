@@ -6,6 +6,9 @@ Class Shutter.Test.OutageClose Extends %UnitTest.TestCase
 
 Parameter RECEIVER = "Unit Close Receiver";
 
+/// The rows a test broke, put back before its own are taken away (Shutter.Test.BrokenRow).
+Property Broken As Shutter.Test.BrokenRow [ InitialExpression = {##class(Shutter.Test.BrokenRow).%New()} ];
+
 Method OnBeforeOneTest() As %Status
 {
     Do ..Clean()
@@ -20,6 +23,7 @@ Method OnAfterOneTest() As %Status
 
 Method Clean()
 {
+    Do ..Broken.PutBack()
     Set name = ..#RECEIVER
     &sql(DELETE FROM Shutter_Store.OutageEvent WHERE OutageId IN (SELECT ID FROM Shutter_Store.Outage WHERE Receiver = :name))
     &sql(DELETE FROM Shutter_Store.Outage WHERE Receiver = :name)
@@ -553,6 +557,76 @@ Method TestCasesPastTheOnesJudgedAreCounted()
     Set later = ##class(Shutter.Util.Time).PlusMillis(##class(Shutter.Util.Time).NowUTC(), 5000)
     Do ##class(Shutter.Operation.OutageClose).Step(p, ..Entry(), facts, "cant_tell", later)
     Do $$$AssertTrue(p.Outcome [ (" " _ (listed + 3) _ " delivery exceptions still need review"), "all of them counted: " _ p.Outcome)
+}
+
+/// Cases read in part never close an outage as if there were no more of them, and a case whose identity question can't be read is
+/// not one without a question.
+Method TestCasesReadInPartNeedAPerson()
+{
+    Do $$$AssertStatusOK(##class(Shutter.Store.Outage).Open(..Entry(), "cant_tell", "a test", "unit", .o), "opened")
+    Do $$$AssertStatusOK(o.Advance("closing", "queue 0 on two polls", "unit"), "closing")
+    Do ..AddCase("rejected", "", "escalated"), ..AddCase("rejected", "", "escalated")
+    Set name = ..#RECEIVER
+    &sql(SELECT MIN(ID) INTO :first FROM Shutter_Store."Case" WHERE Receiver = :name)
+    Set facts = {"answer": "ok", "productionState": "running", "enabled": 1, "queue": 0, "head": "", "retry": "none", "stayConnected": "-1", "status": "Error", "adapterState": "1 job disconnected"}
+    Set now = ##class(Shutter.Util.Time).PlusMillis(##class(Shutter.Util.Time).NowUTC(), 5000)
+    Do ..Broken.Break("Shutter.Store.Case", first)
+    Do ##class(Shutter.Operation.OutageClose).Step(o, ..Entry(), facts, "cant_tell", now)
+    Do ..Broken.PutBack()
+    Do $$$AssertEquals(o.State, "needs_person", "not closed: " _ o.Outcome)
+    Do $$$AssertTrue(o.Outcome [ "cases of this outage could not all be read, so more may need review", "and why: " _ o.Outcome)
+    Set case = ##class(Shutter.Store.Case).%OpenId(first)
+    Set case.FailureKind = "delivery_failed"
+    Do $$$AssertStatusOK(##class(Shutter.Store.GateDecision).Create(case, "", "proposal", "1", "block", [{"check": "identity", "result": "block", "reason_code": "PATIENT_MISMATCH"}], "made up", .d), "a question of identity")
+    Do $$$AssertTrue(##class(Shutter.Operation.OutageClose).OpenReason(case, "") [ "identity is open on it", "read: said")
+    Do ..Broken.Break("Shutter.Store.GateDecision", d.%Id())
+    Set reason = ##class(Shutter.Operation.OutageClose).OpenReason(case, "")
+    Do ..Broken.PutBack()
+    Do ##class(Shutter.Store.GateDecision).%DeleteId(d.%Id())
+    Do $$$AssertTrue(reason [ "identity is open on it could not be read", "not read: said too: " _ reason)
+}
+
+/// A message counts once, whatever Shutter sent of it: the first send of a run failed and a second approval sent all three. The
+/// window holds Shutter's own headers beside the messages' then, and the card says nothing of a fourth.
+Method TestEachMessageCountsOnce()
+{
+    Set item = "Unit Close Out", error = 8, completed = ##class(Ens.DataType.MessageStatus).DisplayToLogical("Completed"), made = ""
+    Do $$$AssertStatusOK(##class(Shutter.Store.Outage).Open(..Entry(), "cant_tell", "a test", "unit", .o), "opened")
+    For status = error, error, error, error, completed {
+        Set h = ##class(Ens.MessageHeader).%New()
+        Set h.SourceConfigName = "Unit Close In", h.TargetConfigName = item, h.Status = status, h.TimeCreated = $ZDATETIME($ZTIMESTAMP, 3, 1, 3)
+        Do $$$AssertStatusOK(h.%Save(), "a header")
+        Set made = made _ $LISTBUILD(h.%Id())
+    }
+    // Three messages, then the first run's sends: the second message's failed, the first's went.
+    Set one = $LIST(made, 1), two = $LIST(made, 2), three = $LIST(made, 3), failed = $LIST(made, 4), went = $LIST(made, 5)
+    Set run = "R" _ o.%Id() _ "-1"
+    Do ..Sent(o, run, 1, one, went, "completed"), ..Sent(o, run, 2, two, failed, "failed"), ..Sent(o, run, 3, three, "", "stopped")
+    Set facts = {"answer": "ok", "productionState": "running", "enabled": 1, "queue": 0, "head": "", "retry": "none", "stayConnected": "-1", "status": "OK", "adapterState": "1 job connected"}
+    Do $$$AssertStatusOK(o.Advance("closing", "read again", "unit"), "read again")
+    Do $$$AssertStatusOK(##class(Shutter.Operation.OutageClose).Step(o, ..Entry(), facts, "cant_tell", ##class(Shutter.Util.Time).PlusMillis(##class(Shutter.Util.Time).NowUTC(), 2000)), "the close")
+    Do $$$AssertEquals(o.ToJSON().settled.%ToJSON(), "{""completed"":0,""suspended"":0,""error"":3,""other"":0}", "three messages, Shutter's sends beside them")
+    Do $$$AssertTrue(o.Outcome [ "3 messages failed", "and so the outcome: " _ o.Outcome)
+    Set first = ##class(Shutter.API.Outages).One(o).words.first
+    Do $$$AssertTrue((first [ "0 deliveries Completed; Shutter sent 1 again, each new header Completed; 1 failed when Shutter sent it again and still needs action; 1 not sent and still needs action.") && '(first [ "ended in Error"), "before the second approval: " _ first)
+    // The second approval sends Shutter's own failed header in its message's place.
+    Do ..Sent(o, run _ "0", 1, failed, "999999991", "completed"), ..Sent(o, run _ "0", 2, three, "999999992", "completed")
+    Do $$$AssertStatusOK(o.Advance("closed", "done", "unit"), "the run is done")
+    Set words = ##class(Shutter.API.Outages).One(o).words
+    Do $$$AssertTrue((words.first [ "Shutter sent 3 again, each new header Completed.") && '(words.first [ "ended in Error"), "after it: " _ words.first)
+    Do $$$AssertTrue(words.do [ "nothing more for this outage", "and nothing to do: " _ words.do)
+    Set id = o.%Id()
+    &sql(DELETE FROM Shutter_Store.ResendRecord WHERE OutageId = :id)
+    For i = 1:1:$LISTLENGTH(made) { Do ##class(Ens.MessageHeader).%DeleteId($LIST(made, i)) }
+}
+
+/// One row of an approved run.
+Method Sent(o As Shutter.Store.Outage, run As %String, position As %Integer, origin As %String, new As %String, state As %String) [ Private ]
+{
+    Set row = ##class(Shutter.Store.ResendRecord).%New()
+    Set row.RunId = run, row.Position = position, row.OutageId = o.%Id(), row.Namespace = o.Namespace, row.Item = o.Item
+    Set row.OriginHeaderId = origin, row.NewHeaderId = new, row.State = state, row.ApprovedBy = "appr1"
+    Do $$$AssertStatusOK(row.%Save(), "the ledger: " _ state)
 }
 
 /// A row left in closing (the close's save never came) is closed again by the next poll, which reads everything again.
