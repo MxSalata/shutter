@@ -23,6 +23,11 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   to 2,000 newer messages to the receiver. It left the outage's own out of that count, so with one of them among the
   newer ones it could stop reading at 2,001 without saying so, and offer a message whose correction came later. It now counts every message
   it reads, and past 2,000 the message is held for a person.
+- **While an outage is open, its card no longer tells you to send by hand what one approval will send.** At a receiver with
+  `engine_resend` the card said "Shutter will not send these messages. Review them in the Message Viewer" until the outage was
+  over, and the outage's `outcome` said it even beside the offered messages.
+- **"Delivery backlog drained at" keeps its time.** It moved on each minute while the outage waited for a person; now it is when
+  the queue was first seen empty, and it goes when a message is tried again.
 - **An outage with more than 200 cases counts them all.** A close judges the first 200 cases of its window; the open ones after them
   were neither listed nor counted, so its card could read "Do: nothing more for this outage" over them. They are now listed and
   counted as still needing a person; none of them is closed by itself.

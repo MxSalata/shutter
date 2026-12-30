@@ -555,6 +555,11 @@ Method TestOfferedWords()
     Do $$$AssertEquals(r.to, "offered", "offered")
     Do $$$AssertEquals($PIECE(r.outcome, ".", 1), "3 messages failed; 2 never reached the receiver and are listed for a person", r.outcome)
     Do $$$AssertTrue(r.outcome [ "Shutter will not send these messages.", "Shutter sends nothing")
+    // Where one approval sends them, nobody is told to send them by hand beside it.
+    Do w.%Set("approvable", 1, "boolean")
+    Set r = $CLASSMETHOD(c, "CloseWords", w)
+    Do $$$AssertEquals(r.to, "offered", "offered")
+    Do $$$AssertTrue('(r.outcome [ "will not send") && '(r.outcome [ "Message Viewer") && (r.outcome [ "listed for one approval"), "approvable: " _ r.outcome)
     Set w = ..Words(1), w.offered = 1
     Do $$$AssertTrue($CLASSMETHOD(c, "CloseWords", w).outcome [ "1 message failed; 1 never reached the receiver and is listed", "one")
     Set w = ..Words(3, 0, "a busy feed: messages keep failing and the queue is never empty"), w.offered = 2
@@ -569,7 +574,7 @@ Method TestOfferedWords()
 Method TestOfferedOnThePoll()
 {
     Do $$$AssertStatusOK(##class(Shutter.Store.Outage).Open(..Entry(), "cant_tell", "a test", "unit", .o), "opened")
-    Do $$$AssertStatusOK(o.Advance("offered", "listed", "unit", {"SetStatus": "computed", "SetDigest": "d1", "SetComputedAt": (##class(Shutter.Util.Time).NowUTC()), "ListOffered": [{"headerId": "41", "controlId": "CA"}]}, , .moved), "offered")
+    Do $$$AssertStatusOK(o.Advance("offered", "listed", "unit", {"SetStatus": "computed", "SetDigest": "d1", "SetComputedAt": (##class(Shutter.Util.Time).NowUTC()), "DrainedAt": (##class(Shutter.Util.Time).NowUTC()), "ListOffered": [{"headerId": "41", "controlId": "CA"}]}, , .moved), "offered")
     Set h = ##class(Ens.MessageHeader).%New()
     Set h.SourceConfigName = "Unit Close In", h.TargetConfigName = "Unit Close Out", h.Status = ##class(Ens.DataType.MessageStatus).DisplayToLogical("Queued")
     Set h.TimeCreated = $ZDATETIME($ZTIMESTAMP, 3, 1, 3)
@@ -582,6 +587,7 @@ Method TestOfferedOnThePoll()
     Do $$$AssertEquals(j.state, "open", "back to open")
     Do $$$AssertEquals(j.set.status _ "/" _ j.set.reason, "not_computed/the engine is trying a message of the window again", "the set withdrawn")
     Do $$$AssertEquals(j.lists.offered.%Size() _ "/" _ j.set.%GetTypeOf("digest"), "0/null", "nothing reads as offered, and no digest to approve")
+    Do $$$AssertEquals(j.%GetTypeOf("drainedAt"), "null", "and no backlog reads as drained while one is being tried")
     Do $$$AssertStatusOK(o.Advance("needs_person", "a person", "unit", , , .moved), "to a person")
     Do $$$AssertStatusOK(o.ReadAgain("unit"), "read_again")
     Do $$$AssertTrue(o.ReadAgainAt '= "", "marked")
@@ -591,6 +597,27 @@ Method TestOfferedOnThePoll()
     Do $$$AssertEquals(o.ReadAgainAt, "", "the mark cleared")
     Do $$$AssertTrue(o.SetComputedAt '= "", "the set computed again")
     Do $$$AssertEquals(o.State, "closed", "nothing failed in the window: closed")
+}
+
+/// The time the backlog drained is the first close's: a set computed again each minute over the same quiet doesn't move it, and
+/// a busy one takes it back.
+Method TestTheDrainKeepsItsTime()
+{
+    Set c = ..Close(), t = "Shutter.Util.Time", now = $CLASSMETHOD(t, "NowUTC"), old = $CLASSMETHOD(t, "PlusMillis", now, -120000)
+    Set quiet = {"answer": "ok", "productionState": "running", "enabled": 1, "queue": 0, "head": "", "retry": "none", "stayConnected": "-1", "status": "OK", "adapterState": "1 job connected"}
+    Set busy = {"answer": "ok", "productionState": "running", "enabled": 1, "queue": 3, "head": "", "retry": "none", "stayConnected": "-1", "status": "Error", "adapterState": "1 job disconnected"}
+    Do $$$AssertStatusOK(##class(Shutter.Store.Outage).Open(..Entry(), "cant_tell", "a test", "unit", .o), "opened")
+    Do $$$AssertStatusOK(o.Advance("offered", "listed", "unit", {"SetStatus": "computed", "SetDigest": "d1", "SetComputedAt": (old), "DrainedAt": (old)}), "offered two minutes ago")
+    Do $$$AssertStatusOK($CLASSMETHOD(c, "Step", o, ..Entry(), quiet, "cant_tell", now), "computed again")
+    Do $$$AssertTrue(o.SetComputedAt '= old, "the set is of now")
+    Do $$$AssertEquals(o.DrainedAt _ "/" _ o.WindowTo, old _ "/" _ now, "the drain keeps its time, the window goes on")
+    Do $$$AssertStatusOK(##class(Shutter.Store.Outage).Open(..Entry(), "cant_tell", "a test", "unit", .p), "opened again")
+    Do $$$AssertStatusOK(p.Advance("needs_person", "a person", "unit", {"SetComputedAt": (old), "DrainedAt": (old)}), "with a person, drained")
+    Do $$$AssertStatusOK($CLASSMETHOD(c, "Step", p, ..Entry(), busy, "cant_tell", now), "a queue again")
+    Do $$$AssertEquals(p.State _ "/" _ p.DrainedAt, "needs_person/", "no longer drained")
+    Set later = $CLASSMETHOD(t, "PlusMillis", now, 61000)
+    Do $$$AssertStatusOK($CLASSMETHOD(c, "Step", p, ..Entry(), quiet, "cant_tell", later), "quiet a minute on")
+    Do $$$AssertEquals(p.DrainedAt, later, "drained at the new time")
 }
 
 /// A person's row where no run was approved is computed again by the poll every minute: while the engine still tries

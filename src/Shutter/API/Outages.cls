@@ -185,6 +185,11 @@ ClassMethod Words(o As %DynamicObject, entry As %DynamicObject = "", build As %D
     Set state = ..S(o, "state"), kind = ..S(o, "kind"), retry = ..S(reading, "retry")
     If retry = "" Set retry = "unknown"
     Set approvable = (o.%GetTypeOf("approvable") = "boolean") && o.approvable
+    // The row takes it from the first close. Until then the entry and the build tell what that close will offer, so that nobody
+    // sends by hand what one approval sends.
+    If 'approvable && $LISTFIND($LISTBUILD("open", "draining", "closing"), state) && $ISOBJECT(entry) {
+        Set approvable = (build.%GetTypeOf("send") = "boolean") && build.send && (entry.%GetTypeOf("engine_resend") = "boolean") && entry."engine_resend"
+    }
     Set queue = ..S(reading, "queue"), head = ..S(reading, "headHeaderId")
     Set category = $SELECT($ISOBJECT(entry): ..S(entry, "category"), 1: "")
 

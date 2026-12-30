@@ -45,6 +45,10 @@ XData Rows [ MimeType = application/json ]
   "has": {"first": ["Shutter will not send these messages."]}, "not": {"first": ["not offered", "for one approval"]}},
  {"name": "approvable: the one approval, never the refusal", "category": "orders_results", "over": {"approvable": true}, "build": {"setGate": true, "send": true},
   "has": {"first": ["Shutter lists them for one approval"]}, "not": {"first": ["Shutter will not send these messages"]}},
+ {"name": "open, before the first close, at a receiver whose entry says engine_resend: the approval to come, nobody told to send by hand", "category": "orders_results", "engine_resend": true, "build": {"setGate": true, "send": true},
+  "has": {"first": ["Shutter lists them for one approval as soon as the engine shows them settled"]}, "not": {"first": ["Shutter will not send these messages", "Message Viewer"]}},
+ {"name": "the same where the build has no sender", "category": "orders_results", "engine_resend": true, "build": {"setGate": true, "send": false},
+  "has": {"first": ["Shutter will not send these messages."]}, "not": {"first": ["for one approval"]}},
  {"name": "failed messages counted when the row knows them", "category": "orders_results", "over": {"settled": {"completed": 0, "suspended": 0, "error": 3, "other": 0}},
   "has": {"first": ["3 messages have failed and will not go by themselves.", "3 messages failed and were not offered"]}},
  {"name": "bounded retries: not called no retry", "category": "orders_results", "reading": {"retry": "bounded", "failureTimeout": 25},
@@ -120,6 +124,7 @@ Method TestWordsTable()
         Set o = ..Fixture(row.%Get("over"), row.%Get("reading"))
         Set entry = {"name": "Unit Lab Out", "category": (row.category), "runbook": "Restart the made-up listener", "call": "Made-up duty desk, 01632 960999"}
         If $ISOBJECT(row.%Get("duplicates")) Set entry.duplicates = row.duplicates
+        If row.%IsDefined("engine_resend") Do entry.%Set("engine_resend", row."engine_resend", "boolean")
         Set build = $SELECT($ISOBJECT(row.%Get("build")): row.build, 1: {"setGate": false, "send": false})
         Set words = ##class(Shutter.API.Outages).Words(o, entry, build, "2026-11-08T03:20:00Z", row.%Get("recovered"))
         For key = "first", "do", "call" { Do $$$AssertTrue(words.%GetTypeOf(key) = "string", row.name _ ": " _ key _ " is a string") }
@@ -141,7 +146,7 @@ Method TestWordsTable()
             }
         }
     }
-    Do $$$AssertEquals(n, 32, "the table has its rows")
+    Do $$$AssertEquals(n, 34, "the table has its rows")
 }
 
 /// No word on a card names a supplier, a value or "Verified".

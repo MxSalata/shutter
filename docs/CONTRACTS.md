@@ -3328,14 +3328,16 @@ words follow the build (`Shutter.API.Outages.Words`, a pure method with a table 
   "At this operation the engine retries without limit (FailureTimeout -1, read off the item): it goes on attempting them, in
   order, when the listener is back; a refusal, a stopped production or a changed setting can still stop one."; at `none` or
   `bounded` that the engine does not retry, or retries for at most N s, and that the failed messages will not go by
-  themselves, then by tier: with `approvable` the one approval; without it "Shutter will not send these messages. Review them
+  themselves, then by tier: with `approvable` the one approval (v1.77: from the opening on, read off the build and the entry
+  until the first close sets the field); without it "Shutter will not send these messages. Review them
   in the Message Viewer using the site's recovery procedure.", and with no set gate in the build "N messages failed and were
   not offered; a person reads the trace." Where the setting could not be read: "Whether this operation retries could not be
   read: treat them as not going by themselves until a person checks the item." Refusing: the head message refused, the
   engine trying it again, "Shutter resends nothing". Not answering: the head message "has been written to it at least once
   and may already be held there". Can't tell: "Whether the listener is back cannot be read from the engine at this receiver:
   it will show on the next send.", then by tier as Down. On return: "The engine's connection recovered at HH:MM." (only at a
-  retrying item, where the adapter read connected), "Delivery backlog drained at HH:MM. Application processing has not been
+  retrying item, where the adapter read connected), "Delivery backlog drained at HH:MM (`drainedAt`: the first close over this quiet, null again
+  once something is tried; v1.77). Application processing has not been
   independently checked.", "Nothing remains queued. N deliveries Completed; M was Suspended and still needs action." (v1.54:
   "Nothing remains queued." only while the receiver's reading shows its queue at 0, else "N messages are still queued.";
   after a send, what Shutter's ledger did with each message by its last row: "Shutter sent N again, each new header

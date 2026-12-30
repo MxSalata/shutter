@@ -75,7 +75,7 @@ ClassMethod Step(outage As Shutter.Store.Outage, entry As %DynamicObject, facts 
         If (state = "offered") && '..IsQuiet(outage, facts, now) {
             // The set is withdrawn, so nothing reads as offered while the engine tries: a list left offered would be read,
             // and approved, as the set of now (found on the Pathology rig, O5.c: the approval met a row back at open).
-            Set fields.QuietSince = "", fields.DrainStartedAt = "", fields.SetStatus = "not_computed", fields.SetReason = "the engine is trying a message of the window again", fields.ListOffered = [], fields.SetDigest = ""
+            Set fields.QuietSince = "", fields.DrainStartedAt = "", fields.DrainedAt = "", fields.SetStatus = "not_computed", fields.SetReason = "the engine is trying a message of the window again", fields.ListOffered = [], fields.SetDigest = ""
             Quit outage.Advance("open", "a message of the window is being tried again: the set is withdrawn and the quiet clock starts again", ..#ACTOR, fields)
         }
         Set since = ##class(Shutter.Util.Time).MillisBetween(outage.SetComputedAt, now)
@@ -247,7 +247,13 @@ ClassMethod EngineTime(iso As %String) As %String
 ClassMethod Close(outage As Shutter.Store.Outage, entry As %DynamicObject, facts As %DynamicObject, now As %String, why As %String) As %Status
 {
     Set fields = {"SetStatus": "not_computed", "SetReason": (..SetReasonNow())}
-    If why = "" Set fields.DrainedAt = now, fields.WindowTo = now
+    // The time of the drain is the first close's: a set computed again over the same quiet doesn't move it, a busy one takes it back.
+    If why = "" {
+        If (outage.State = "closing") || (outage.DrainedAt = "") Set fields.DrainedAt = now
+        Set fields.WindowTo = now
+    } Else {
+        Set fields.DrainedAt = ""
+    }
     // With the set gate in the build: the set, computed here in the production job, which may read the watched namespace.
     Set set = "", setReason = fields.SetReason
     If setReason = "" {
@@ -258,7 +264,8 @@ ClassMethod Close(outage As Shutter.Store.Outage, entry As %DynamicObject, facts
     }
     Set computed = $ISOBJECT(set) && (set.set.status = "computed")
     // Approvable only where the build has the sender and the receiver's profile entry says engine_resend.
-    Do fields.%Set("Approvable", ..Approvable(outage.Receiver), "boolean")
+    Set approvable = ..Approvable(outage.Receiver)
+    Do fields.%Set("Approvable", approvable, "boolean")
     Set read = ..WindowHeaders(outage.Namespace, outage.Item, outage.WindowFrom, now)
     Set sorted = ..Sort(read, $SELECT(setReason '= "": setReason, 1: ..#NOSETGATE))
     Set fields.SettledCompleted = sorted.settled.completed, fields.SettledSuspended = sorted.settled.suspended
@@ -267,7 +274,8 @@ ClassMethod Close(outage As Shutter.Store.Outage, entry As %DynamicObject, facts
     Set fields.ListQueued = lists.queued, fields.ListOffered = lists.offered
     Set fields.ListReached = lists.reached, fields.ListRefused = lists.refused
     Set fields.ListClosed = $SELECT($ISOBJECT(lists.%Get("closed")): lists.closed, 1: [])
-    Set w = {"closed": (fields.ListClosed.%Size()), "why": (why), "unread": (read.answer '= "ok"), "unreadWhy": (read.why), "truncated": (sorted.truncated), "errors": (sorted.settled.error), "openCases": 0, "completed": (sorted.settled.completed), "suspended": (sorted.settled.suspended), "other": (sorted.settled.other), "queued": (sorted.queued), "moreThanOnce": (sorted.moreThanOnce), "drainedAt": ($SELECT(why = "": ..Clock(now), 1: "")), "recoveredAt": ($SELECT((why = "") && (outage.DrainStartedAt '= ""): ..Clock(outage.DrainStartedAt), 1: "")), "offered": ($SELECT(computed: lists.offered.%Size(), 1: 0))}
+    Set w = {"closed": (fields.ListClosed.%Size()), "why": (why), "unread": (read.answer '= "ok"), "unreadWhy": (read.why), "truncated": (sorted.truncated), "errors": (sorted.settled.error), "openCases": 0, "completed": (sorted.settled.completed), "suspended": (sorted.settled.suspended), "other": (sorted.settled.other), "queued": (sorted.queued), "moreThanOnce": (sorted.moreThanOnce), "drainedAt": ($SELECT(why '= "": "", fields.%Get("DrainedAt") '= "": ..Clock(now), 1: ..Clock(outage.DrainedAt))), "recoveredAt": ($SELECT((why = "") && (outage.DrainStartedAt '= ""): ..Clock(outage.DrainStartedAt), 1: "")), "offered": ($SELECT(computed: lists.offered.%Size(), 1: 0))}
+    Do w.%Set("approvable", approvable, "boolean")
     // Whether the close goes back to open does not depend on the cases, so that is known before any case is judged.
     Set first = ..CloseWords(w)
     If first.to = "open" {
@@ -309,8 +317,8 @@ ClassMethod CloseWords(w As %DynamicObject) As %DynamicObject
     If w.why '= "" Quit {"to": "needs_person", "outcome": (..Upper(w.why) _ "." _ $SELECT(failed = "": "", 1: " " _ failed) _ exceptions _ twice)}
     If +w.queued Quit {"to": "open", "outcome": (+w.queued _ " of the window queued again at the close: the quiet clock starts again")}
     // With the set gate, the messages that never reached the receiver are listed for a person: the row stays offered while
-    // the engine has nothing of the window. Shutter sends nothing itself.
-    If +w.offered && errors Quit {"to": "offered", "outcome": (errors _ " message" _ $SELECT(errors = 1: " failed", 1: "s failed") _ "; " _ +w.offered _ " never reached the receiver and " _ $SELECT(+w.offered = 1: "is", 1: "are") _ " listed for a person. Shutter will not send these messages. Review them in the Message Viewer using the site's recovery procedure." _ exceptions _ twice)}
+    // the engine has nothing of the window. Where one approval sends them, nobody is told to send them by hand beside it.
+    If +w.offered && errors Quit {"to": "offered", "outcome": (errors _ " message" _ $SELECT(errors = 1: " failed", 1: "s failed") _ "; " _ +w.offered _ " never reached the receiver and " _ $SELECT(+w.offered = 1: "is", 1: "are") _ " listed for " _ $SELECT(+w.%Get("approvable"): "one approval: Shutter sends nothing before it.", 1: "a person. Shutter will not send these messages. Review them in the Message Viewer using the site's recovery procedure.") _ exceptions _ twice)}
     If errors Quit {"to": "needs_person", "outcome": (failed _ exceptions _ twice)}
     Set words = $SELECT(w.recoveredAt '= "": "The engine's connection recovered at " _ w.recoveredAt _ ". ", 1: "")
     Set words = words _ "Delivery backlog drained" _ $SELECT(w.drainedAt '= "": " at " _ w.drainedAt, 1: "") _ ". Application processing has not been independently checked. Nothing remains queued. "
