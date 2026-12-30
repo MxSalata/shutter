@@ -645,9 +645,11 @@ that never went aside), or that one of the site's own entries holds (6.8), is le
 header reads Completed (reply actions can do that): only a copy sent since is told. For any case, when the log shows that
 another attempt, of the same header or of a copy sent by hand, had written the message and got no answer, or when two of
 them were delivered, the sentence adds "Another attempt reached the receiver too, so it may hold this message twice: check
-there.", unless the receiver's `duplicates` says that it refuses a second one. The web app shows a case whose headline is
-this sentence with it as its first line and with no proposed action, and counts the resolved ones as "Delivered by the
-engine"; the ones an outage's approved run sent (`headline` "Resent by Shutter ...") count as "Sent again, approved".
+there.", or "An earlier attempt may have reached the receiver too, ..." where the log says nothing known of one (the
+engine's own lock fault), unless the receiver's `duplicates` says that it refuses a second one. The web app shows a case
+whose headline is this sentence with it as its first line and with no proposed action, and counts the resolved ones as
+"Delivered by the engine"; the ones an outage's approved run sent (`headline` "Resent by Shutter ...") count as "Sent
+again, approved".
 
 **What a case cost** (v1.73). `GET /cases/{id}` carries `cost`, the sum of what the case's agent runs spent, read from
 the `AgentRun` rows of the case (`Shutter.Util.CaseCost`), the questions' runs (14.2) included: the figure `GET /costs`
@@ -3301,7 +3303,8 @@ All under `/api/shutter`, JSON in and out.
   close resolved; of the cases past those 200 none is judged or closed, and the ones not finished join `openCases` (200 at most) and
   the outcome's count (v1.77); `openCases` is read again on every read (v1.54): a case finished since (resolved, by Shutter's resend or
   by hand, or failed) leaves it, and so does one whose message the card lists already (the ledger, and while the row is
-  not closed `lists.offered` and `lists.closed`), each `reason` in plain words as the case reads now; `outcome` is the close's words, or the last run's once one has ended (v1.77), such as "Transport outage closed. 2 delivery exceptions still need review."
+  not closed `lists.offered` and `lists.closed`), each `reason` in plain words as the case reads now; `outcome` is the
+  close's words, or the last run's once one has ended or stopped (v1.77), such as "Transport outage closed. 2 delivery exceptions still need review."
   or "5 messages failed and were not offered; a person reads the trace.", or null. `Outage.ToJSON()` serialises the row, and
   the route adds `words`.
 - `set.status` and `set.reason` are the one name for the set's state on every surface: `not_computed` with its reason ("no

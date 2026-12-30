@@ -341,7 +341,7 @@ ClassMethod RetryWords(reading As %DynamicObject, retry As %String, approvable A
     If approvable {
         Set hold = ##class(Shutter.Util.RecoveryControl).OutageHold(..S(build, "recovery"))
         If hold '= "" Quit text _ hold
-        If cantTell Quit text _ "Shutter checks each again before it goes and stops at the first that fails."
+        If cantTell Quit text _ "Shutter lists them for one approval once the engine shows them settled, checks each again before it goes and stops at the first that fails."
         Quit text _ "Shutter lists them for one approval as soon as the engine shows them settled; whether the listener is back cannot be read from the engine here, so the first send tells, and Shutter stops at the first that fails."
     }
     Set text = text _ ..#NOSEND

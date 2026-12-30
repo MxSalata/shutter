@@ -76,6 +76,8 @@ XData Rows [ MimeType = application/json ]
   "has": {"first": ["The receiver is up, and nothing is getting through: it refused message header 1041", "Shutter resends nothing."], "do": ["Do: a person decides in the Message Viewer; Shutter does not suspend or discard."]}},
  {"name": "not answering: may already be held", "category": "orders_results", "over": {"kind": "not_answering"}, "reading": {"retry": "unlimited", "failureTimeout": -1, "headHeaderId": "1041"},
   "has": {"first": ["The listener accepts connections and is not answering. Message header 1041 has been written to it at least once and may already be held there."]}},
+ {"name": "can't tell at a receiver where Shutter may send: the approval is named", "category": "orders_results", "engine_resend": true, "over": {"kind": "cant_tell"}, "build": {"setGate": true, "send": true},
+  "has": {"first": ["lists them for one approval once the engine shows them settled, checks each again before it goes"]}, "not": {"first": ["will not send these messages"]}},
  {"name": "can't tell at a no-retry receiver", "category": "orders_results", "over": {"kind": "cant_tell"},
   "has": {"first": ["Whether the listener is back cannot be read from the engine at this receiver: it will show on the next send.", "Shutter will not send these messages."]}, "not": {"first": ["Shutter checks each again"]}},
  {"name": "paused: the Do line swapped", "category": "orders_results", "over": {"state": "paused", "pausedUntil": "2026-11-08T06:00:00Z", "set": {"status": "withheld", "reason": "down on purpose"}},
@@ -158,7 +160,7 @@ Method TestWordsTable()
             }
         }
     }
-    Do $$$AssertEquals(n, 40, "the table has its rows")
+    Do $$$AssertEquals(n, 41, "the table has its rows")
 }
 
 /// No word on a card names a supplier, a value or "Verified".

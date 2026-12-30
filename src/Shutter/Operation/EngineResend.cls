@@ -565,7 +565,9 @@ ClassMethod Stop(outage As Shutter.Store.Outage, why As %String, rowWords As %St
         }
     }
     Do outage.%Reload()
-    Do outage.Advance("needs_person", $EXTRACT(why, 1, 1000), ..#ACTOR)
+    // The outcome was the close's until now: the messages listed for an approval.
+    Set set = $SELECT(runId = "": "", 1: {"Outcome": ("The approved run stopped: " _ $EXTRACT(why, 1, 1000))})
+    Do outage.Advance("needs_person", $EXTRACT(why, 1, 1000), ..#ACTOR, set)
 }
 
 ClassMethod Hex(bytes As %String) As %String [ Private ]

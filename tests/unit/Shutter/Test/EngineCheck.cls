@@ -185,13 +185,15 @@ Method TestAnEarlierAttemptThatReachedItIsSaid()
     Set row = ##class(Shutter.Util.EngineCheck).Judge(..Facts("delivered"))
     Do $$$AssertNotTrue(row.engine.words [ "twice", "not said after one attempt: " _ row.engine.words)
     // The other attempt is on another header where a person sent the message again.
-    For other = "unanswered", "refused", "delivered" {
+    For other = "unanswered", "refused", "delivered", "unknown" {
         Set facts = ..Facts("delivered")
-        Set h = {"headerId": "12", "custody": ($SELECT(other = "delivered": other, 1: "settled")), "status": "Error", "itemStatus": "OK", "completedAt": "2026-11-07 03:20:00", "why": "", "attempts": "reached_receiver"}
+        Set h = {"headerId": "12", "custody": ($SELECT(other = "delivered": other, 1: "settled")), "status": "Error", "itemStatus": "OK", "completedAt": "2026-11-07 03:20:00", "why": "", "attempts": ($SELECT(other = "unknown": other, 1: "reached_receiver"))}
         Do h.%Set("twice", (other = "unanswered"), "boolean")
         Do facts.headers.%Push(h)
         Set row = ##class(Shutter.Util.EngineCheck).Judge(facts)
         Do $$$AssertEquals(row.engine.words [ "it may hold this message twice", (other '= "refused"), "sent again after " _ other _ ": " _ row.engine.words)
+        // A log that says nothing known, such as the engine's own lock fault, is no proof that the attempt arrived.
+        If other = "unknown" Do $$$AssertTrue(row.engine.words [ "An earlier attempt may have reached the receiver too", "may have, not did")
     }
 }
 

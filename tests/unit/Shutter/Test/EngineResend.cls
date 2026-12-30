@@ -136,6 +136,12 @@ Method TestTheOutcomeAfterTheRun()
     }
     Do ##class(Shutter.Operation.EngineResend).Finish(o, reply.approval.id)
     Do $$$AssertEquals(o.State _ "/" _ o.Outcome, "closed/2 messages resent by Shutter in order, each new header Completed.", "closed, in the run's words")
+    // A run that stopped no longer says that the messages wait for an approval.
+    Set stopped = ..Offered(..Origin("DG"), ..Origin("DH")), stopped.Outcome = "2 never reached the receiver and are listed for one approval: Shutter sends nothing before it."
+    Do $$$AssertStatusOK(stopped.%Save(), "the close's words")
+    Do $$$AssertEquals(##class(Shutter.API.Outages).Approve(stopped, {"digest": "d1", "note": "checked"}, "appr1", .reply), "200 OK", "approved")
+    Do ##class(Shutter.Operation.EngineResend).Stop(stopped, "the item is off")
+    Do $$$AssertEquals(stopped.State _ "/" _ stopped.Outcome, "needs_person/The approved run stopped: the item is off", "in the stop's words")
 }
 
 /// O8.c in process: the receiver's refusal of what it holds closes the row as already delivered, resolves the message's own

@@ -111,12 +111,13 @@ ClassMethod Judge(facts As %DynamicObject) As %DynamicObject
 {
     If facts.scope = "no" Quit ..Answer("pass", "ENGINE_NOT_IN_SCOPE", "The target is not a stock HL7 TCP operation; the engine's hands are not read here")
     If facts.scope = "unreadable" Quit ..Unreadable($SELECT(facts.why '= "": facts.why, 1: "the item or its class could not be read"))
-    Set (engine, unread, delivered, held) = "", twice = 0
+    Set (engine, unread, delivered, held) = "", (twice, perhaps) = 0
     Set iter = facts.headers.%GetIterator()
     While iter.%GetNext(.i, .h) {
         If (h.custody = "engine") && (engine = "") Set engine = h
         If (h.custody '= "engine") && (h.custody '= "delivered") && (h.custody '= "settled") && (unread = "") Set unread = h
         If h.%Get("twice") || ((h.custody = "delivered") && $ISOBJECT(delivered)) Set twice = 1
+        If (h.custody = "settled") && (h.attempts = "unknown") Set perhaps = 1
         If (h.custody = "delivered") && (delivered = "") Set delivered = h
         If (h.custody = "settled") && (h.attempts '= "never_opened") && (held = "") Set held = h
     }
@@ -131,9 +132,12 @@ ClassMethod Judge(facts As %DynamicObject) As %DynamicObject
     If $ISOBJECT(delivered) Set clock = ..LocalTime(delivered.completedAt)
     If $ISOBJECT(delivered) && 'facts.ackRoute {
         Set words = ##class(Shutter.Util.EngineWords).DeliveredWords(delivered.headerId, clock, facts.effectiveAck, facts.ackReason)
-        // Another attempt, of this header or of a copy somebody sent, wrote the message and had no answer, or was delivered too.
+        // Another attempt, of this header or of a copy somebody sent, wrote the message and had no answer, or was delivered too. Or
+        // the log says nothing known of it, as at the engine's own lock fault after a delivery: then it may have.
         Set entry = ##class(Shutter.Store.SiteProfile).Receiver(facts.receiver), duplicates = $SELECT($ISOBJECT(entry): entry.%Get("duplicates"), 1: "")
-        If twice && (##class(Shutter.Util.Json).Str(duplicates, "behaviour") '= "refuses") Set words = words _ " Another attempt reached the receiver too, so it may hold this message twice: check there."
+        If (twice || perhaps) && (##class(Shutter.Util.Json).Str(duplicates, "behaviour") '= "refuses") {
+            Set words = words _ $SELECT(twice: " Another attempt reached the receiver too", 1: " An earlier attempt may have reached the receiver too") _ ", so it may hold this message twice: check there."
+        }
         Set open = (facts.effectiveAck = "not_established")
         Set row = ..Answer("block", "ENGINE_DELIVERED", $SELECT(open: words, 1: "The engine delivered this message itself" _ $SELECT(clock '= "": " at " _ $EXTRACT(clock, 12, 16), 1: "") _ " (header " _ delivered.headerId _ "): nothing to resend."))
         Set row.engine = {"words": (words)}
