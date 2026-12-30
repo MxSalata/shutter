@@ -2556,9 +2556,12 @@ says healthy and `docker compose up --wait` returns when Shutter is ready.
 **What each receiver last answered** (v1.50). `ok` stays the production's, since the healthcheck above must not turn on another system's
 health. The Doctor adds `receivers`: for each receiver in the site profile `{name, has_api, state, at, http_status, from, error,
 last_answer_at, last_failure_at, failures_hour, incident}`, from the connector's newest `Shutter.Msg.WardResult` that made a call
-and the evidence's newest `ward_state` items (`from`: `connector` or `evidence`; the status alone, never the body), with no probe. `failures_hour` counts the cases opened, not the messages. `state` is
-`no_answer`, `server_error` (5xx), `refused` (401 or 403), `failing` (a delivery failed after its newest answer, or in the last hour when
-nothing has read it), `answering`, `not_read` or `no_api`. `receivers_ok` is false when any is in the first four, true when none is
+and the evidence's newest `ward_state` items (`from`: `connector` or `evidence`; the status alone, never the body), with no probe. `failures_hour` counts the cases opened in the last hour for a delivery that failed, had no
+answer or was refused, whatever kind the case became (v1.77: an order's or an appointment's too, whose `failureKind` is `unmappable`;
+before, `delivery_failed` alone), not the messages, and `last_failure_at` is the newest such case's; a case that holds a message
+back with no delivery tried is none. `state` is
+`no_answer`, `server_error` (5xx), `refused` (401 or 403), `failing` (a `delivery_failed` after its newest answer, since a refusal is an answer too, or, when
+nothing has read it, a `failures_hour` above 0), `answering`, `not_read` or `no_api`. `receivers_ok` is false when any is in the first four, true when none is
 and one answered, and null when nothing is known; `receivers_state` is `read` or the reading's error; `watched_ok` is false when a
 watched namespace's `ok` is, one that only a case names included, and so while nobody has read one in the last 5 minutes; it is the same for every caller, whatever of the row they are told (11.1). `GET /health` carries `receivers_ok` and `watched_ok` in its anonymous answer too, and no receiver's name. Its anonymous answer also carries `live` with only `enabled` and `every_minutes` (the live hospital's switch and its cadence), so the sign-in page can say what stands behind it; nothing else of the player. Since 1.4.2, when the caller may not read the hospital's database (the hardened demo's UnknownUser holds no roles), they come from the public copy in Shutter's own namespace (4.4), which counts as unknown once older than three of the player's periods (`every_minutes`, else 7), and with neither the hospital nor a current copy the answer has no `live` key.
 The Health page keeps Ready out of its hero while either is false ("Needs a look", naming the first two and counting the rest, all of them in its Other group), and adds nothing to its first
@@ -3342,10 +3345,10 @@ words follow the build (`Shutter.API.Outages.Words`, a pure method with a table 
   order, when the listener is back; a refusal, a stopped production or a changed setting can still stop one."; at `none` or
   `bounded` that the engine does not retry, or retries for at most N s, and that the failed messages will not go by
   themselves, then by tier: with `approvable` the one approval (v1.77: from the opening on, read off the build and the entry
-  until the first close sets the field; in shadow mode the sentence of the case without it, and after a stop "they can be
-  approved once an approver has cleared the stop in Settings"); without it "Shutter will not send these messages. Review them
-  in the Message Viewer using the site's recovery procedure.", and with no set gate in the build "N messages failed and were
-  not offered; a person reads the trace." Where the setting could not be read: "Whether this operation retries could not be
+  until the first close sets the field); without it, in shadow mode, while the receiver is down on purpose and after a stop
+  "Shutter will not send these messages. Review them in the Message Viewer using the site's recovery procedure.", after a stop
+  with "they can be approved once an approver has cleared the stop in Settings", and with no set gate in the build "N messages
+  failed and were not offered; a person reads the trace." Where the setting could not be read: "Whether this operation retries could not be
   read: treat them as not going by themselves until a person checks the item." Refusing: the head message refused, the
   engine trying it again, "Shutter resends nothing". Not answering: the head message "has been written to it at least once
   and may already be held there". Can't tell: "Whether the listener is back cannot be read from the engine at this receiver:
@@ -3358,7 +3361,8 @@ words follow the build (`Shutter.API.Outages.Words`, a pure method with a table 
   Completed", "N the receiver already held", "N handled by hand", "N failed when Shutter sent them again and still need
   action", (v1.55) "N sent again whose result is not known yet: Shutter reads their new headers again and a person reads
   the trace", "N not sent and still need action", and only the Error headers the ledger does not account for "ended in
-  Error"; a later run's row on a message, or on Shutter's own clone sent in its place, is that message's last row). Closed:
+  Error"; a later run's row on a message, or on Shutter's own clone sent in its place, is that message's last row; the runs' own
+  headers are in none of these counts, v1.77, so a message counts once). Closed:
   "Transport outage closed.", with "N delivery exceptions still need review." while cases stay open. Where the item's
   `ReplyCodeActions` is not the engine's default, the string is printed with "This operation's reply actions are the site's
   own: what an AE, AR or timeout does here follows this string". Always last: "Recovery attempts initiated by Shutter: 0." (v1.54: `sentByShutter` counts every message this outage's
@@ -3368,7 +3372,10 @@ words follow the build (`Shutter.API.Outages.Words`, a pure method with a table 
 - `do`: "Do: " and the site's runbook line; where a person has an outage that is over at the engine (`needs_person`, `retry`
   `unlimited`, its backlog drained, nothing queued, nothing of the window suspended or in error, and no run of Shutter's that
   stopped), "Do: the connection is back and nothing is queued, so there is nothing to do for this outage" and the open cases,
-  in place of that line and of the two sentences below (v1.77); closed, "Do: nothing more for this outage." only while no message's last ledger
+  in place of that line and of the two sentences below (v1.77); then, wherever messages wait, no approval can be given and
+  `first` doesn't say it (no `engine_resend`, shadow mode, a stop, down on purpose), "Shutter will not send these messages. ..."
+  (v1.77), and at an offered set whose receiver doesn't refuse duplicates what to check: "before approving, ..." only where an
+  approval can be given, else "before sending it by hand"; closed, "Do: nothing more for this outage." only while no message's last ledger
   row is `failed` or `unknown` (v1.55: else "Do: read in the Message Viewer the message listed below whose resend failed
   ...; Shutter sends nothing more for it."); at Refusing "Do: a person decides in the Message Viewer; Shutter does not
   suspend or discard."; while paused, "Down on purpose until ..." in its place. At a retrying receiver (`unlimited` or
@@ -3514,7 +3521,8 @@ outage (v1.53) gives its rows in position order: `{ "runId", "position", "header
 "closure", "words", "by", "at", "caseId", "halt" }` (`halt` v1.54: `recovery_stopped`, `recovery_shadow`,
 `control_unavailable` or `control_unreadable` on a row the recovery control halted, else null), `closure` `sent`, `already_delivered`, `handled_by_hand`, `failed` or
 `unknown`, and null while approved, sending or stopped; `by` the approver, or the person who recorded a hand closure.
-`GET /cases/{id}` carries `resends` too (v1.53): the rows on the case's origin header.
+`GET /cases/{id}` carries `resends` too (v1.53): the rows on the case's origin header, and (v1.77) every other row with the case's
+id, since a second approval sends Shutter's own failed header in the message's place.
 
 **Engine Resend** (`Shutter.Operation.EngineResend`, a business service polling for `sending` rows). Before each message it
 reads the item's gate, the settings the approval bound (`DefCharEncoding`, `IPAddress`, `Port`) and the set's rules again;
@@ -4092,7 +4100,10 @@ stored in that very second counts as later, so a change is read twice rather tha
   one that only a case names. No such caller keeps a check that failed for want of their own rights; `?refresh=1` from a
   user who may not read a namespace is done by the next sweep. 17.2: a close counts a window's Completed headers whatever their
   number, and only more than 1,000 that did not complete go to a person for their number. The cases: `receiverWords`, and a
-  next step that says what the engine did with the message. 17.8: a Suspended row's reason says that it is set aside in the
+  next step that begins with what to do and says what the engine did with the message, a refused merge's too. 12: what
+  `failures_hour` counts. 17.4: "Shutter will not send these messages" in every state where messages wait and none can be
+  approved. 17.2: `settled` leaves out Shutter's own sends, so a message counts once. 17.8: a case's `resends` by its id
+  too. 17.8: a Suspended row's reason says that it is set aside in the
   engine, after the receiver's refusal as a rule, and that it will not go by itself, no longer that it is "not a delivery that failed". A case of a
   message that is not resent from it says when the engine has delivered it since, and stays open (8.1's sweep). 17.4: the card's
   `do` once an outage at a receiver retried without limit is over at the engine; the one approval named from the opening on, and

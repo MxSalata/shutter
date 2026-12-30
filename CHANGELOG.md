@@ -33,8 +33,15 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
 - **While an outage is open, its card no longer tells you to send by hand what one approval will send.** At a receiver
   with `engine_resend` the card said "Shutter will not send these messages. Review them in the Message Viewer" until the
   outage was over, and the outage's `outcome` said it even beside the offered messages. In shadow mode, where nothing
-  can be approved, the sentence stays, and after a stop the card says that the approval waits for the stop to be
+  can be approved, the sentence stays, and after a stop the card also says that an approval waits for the stop to be
   cleared. Once an approved run has ended, `outcome` says what it did.
+- **An outage's card asks for no approval that nobody can give.** At a receiver without `engine_resend` the offered card
+  read "before approving, check the receiver for each message", with no button and no word that Shutter sends nothing.
+  "Shutter will not send these messages" now stays on the card in every state where messages wait and none can be
+  approved.
+- **An outage counts each message once.** After a second approval the closed card could say that one more message "ended
+  in Error and still needs action": it was Shutter's own first try of a message that had arrived since. And the case of
+  a message that needed two approvals said "sent nothing"; it now shows the send that arrived.
 - **"Delivery backlog drained at" keeps its time.** It moved on each minute while the outage waited for a person; now it
   is when the queue was first seen empty, and it goes when a message is tried again.
 - **An outage with more than 200 cases counts them all.** A close judges the first 200 cases of its window; the open
@@ -46,8 +53,10 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   on it, or to collect the evidence again at a receiver that has no record to read, or to import a schema for a message
   whose delivery failed, or to read a board's analysis where no agent ran, or, on the onboarding's own test, to ring a
   receiver's team. For a refused message it says to look first whether somebody has sent it again and whether the
-  receiver holds it already, and the drafted email says the same. A connection that never opened to an address with "ae"
-  or "ar" in it (`ae.trust.nhs.uk`) no longer reads as an answer.
+  receiver holds it already, and the drafted email says the same. A refused merge says so too, where it sent the
+  reader to findings that were not there. The step comes first in the sentence, since the case page heads with its
+  beginning. A connection that never opened to an address with "ae" or "ar" in it (`ae.trust.nhs.uk`) no longer reads
+  as an answer.
 - **What the engine delivered after all is said on the case.** An order, a result or an appointment that waits for a
   person says "Delivered by the engine at HH:MM" once the source's engine has delivered it, so that nobody sends it or
   types it in a second time. The case stays open, and a person closes it. Where another attempt had reached the receiver
@@ -61,8 +70,9 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   for a listener that is down. Where the window could not be read, the card says so, and no longer that the backlog
   drained.
 - **Two names and a count.** For a message another production forwarded, the links on a case say that they open
-  Shutter's copy. The Health page says "1 case opened for a failed delivery in the last hour", where it said that 1
-  delivery had failed.
+  Shutter's copy. The Health page says "1 case opened in the last hour for a failed or refused delivery", where it said
+  that 1 delivery had failed, and it now counts orders, results, appointments and refusals too, at every receiver that
+  Shutter has nothing else to read of.
 - **An outage's list and the Incidents page say who has the messages now.** A message the engine suspended is no longer
   "not a delivery that failed"; a closed incident whose chains went to a person says so; a chain of messages with no
   visit number, such as merges, says that they may be for several patients.
