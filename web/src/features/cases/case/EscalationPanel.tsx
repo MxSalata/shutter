@@ -27,6 +27,7 @@ import { useState } from 'react';
 import { newIdempotencyKey } from '@/api/client';
 import {
   useBlockedReason,
+  useCan,
   useCloseCase,
   useDraftEscalation,
   useEditEscalation,
@@ -35,7 +36,7 @@ import {
   useSendEscalation,
   useSiteProfile,
 } from '@/api/hooks';
-import type { CaseDetail, Escalation } from '@/api/types';
+import type { CaseDetail, Escalation, SiteProfile } from '@/api/types';
 import { byEnv } from '@/env/copy';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -321,12 +322,25 @@ function checkNote(c: CaseDetail): string {
 }
 
 /**
+ * Whether an outage's resend may still offer the case's message after a close that does not record it as typed in: it was in
+ * one already, or its receiver has `engine_resend`. While the profile is not read, it may. Not once the ledger has the record.
+ */
+function mayStillBeOffered(c: CaseDetail, profile: SiteProfile | undefined): boolean {
+  if (/^Already recorded/.test(c.handEntry?.why ?? '')) return false;
+  if (c.resends?.length || !profile) return true;
+  return profile.receivers.some((r) => r.name === c.receiver && r.engine_resend === true);
+}
+
+/**
  * Closes a case by hand, where `closableByHand` says so: the team corrected the systems, or somebody looked and nothing
  * was left to correct. The reason is recorded on the case, and the case's version guards against closing one that changed
  * meanwhile. `byTeam` says that a team had the case: with none told, nothing here says that one did anything.
  */
 function MarkHandled({ c, byTeam }: { c: CaseDetail; byTeam: boolean }) {
   const close = useCloseCase(c.caseId);
+  const can = useCan();
+  const profile = useSiteProfile().data?.profile;
+  const offersTick = can.approve && !!c.handEntry?.offered;
   const [opened, setOpened] = useState(false);
   const [reason, setReason] = useState('');
   const [typedIn, setTypedIn] = useState(false);
@@ -385,6 +399,12 @@ function MarkHandled({ c, byTeam }: { c: CaseDetail; byTeam: boolean }) {
             data-autofocus
           />
           <TypedInTick offer={c.handEntry} checked={typedIn} onChange={setTypedIn} />
+          {!offersTick && mayStillBeOffered(c, profile) ? (
+            <Text size="sm">
+              If it was typed in at the receiver, ask an approver to record that on the outage&apos;s card
+              under Incidents: until then Shutter may still offer to send it.
+            </Text>
+          ) : null}
           {close.error ? (
             <Text size="sm" c="red">
               {describeError(close.error)}
