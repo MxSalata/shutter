@@ -18,7 +18,8 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   the outage, those that arrived counted too, it always ended with a person and nothing could be approved, and its card
   gave 1,000 as the number delivered. The engine now counts what arrived, whatever the number, and Shutter reads one by
   one only what did not: more than 1,000 of those still go to a person, now with their true number. The rules for what
-  is offered are as they were.
+  is offered are as they were. A message the engine completes while the close reads is listed or counted, never left out
+  of both.
 - **A result that a later correction has overtaken is held, however busy its receiver was since.** The check before a
   resend reads up to 2,000 newer messages to the receiver. It left the outage's own out of that count, so with one of
   them among the newer ones it could stop reading at 2,001 without saying so, and offer a message whose correction came
@@ -37,7 +38,8 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   on it, or to collect the evidence again at a receiver that has no record to read, or to import a schema for a message
   whose delivery failed, or to read a board's analysis where no agent ran, or, on the onboarding's own test, to ring a
   receiver's team. For a refused message it says to look first whether somebody has sent it again and whether the
-  receiver holds it already, and the drafted email says the same.
+  receiver holds it already, and the drafted email says the same. A connection that never opened to an address with "ae"
+  or "ar" in it (`ae.trust.nhs.uk`) no longer reads as an answer.
 - **What the engine delivered after all is said on the case.** An order, a result or an appointment that waits for a
   person says "Delivered by the engine at HH:MM" once the source's engine has delivered it, so that nobody sends it or
   types it in a second time. The case stays open, and a person closes it. Where an earlier attempt had reached the
@@ -60,8 +62,8 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   IRIS starts.
 - **The documents put right:** the uninstall's name where only the core is loaded (`iris-shutter-core`); where a
   receiver that takes messages and never answers opens no outage (`FailureTimeout` 0); which IRIS versions and which
-  replies the engine's lock on the HL7 schemas concerns, and after how many; and the installer's last lines name the
-  page with the first steps.
+  replies the engine's lock on the HL7 schemas concerns, and after how many; what the event log says of a message too
+  large to be written out; and the installer's last lines name the page with the first steps.
 
 ## 1.6.0 (28 December 2026)
 

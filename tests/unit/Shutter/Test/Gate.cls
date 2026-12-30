@@ -209,6 +209,16 @@ Method TestTheNextStepSaysWhatTheEngineDid()
     Set again.CurrentSnapshot = snap
     Set r = $CLASSMETHOD(br, "ForCase", "UNMAPPABLE", again)
     Do $$$AssertTrue((r.NextAction [ "may still deliver") && '(r.NextAction [ "will not go by itself:"), "the engine still tries it: " _ $EXTRACT(r.NextAction, 1, 100))
+    // Classed as refused by a word of the receiver's address, though no connection opened: nobody answered.
+    Set away = ..NewCase({"event": "o01", "failure_kind": "unmappable", "failure_text": "This message is ORM, not ADT: a person decides. The source reported: ERROR <Ens>ErrOutConnectExpired: TCP Connect timeout period (5) expired for ae.trust.nhs.uk:7202"})
+    Set away.Receiver = "UT Lab Out", away.FailureOutcome = "rejected", away.FailureReasonCode = "alert"
+    Do $$$AssertStatusOK(away.%Save(), "an order nobody took, at ae.trust.nhs.uk")
+    Set snap = ##class(Shutter.Store.Snapshot).%New(), snap.Case = away, snap.Seq = 904
+    Do snap.AddItem("findings", "unit", ##class(Shutter.Util.Time).NowUTC(), {"custody": {"state": "settled"}})
+    Do $$$AssertStatusOK(snap.Seal({}), "its findings: the engine has finished with it")
+    Set away.CurrentSnapshot = snap
+    Set r = $CLASSMETHOD(br, "ForCase", "UNMAPPABLE", away)
+    Do $$$AssertTrue((r.NextAction [ "the engine has finished with it") && '(r.NextAction _ r.Text [ "answer"), "nobody answered: " _ $EXTRACT(r.NextAction, 1, 100))
     // A refused movement at a receiver with no record to read.
     Set beds = ..NewCase({"failure_kind": "rejected", "failure_text": (refusal _ "UT36 FAILED ERR|PV1^1^3^WARD W05 NOT KNOWN ")})
     Set beds.Receiver = "UT Beds Out", beds.FailureOutcome = "rejected"

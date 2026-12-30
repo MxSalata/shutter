@@ -985,7 +985,7 @@ and releasing a held case from it (`KnownIn` reads only this instance).
 | --- | --- | --- |
 | `ZPM "version"` then `<SYNTAX>` | No IPM in this namespace | Load `vendor/ipm/zpm-0.10.10.xml` there |
 | `<CLASS DOES NOT EXIST>getProductionItems+51^Ens.Director.1 *Shutter.Intake.AlertProcess` | Items added by hand with no mapping | Use the apply |
-| Event log: `HTTP 413 from Shutter ... too_large` | Over 2 MB. No case | For a document or a report with an attachment, a document profile (9.10); otherwise no way round it yet |
+| Event log: `HTTP 413 from Shutter ... too_large`; above IRIS's longest string (about 3.6 million characters) `The HL7 message ... could not be written out: ... <MAXSTRING>` | Over 2 MB. No case | For a document or a report with an attachment, a document profile (9.10); otherwise no way round it yet |
 | `ErrNoCredentials ... 'DownstreamAPI'`, gate `RECEIVER_UNREADABLE` | A site install has no such credential | `SetCredential`, then reinvestigate |
 | Page says "Round 2: the receiver changed after the approval" with no approval given | Wrong words after a reinvestigation | Ignore them |
 | "Source message" link: `ERROR #5809` | The link's URL form is wrong, and it opens Shutter's copy | Add `HeaderClass=Ens.MessageHeader&` to the URL |

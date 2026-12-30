@@ -103,13 +103,14 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
 
 /// What the engine did with a case's message after it failed, from what the case and its evidence hold: "refused" (the
 /// receiver answered with a refusal and the engine set the message aside), "finished" (it failed for good), or "" when the
-/// engine may still have it or nothing says; "delivered" once the sweep found that the engine delivered it since. The engine's own words for a refusal come first, then the custody the evidence
-/// read, then the watch's reading of an operation that never tries again.
+/// engine may still have it or nothing says; "delivered" once the sweep found that the engine delivered it since. The engine's
+/// own words for a refusal come first, then the custody the evidence read, then the watch's reading of an operation that never
+/// tries again.
 ClassMethod AfterFailure(case As Shutter.Store.Case) As %String
 {
     If case.DocumentJSON '= "" Quit ""
     If ..SaysDelivered(case) Quit "delivered"
-    Set refused = (case.FailureOutcome = "rejected")
+    Set refused = (case.FailureOutcome = "rejected") && ..Answered(case)
     If refused && ($PIECE(case.FailureText, "MSA code", 1) [ "Suspending HL7 Message") Quit "refused"
     Set custody = ""
     If $ISOBJECT(case.CurrentSnapshot) {
@@ -122,6 +123,16 @@ ClassMethod AfterFailure(case As Shutter.Store.Case) As %String
     If (custody '= "") || '$LISTFIND($LISTBUILD("error", "uncertain"), case.FailureOutcome) Quit ""
     Set reading = ##class(Shutter.Store.ReceiverReading).Find(case.Receiver)
     Quit $SELECT('$ISOBJECT(reading): "", reading.Retry = "none": "finished", 1: "")
+}
+
+/// Whether a case classed as refused holds an answer of the receiver's. An alert is classed by its words, and "ae" or "ar" can
+/// be a part of an address no connection opened to; any other refusal was told as one (FailureReasonCode names it).
+ClassMethod Answered(case As Shutter.Store.Case) As %Boolean
+{
+    If '$LISTFIND($LISTBUILD("alert", "alert_unread"), case.FailureReasonCode) Quit 1
+    Set text = $ZCONVERT(case.FailureText, "L")
+    If (text [ "msa") || (text [ "nack") || (text [ "reject") || (text [ "refused by") Quit 1
+    Quit $EXTRACT(##class(Shutter.Intake.AlertProcess).HttpStatusIn(case.FailureText), 1) = "4"
 }
 
 /// Whether an open case's headline is the engine's sentence for a delivery (EngineWords.DeliveredWords), as
