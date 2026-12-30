@@ -1498,7 +1498,8 @@ ClassMethod IntakeProblems(onboarded As %Boolean, production As %String, forward
 /// problems, ok}. notices is there while the site profile has them on: {route: "alert" or "mail", why}, either being a way and no fault.
 ///
 /// A caller that may not read a namespace (a signed-in user, or nobody, where that namespace has a database resource of its
-/// own) gets the row Shutter's production last read, with its time in read_at, while it is younger than KEPTSECONDS. With none
+/// own) gets the row Shutter's production last read, with its time in read_at, while it is younger than KEPTSECONDS: whole for a
+/// namespace onboarded here, and of one that only a case names no more than Outline gives. With none
 /// that young the row stays unread, and says so: a namespace nobody has read lately is not known to be heard. live leaves the
 /// kept rows alone, for the production's own reading.
 ClassMethod Watched(live As %Boolean = 0) As %DynamicArray
@@ -1517,7 +1518,7 @@ ClassMethod Watched(live As %Boolean = 0) As %DynamicArray
         Set read = ..Read(ns, $GET(^Shutter.Config("onboard", ns)), $GET(^Shutter.Config("onboard", ns, "credential")))
         If 'live && (read.error [ "<PROTECT>") {
             Set kept = ..Kept(ns)
-            If $ISOBJECT(kept) Do out.%Push(kept) Continue
+            If $ISOBJECT(kept) Do out.%Push($SELECT(seen(ns) = 1: kept, 1: ..Outline(kept))) Continue
             Set read.error = read.error _ ". This user may not read it, and Shutter's production has not in the last " _ (..#KEPTSECONDS \ 60) _ " minutes"
         }
         Set w = {"namespace": (ns), "production": (read.production), "production_state": (read.state), "problems": []}
@@ -1601,6 +1602,18 @@ ClassMethod Kept(ns As %String) As %DynamicObject
     If '$ISOBJECT(row) Quit ""
     Set row."read_at" = $LISTGET(kept, 2)
     Quit row
+}
+
+/// What a caller that may not read a namespace is told of one that isn't onboarded: {namespace, onboarded, exists, last_case,
+/// removed, problems, ok, read_at}. Whoever can send Shutter a case can name any namespace in it, so nothing of the
+/// production there is told: problems says only that something isn't well, which ok says already.
+ClassMethod Outline(row As %DynamicObject) As %DynamicObject
+{
+    Set out = {"namespace": (row.namespace), "last_case": (row."last_case"), "problems": [], "read_at": (row."read_at")}
+    Do out.%Set("onboarded", 0, "boolean"), out.%Set("exists", +row.exists, "boolean")
+    Do out.%Set("removed", +row.removed, "boolean"), out.%Set("ok", +row.ok, "boolean")
+    If 'row.ok Do out.problems.%Push("Shutter's production found something wrong in " _ row.namespace _ ". This user may not read that namespace and it isn't onboarded, so what is wrong isn't told here")
+    Quit out
 }
 
 /// Keeps what Watched reads for the callers that may not read it themselves: the Case Releaser's sweep calls it, as the

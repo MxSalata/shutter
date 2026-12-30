@@ -12,8 +12,9 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   The report read the watched namespace as whoever asked, and an operator or an approver may not: it said that the
   forwarder's sign-in no longer worked, kept that as everybody's answer, and `GET /health` answered `credentials_ok` and
   `watched_ok` false, to an outside monitor as well. Every caller now reads what Shutter's production read there within
-  the last half minute, with the time; the list of watched namespaces in Settings too. A check that could not be made is
-  no longer kept as one that failed.
+  the last half minute, with the time; the list of watched namespaces in Settings too. Of a namespace that nobody
+  onboarded and only a case names, a caller who may not read it is told whether all is well, and not what is wrong
+  there. A check that could not be made is no longer kept as one that failed.
 - **An outage at a busy receiver closes, or offers its messages, like any other.** With more than 1,000 messages around
   the outage, those that arrived counted too, it always ended with a person and nothing could be approved, and its card
   gave 1,000 as the number delivered. The engine now counts what arrived, whatever the number, and Shutter reads one by
