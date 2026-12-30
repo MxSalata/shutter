@@ -635,15 +635,17 @@ says that an operation may still deliver it only where that step does.
 **What the engine delivered after all** (v1.77). A case that waits for a person with a message Shutter does not resend
 from it (one it does not model, or anything to an orders and results receiver) is looked at again by the Case Releaser's
 sweep (8.1), with the reads and the rules of the gate's engine rows (6.5), at most every 30 seconds, 200 open cases in
-turn from the newest to the oldest (`Shutter.Util.EngineCheck.NoteDeliveries`). When the source's engine has delivered it
-since, the case's `headline` becomes the engine's sentence ("Delivered by the engine at HH:MM (header N); ..."), an event
-of kind `note` says so, and the next step is to check at the receiver and close the case, never to send or enter it again.
-`state` does not move: a person closes it. A case whose message Shutter's own ledger names (17.8; a row that never went
-aside), or that one of the site's own entries holds (6.8), is left as it is. For any case, when the log shows that another
-attempt, of the same header or of a copy sent by hand, had written the message and got no answer, or when two of them were
-delivered, the sentence adds "Another attempt reached the receiver too, so it may hold this message twice: check there.",
-unless the receiver's `duplicates` says that it refuses a second one. The web app shows a case whose headline is this
-sentence with it as its first line and with no proposed action, and counts the resolved ones as "Delivered by the engine".
+turn from the newest to the oldest (`Shutter.Util.EngineCheck.NoteDeliveries`): with 1,000 of them open, two and a half
+minutes for a round. When the source's engine has delivered it since, the case's `headline` becomes the engine's sentence
+("Delivered by the engine at HH:MM (header N); ..."), an event of kind `note` says so, and the next step is to check at
+the receiver and close the case, never to send or enter it again. `state` does not move: a person closes it. A case whose
+message Shutter's own ledger names (17.8; a row that never went aside), or that one of the site's own entries holds (6.8),
+is left as it is. For any case, when the log shows that another attempt, of the same header or of a copy sent by hand, had
+written the message and got no answer, or when two of them were delivered, the sentence adds "Another attempt reached the
+receiver too, so it may hold this message twice: check there.", unless the receiver's `duplicates` says that it refuses a
+second one. The web app shows a case whose headline is this sentence with it as its first line and with no proposed
+action, and counts the resolved ones as "Delivered by the engine"; the ones an outage's approved run sent (`headline`
+"Resent by Shutter ...") count as "Sent again, approved".
 
 **What a case cost** (v1.73). `GET /cases/{id}` carries `cost`, the sum of what the case's agent runs spent, read from
 the `AgentRun` rows of the case (`Shutter.Util.CaseCost`), the questions' runs (14.2) included: the figure `GET /costs`
@@ -3297,7 +3299,7 @@ All under `/api/shutter`, JSON in and out.
   close resolved; of the cases past those 200 none is judged or closed, and the ones not finished join `openCases` (200 at most) and
   the outcome's count (v1.77); `openCases` is read again on every read (v1.54): a case finished since (resolved, by Shutter's resend or
   by hand, or failed) leaves it, and so does one whose message the card lists already (the ledger, and while the row is
-  not closed `lists.offered` and `lists.closed`), each `reason` in plain words as the case reads now; `outcome` is the close's words, such as "Transport outage closed. 2 delivery exceptions still need review."
+  not closed `lists.offered` and `lists.closed`), each `reason` in plain words as the case reads now; `outcome` is the close's words, or the last run's once one has ended (v1.77), such as "Transport outage closed. 2 delivery exceptions still need review."
   or "5 messages failed and were not offered; a person reads the trace.", or null. `Outage.ToJSON()` serialises the row, and
   the route adds `words`.
 - `set.status` and `set.reason` are the one name for the set's state on every surface: `not_computed` with its reason ("no
@@ -3334,16 +3336,17 @@ words follow the build (`Shutter.API.Outages.Words`, a pure method with a table 
   order, when the listener is back; a refusal, a stopped production or a changed setting can still stop one."; at `none` or
   `bounded` that the engine does not retry, or retries for at most N s, and that the failed messages will not go by
   themselves, then by tier: with `approvable` the one approval (v1.77: from the opening on, read off the build and the entry
-  until the first close sets the field); without it "Shutter will not send these messages. Review them
+  until the first close sets the field; in shadow mode the sentence of the case without it, and after a stop "they can be
+  approved once an approver has cleared the stop in Settings"); without it "Shutter will not send these messages. Review them
   in the Message Viewer using the site's recovery procedure.", and with no set gate in the build "N messages failed and were
   not offered; a person reads the trace." Where the setting could not be read: "Whether this operation retries could not be
   read: treat them as not going by themselves until a person checks the item." Refusing: the head message refused, the
   engine trying it again, "Shutter resends nothing". Not answering: the head message "has been written to it at least once
   and may already be held there". Can't tell: "Whether the listener is back cannot be read from the engine at this receiver:
   it will show on the next send.", then by tier as Down. On return: "The engine's connection recovered at HH:MM." (only at a
-  retrying item, where the adapter read connected), "Delivery backlog drained at HH:MM (`drainedAt`: the first close over this quiet, null again
-  once something is tried; v1.77). Application processing has not been
-  independently checked.", "Nothing remains queued. N deliveries Completed; M was Suspended and still needs action." (v1.54:
+  retrying item, where the adapter read connected), "Delivery backlog drained at HH:MM (`drainedAt`: the first close over
+  this quiet, null again once something is tried, and null where the window could not be read; v1.77). Application
+  processing has not been independently checked.", "Nothing remains queued. N deliveries Completed; M was Suspended and still needs action." (v1.54:
   "Nothing remains queued." only while the receiver's reading shows its queue at 0, else "N messages are still queued.";
   after a send, what Shutter's ledger did with each message by its last row: "Shutter sent N again, each new header
   Completed", "N the receiver already held", "N handled by hand", "N failed when Shutter sent them again and still need

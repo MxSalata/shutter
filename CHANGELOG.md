@@ -26,7 +26,9 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   later. It now counts every message it reads, and past 2,000 the message is held for a person.
 - **While an outage is open, its card no longer tells you to send by hand what one approval will send.** At a receiver
   with `engine_resend` the card said "Shutter will not send these messages. Review them in the Message Viewer" until the
-  outage was over, and the outage's `outcome` said it even beside the offered messages.
+  outage was over, and the outage's `outcome` said it even beside the offered messages. In shadow mode, where nothing
+  can be approved, the sentence stays, and after a stop the card says that the approval waits for the stop to be
+  cleared. Once an approved run has ended, `outcome` says what it did.
 - **"Delivery backlog drained at" keeps its time.** It moved on each minute while the outage waited for a person; now it
   is when the queue was first seen empty, and it goes when a message is tried again.
 - **An outage with more than 200 cases counts them all.** A close judges the first 200 cases of its window; the open
@@ -44,12 +46,14 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   person says "Delivered by the engine at HH:MM" once the source's engine has delivered it, so that nobody sends it or
   types it in a second time. The case stays open, and a person closes it. Where another attempt had reached the receiver
   too, one sent by hand included, the sentence says that it may hold the message twice. The case page starts with it,
-  and the Cases page counts the ones the engine delivered in a tile of their own.
+  and the Cases page counts the ones the engine delivered in a tile of their own, and in another the ones Shutter sent
+  again under an outage's approval.
 - **Home and the navigation count the open groups.** A group's messages may have no case, so nothing but the foot of the
   Incidents page told of them.
 - **Nobody is sent to a receiver that is well.** Once an outage at a receiver retried without limit is over (connected,
   nothing queued, nothing left aside), its card says that there is nothing to do but the open cases, not the site's line
-  for a listener that is down.
+  for a listener that is down. Where the window could not be read, the card says so, and no longer that the backlog
+  drained.
 - **Two names and a count.** For a message another production forwarded, the links on a case say that they open
   Shutter's copy. The Health page says "1 case opened for a failed delivery in the last hour", where it said that 1
   delivery had failed.

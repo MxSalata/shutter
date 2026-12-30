@@ -601,6 +601,11 @@ Method TestOfferedWords()
     Set r = $CLASSMETHOD(c, "CloseWords", w)
     Do $$$AssertEquals(r.to, "offered", "offered")
     Do $$$AssertTrue('(r.outcome [ "will not send") && '(r.outcome [ "Message Viewer") && (r.outcome [ "listed for one approval"), "approvable: " _ r.outcome)
+    // In shadow mode nothing can be approved; after a stop, once it is cleared.
+    Set w.recovery = "recovery_shadow", r = $CLASSMETHOD(c, "CloseWords", w)
+    Do $$$AssertTrue((r.outcome [ "listed for a person. Shutter will not send these messages.") && '(r.outcome [ "approval"), "shadow mode: " _ r.outcome)
+    Set w.recovery = "recovery_stopped", r = $CLASSMETHOD(c, "CloseWords", w)
+    Do $$$AssertTrue((r.outcome [ "once an approver has cleared the stop in Settings") && '(r.outcome [ "will not send"), "stopped: " _ r.outcome)
     Set w = ..Words(1), w.offered = 1
     Do $$$AssertTrue($CLASSMETHOD(c, "CloseWords", w).outcome [ "1 message failed; 1 never reached the receiver and is listed", "one")
     Set w = ..Words(3, 0, "a busy feed: messages keep failing and the queue is never empty"), w.offered = 2
@@ -659,6 +664,21 @@ Method TestTheDrainKeepsItsTime()
     Set later = $CLASSMETHOD(t, "PlusMillis", now, 61000)
     Do $$$AssertStatusOK($CLASSMETHOD(c, "Step", p, ..Entry(), quiet, "cant_tell", later), "quiet a minute on")
     Do $$$AssertEquals(p.DrainedAt, later, "drained at the new time")
+}
+
+/// A close that couldn't read its window says so: no time of a drain, and nobody is told that there is nothing to do.
+Method TestAnUnreadWindowIsNotDrained()
+{
+    Set entry = ..Entry(), entry.watch.namespace = "UTNOSUCH"
+    Do $$$AssertStatusOK(##class(Shutter.Store.Outage).Open(entry, "down", "a test", "unit", .o), "opened")
+    Do $$$AssertStatusOK(o.Advance("closing", "queue 0 on two polls", "unit"), "closing")
+    Set facts = {"answer": "ok", "productionState": "running", "enabled": 1, "queue": 0, "head": "", "retry": "unlimited", "stayConnected": "-1", "status": "OK", "adapterState": "1 job connected"}
+    Do $$$AssertStatusOK($CLASSMETHOD(..Close(), "Step", o, entry, facts, "healthy", ##class(Shutter.Util.Time).NowUTC()), "the close")
+    Do $$$AssertEquals(o.State _ "/" _ o.DrainedAt, "needs_person/", "with a person, not drained: " _ o.Outcome)
+    Set j = o.ToJSON()
+    Set j.readings = {"retry": "unlimited", "failureTimeout": -1, "queue": 0, "reading": "healthy"}
+    Set words = ##class(Shutter.API.Outages).Words(j, entry, {"setGate": true, "send": true})
+    Do $$$AssertTrue('(words.first [ "drained at") && '(words.do [ "nothing to do"), "its card: " _ words.first _ " " _ words.do)
 }
 
 /// A person's row where no run was approved is computed again by the poll every minute: while the engine still tries

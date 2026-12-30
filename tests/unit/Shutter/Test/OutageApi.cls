@@ -47,6 +47,12 @@ XData Rows [ MimeType = application/json ]
   "has": {"first": ["Shutter lists them for one approval"]}, "not": {"first": ["Shutter will not send these messages"]}},
  {"name": "open, before the first close, at a receiver whose entry says engine_resend: the approval to come, nobody told to send by hand", "category": "orders_results", "engine_resend": true, "build": {"setGate": true, "send": true},
   "has": {"first": ["Shutter lists them for one approval as soon as the engine shows them settled"]}, "not": {"first": ["Shutter will not send these messages", "Message Viewer"]}},
+ {"name": "open in shadow mode: no approval is promised", "category": "orders_results", "engine_resend": true, "build": {"setGate": true, "send": true, "recovery": "recovery_shadow"},
+  "has": {"first": ["Shutter will not send these messages. Review them in the Message Viewer using the site's recovery procedure."]}, "not": {"first": ["approval", "Shutter checks each again"]}},
+ {"name": "in shadow mode after the first close too", "category": "orders_results", "engine_resend": true, "over": {"approvable": true, "kind": "cant_tell"}, "build": {"setGate": true, "send": true, "recovery": "recovery_shadow"},
+  "has": {"first": ["Shutter will not send these messages."]}, "not": {"first": ["approval", "Shutter checks each again"]}},
+ {"name": "recovery stopped: the approval once the stop is cleared", "category": "orders_results", "engine_resend": true, "build": {"setGate": true, "send": true, "recovery": "recovery_stopped"},
+  "has": {"first": ["once an approver has cleared the stop in Settings"]}, "not": {"first": ["Shutter will not send", "as soon as the engine shows them settled"]}},
  {"name": "the same where the build has no sender", "category": "orders_results", "engine_resend": true, "build": {"setGate": true, "send": false},
   "has": {"first": ["Shutter will not send these messages."]}, "not": {"first": ["for one approval"]}},
  {"name": "failed messages counted when the row knows them", "category": "orders_results", "over": {"settled": {"completed": 0, "suspended": 0, "error": 3, "other": 0}},
@@ -146,7 +152,7 @@ Method TestWordsTable()
             }
         }
     }
-    Do $$$AssertEquals(n, 34, "the table has its rows")
+    Do $$$AssertEquals(n, 37, "the table has its rows")
 }
 
 /// No word on a card names a supplier, a value or "Verified".

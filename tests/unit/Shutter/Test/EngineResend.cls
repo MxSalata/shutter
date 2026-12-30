@@ -124,6 +124,20 @@ Method TestDeclared()
     Do $$$AssertNotTrue($CLASSMETHOD(c, "Declared", reply, {"behaviour": "refuses", "phrase": "HELD"}), "a phrase that is not its start")
 }
 
+/// What the outage says once its run has ended is what the run did, not that the messages wait for an approval.
+Method TestTheOutcomeAfterTheRun()
+{
+    Do ..Receiver()
+    Set o = ..Offered(..Origin("DE"), ..Origin("DF"))
+    Do $$$AssertEquals(##class(Shutter.API.Outages).Approve(o, {"digest": "d1", "note": "checked"}, "appr1", .reply), "200 OK", "approved")
+    For i = 1, 2 {
+        Set row = ..RunRow(reply.approval.id, i), row.State = "completed", row.Words = "Resent by Shutter"
+        Do $$$AssertStatusOK(row.%Save(), "sent: " _ i)
+    }
+    Do ##class(Shutter.Operation.EngineResend).Finish(o, reply.approval.id)
+    Do $$$AssertEquals(o.State _ "/" _ o.Outcome, "closed/2 messages resent by Shutter in order, each new header Completed.", "closed, in the run's words")
+}
+
 /// O8.c in process: the receiver's refusal of what it holds closes the row as already delivered, resolves the message's own
 /// case with disposition already_delivered and the receiver's words, and the run goes on.
 Method TestAlreadyHeldClosesTheCase()

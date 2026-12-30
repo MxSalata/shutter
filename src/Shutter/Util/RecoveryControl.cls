@@ -168,6 +168,15 @@ ClassMethod OutageApprovalRefusal(Output code As %String) As %String
     Quit ""
 }
 
+/// What an outage's words add where one approval would send its messages and the control holds it (code, as Refusal gives it), or
+/// "". Shadow mode has no words here: nothing can be approved in it, so the site's own procedure is said in the approval's place.
+ClassMethod OutageHold(code As %String) As %String
+{
+    If (code = "") || (code = "recovery_shadow") Quit ""
+    If code = "recovery_stopped" Quit "Shutter recovery is stopped: they can be approved once an approver has cleared the stop in Settings."
+    Quit "The recovery control could not be read: they can be approved once it can."
+}
+
 /// Engine Resend's check before each message (CONTRACTS 17.8 and 18), atomically with any stop: 1 with the control's lock
 /// held, which the caller lets go with ResendHandedOver once the engine has the message, so no stop can commit between this
 /// check and the hand-over; or 0, with no lock held, code and text saying why. The hand-over is a write to the engine's own

@@ -36,12 +36,15 @@ Parameter HOLDCLASS = "Shutter.Store.HoldEntry";
 
 Parameter MAILCLASS = "Shutter.Operation.OutageMail";
 
-/// What this build holds, as the words need it: { "setGate", "send" }.
+/// What the words need beside the outage: what this build holds, and why the recovery control would refuse an approval now, or
+/// "": { "setGate", "send", "recovery" }.
 ClassMethod Build() As %DynamicObject
 {
     Set o = {}
     Do o.%Set("setGate", ..Has(..#SETGATECLASS), "boolean")
     Do o.%Set("send", ..Has(..#SENDCLASS), "boolean")
+    Do ##class(Shutter.Util.RecoveryControl).Refusal(.code)
+    Set o.recovery = code
     Quit o
 }
 
@@ -190,6 +193,8 @@ ClassMethod Words(o As %DynamicObject, entry As %DynamicObject = "", build As %D
     If 'approvable && $LISTFIND($LISTBUILD("open", "draining", "closing"), state) && $ISOBJECT(entry) {
         Set approvable = (build.%GetTypeOf("send") = "boolean") && build.send && (entry.%GetTypeOf("engine_resend") = "boolean") && entry."engine_resend"
     }
+    // In shadow mode no approval can be given, so none is promised.
+    If ..S(build, "recovery") = "recovery_shadow" Set approvable = 0
     Set queue = ..S(reading, "queue"), head = ..S(reading, "headHeaderId")
     Set category = $SELECT($ISOBJECT(entry): ..S(entry, "category"), 1: "")
 
@@ -334,6 +339,8 @@ ClassMethod RetryWords(reading As %DynamicObject, retry As %String, approvable A
     }
     If retry '= "unknown" Set text = text _ $SELECT(failed '= "": failed _ " message" _ $SELECT(failed = 1: " has", 1: "s have") _ " failed and will not go by themselves.", 1: "messages that fail here will not go by themselves.") _ " "
     If approvable {
+        Set hold = ##class(Shutter.Util.RecoveryControl).OutageHold(..S(build, "recovery"))
+        If hold '= "" Quit text _ hold
         If cantTell Quit text _ "Shutter checks each again before it goes and stops at the first that fails."
         Quit text _ "Shutter lists them for one approval as soon as the engine shows them settled; whether the listener is back cannot be read from the engine here, so the first send tells, and Shutter stops at the first that fails."
     }

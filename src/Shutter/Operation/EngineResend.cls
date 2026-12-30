@@ -522,8 +522,10 @@ ClassMethod Finish(outage As Shutter.Store.Outage, runId As %String)
         If s = "completed" { Set sent = sent + 1 } ElseIf s = "closed_as_present" { Set held = held + 1 } Else { Set skipped = skipped _ $LISTBUILD("header " _ rs.%Get("OriginHeaderId") _ ", " _ rs.%Get("Words")) }
     }
     Set words = sent _ " message" _ $SELECT(sent = 1: "", 1: "s") _ " resent by Shutter in order, each new header Completed" _ $SELECT(held: "; " _ held _ " the receiver reported it already held", 1: "") _ "."
-    If skipped = "" Do outage.Advance("closed", words, ..#ACTOR) Quit
-    Do outage.Advance("needs_person", words _ " Not sent: " _ $LISTTOSTRING(skipped, "; ") _ ".", ..#ACTOR)
+    // The outcome was the close's until now: the messages listed for an approval.
+    If skipped = "" Do outage.Advance("closed", words, ..#ACTOR, {"Outcome": (words)}) Quit
+    Set words = words _ " Not sent: " _ $LISTTOSTRING(skipped, "; ") _ "."
+    Do outage.Advance("needs_person", words, ..#ACTOR, {"Outcome": ($EXTRACT(words, 1, 4000))})
 }
 
 /// The recovery control refused the next message (CONTRACTS 18: a stop, shadow mode, or a control that is busy or can't be
