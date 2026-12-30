@@ -105,6 +105,8 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
     }
     If after = "finished" {
         Set r.NextAction = "Check at the receiver whether it took the message. It will not go by itself: the engine has finished with it. Where the log shows that none of the attempts reached the receiver, there is nothing to check. Then send the case to the receiver's team, or mark it handled once it has been sent again or entered at the receiver by hand."
+        // An outage's card may list it for one approval: typed in as well, the receiver would hold it twice.
+        If ..Approvable(case.Receiver) Set r.NextAction = "Look at Incidents first, since an approver may be able to send it from there. It will not go by itself: the engine has finished with it. If it is listed there, leave it to the approval and do not enter it by hand. If it is not, check at the receiver whether it took the message; where the log shows that none of the attempts reached the receiver, there is nothing to check. Then send the case to the receiver's team, or mark it handled once it has been sent again or entered at the receiver by hand."
         Set r.Text = r.Text _ ", and the message itself may be sound: a person decides, starting from the source's Message Viewer."
         Quit r
     }
@@ -112,6 +114,15 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
     Set r.ReevaluateWhen = "The message is delivered, sent again by hand or entered at the receiver"
     Set r.Text = r.Text _ ", and the message itself may be sound: a person decides, starting from the source's Message Viewer."
     Quit r
+}
+
+/// Whether an approver can have the engine send a message to this receiver again now, from the Incidents page: its entry says
+/// engine_resend, the build has the sender, and neither shadow mode nor a stop holds recovery.
+ClassMethod Approvable(receiver As %String) As %Boolean [ Private ]
+{
+    Quit:'##class(Shutter.Operation.OutageClose).Approvable(receiver) 0
+    Do ##class(Shutter.Util.RecoveryControl).Refusal(.code)
+    Quit code = ""
 }
 
 /// What the engine did with a case's message after it failed, from what the case and its evidence hold: "refused" (the

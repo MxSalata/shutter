@@ -34,7 +34,8 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   with `engine_resend` the card said "Shutter will not send these messages. Review them in the Message Viewer" until the
   outage was over, and the outage's `outcome` said it even beside the offered messages. In shadow mode, where nothing
   can be approved, the sentence stays, and after a stop the card also says that an approval waits for the stop to be
-  cleared. Once an approved run has ended, `outcome` says what it did.
+  cleared. Once an approved run has ended, `outcome` says what it did. A message's case says the same: while an approver
+  can send such a message, its next step is to look at Incidents first, before anybody has it entered by hand as well.
 - **An outage's card asks for no approval that nobody can give.** At a receiver without `engine_resend` the offered card
   read "before approving, check the receiver for each message", with no button and no word that Shutter sends nothing.
   "Shutter will not send these messages" now stays on the card in every state where messages wait and none can be
