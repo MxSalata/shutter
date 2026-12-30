@@ -121,6 +121,27 @@ Method TestACallerWithoutTheNamespace()
     Do $$$AssertTrue($GET(@key@("problem")) [ "has not in the last 5 minutes", "and says so: " _ $GET(@key@("problem")))
     Do $$$AssertNotEquals(##class(Shutter.Setup).RefreshCredentialCache(), "stale", "the sweep's own check runs then")
     Do $$$AssertEquals($DATA(^Shutter.Health("credentials", "again")), 0, "once")
+    // Named by a case and not onboarded: whoever can send a case can name any namespace, so nothing of its production is told.
+    Kill @key, ^Shutter.Config("onboard", ns)
+    Set case = ##class(Shutter.Store.Case).%New()
+    Set case.CaseId = "C-UNITNS", case.OperationKey = "unit-ns", case.SourceNamespace = ns, case.State = "resolved", case.OpenedAt = "2026-01-01T00:00:00Z"
+    Do $$$AssertStatusOK(case.%Save(), "a case names it")
+    Set full = {"namespace": (ns), "production": "Unit.Production", "production_state": "stopped", "forwarder": true, "last_forward_error": "unit error", "schemas_missing": ["9.9"], "last_case": "C-UNITNS", "problems": ["The production Unit.Production is stopped"]}
+    Do full.%Set("onboarded", 0, "boolean"), full.%Set("exists", 1, "boolean"), full.%Set("removed", 0, "boolean"), full.%Set("ok", 0, "boolean")
+    // The production's own sweep reads nothing for half a minute, so the row here stays.
+    Set ^Shutter.Health("watchedAt") = ##class(Shutter.Util.Time).EpochSeconds()
+    Set ^Shutter.Health("watched", ns) = $LISTBUILD(##class(Shutter.Util.Time).EpochSeconds(), "2026-01-01T00:00:00Z", full.%ToJSON()), ^Shutter.Config("schemaNamed", "UNITCAT") = "a unit test"
+    Job ..AsUser(user, password, key, ns)
+    For i = 1:1:100 { Quit:$GET(@key@("done"))  Hang 0.1 }
+    Set told = {}.%FromJSON($GET(@key@("json"), "{}")), names = "", iter = told.%GetIterator()
+    While iter.%GetNext(.name, .value) { Set names(name) = "" }
+    Set name = "" For { Set name = $ORDER(names(name)) Quit:name=""  Set names = names _ $SELECT(names = "": "", 1: ",") _ name }
+    Do $$$AssertEquals(names, "exists,last_case,namespace,ok,onboarded,problems,read_at,removed", "what is told of it")
+    Do $$$AssertEquals(told.%Get("ok") _ "/" _ told.%Get("exists") _ "/" _ told.%Get("last_case") _ "/" _ told.%Get("read_at"), "0/1/C-UNITNS/2026-01-01T00:00:00Z", "as it was read: " _ $GET(@key@("json")))
+    Do $$$AssertNotTrue($GET(@key@("json"), "Unit.Production") [ "Unit.Production", "and nothing of its production: " _ $GET(@key@("json")))
+    Do $$$AssertEquals($GET(@key@("needed")), 1, "and the schemas that are needed are still listed")
+    Do ##class(Shutter.Store.Case).%DeleteId(case.%Id())
+    Kill ^Shutter.Config("schemaNamed", "UNITCAT")
     Kill @key, ^Shutter.Config("onboard"), ^Shutter.Health("credentials"), ^Shutter.Health("watched", ns)
     Merge ^Shutter.Config("onboard") = keptOnboard, ^Shutter.Health("credentials") = kept
     Do ..User(user)
@@ -190,7 +211,10 @@ ClassMethod AsUser(user As %String, password As %String, key As %String, ns As %
             Continue:(w.namespace'=ns)
             Set @key@("row") = w.%Get("marker") _ "|" _ w.%Get("read_at") _ "|" _ (+w.ok)
             Set:$ISOBJECT(w.%Get("problems")) @key@("problem") = w.problems.%Get(0)
+            Set @key@("json") = w.%ToJSON()
         }
+        Set iter = ##class(Shutter.Util.Schemas).Needed(0).%GetIterator()
+        While iter.%GetNext(, .s) { If s.category = "UNITCAT" Set @key@("needed") = 1 }
     } Catch ex {
         Set @key@("error") = ex.DisplayString()
     }

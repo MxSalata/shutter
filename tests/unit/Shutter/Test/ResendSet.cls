@@ -10,6 +10,9 @@ Parameter READTIMEOUT = "ERROR <Ens>ErrTCPTerminatedReadTimeoutExpired: TCP Read
 
 Parameter SUSPENDING = "ERROR <Ens>ErrGeneral: Suspending HL7 Message body 1@EnsLib.HL7.Message / 1 because response 2@EnsLib.HL7.Message MSA code 'AE' matched ReplyCodeActions";
 
+/// The rows a test broke, put back before its own are taken away (Shutter.Test.BrokenRow).
+Property Broken As Shutter.Test.BrokenRow [ InitialExpression = {##class(Shutter.Test.BrokenRow).%New()} ];
+
 Property Item As %String;
 
 Property Made As %String [ MultiDimensional ];
@@ -33,6 +36,7 @@ Method OnBeforeOneTest(testname As %String) As %Status
 
 Method OnAfterOneTest(testname As %String) As %Status
 {
+    Do ..Broken.PutBack()
     Set class = ""
     For {
         Set class = $ORDER(..Made(class)) Quit:class=""
@@ -378,6 +382,29 @@ Method TestHandledByHandPlacesClosed()
     Do $$$AssertEquals(..Controls(out.lists.closed), "BA", "closed")
     Do $$$AssertEquals(out.lists.closed.%Get(0).closure _ "/" _ out.lists.closed.%Get(0).closedBy, "handled_by_hand/appr2", "handled by hand, by whom")
     Do $$$AssertTrue(out.lists.closed.%Get(0).reason [ "Shutter sent nothing for it", "its words")
+}
+
+/// A ledger that can't be read doesn't say that nobody entered it: such a message is refused, never offered again.
+Method TestAnUnreadLedgerOffersNothing()
+{
+    Set a = ..Failed("9990000372^^^NHS^NH", 8, ..#NEVER, "BB")
+    Do ..Broken.Break("Shutter.Store.ResendRecord", ..Ledger(a, "handled_by_hand", "", "appr2", "Handled by hand"))
+    Set out = ..Run()
+    Do ..Broken.PutBack()
+    Do $$$AssertEquals(..Controls(out.lists.offered) _ "/" _ ..Controls(out.lists.refused), "/BB", "refused, not offered")
+    If out.lists.refused.%Size() Do $$$AssertTrue(out.lists.refused.%Get(0).reason [ "Shutter's own record of what became of it could not be read", "and why: " _ out.lists.refused.%Get(0).reason)
+}
+
+/// The window's headers read in part: no set, rather than a shorter one.
+Method TestAWindowReadInPartIsNoSet()
+{
+    Do ..Failed("9990000373^^^NHS^NH", 8, ..#NEVER, "BC")
+    Set b = ..Failed("9990000374^^^NHS^NH", 8, ..#NEVER, "BD")
+    Do ..Broken.Break("Ens.MessageHeader", b)
+    Set out = ..Run()
+    Do ..Broken.PutBack()
+    Do $$$AssertEquals(out.set.status _ "/" _ out.lists.offered.%Size(), "not_computed/0", "no set")
+    Do $$$AssertTrue(out.set.reason [ "could not all be read", "and why: " _ out.set.reason)
 }
 
 /// A ledger row on header <var>of</var> in state with who approved or recorded it.

@@ -57,8 +57,8 @@ Method Kept(state As %String, open As %String, Output total As %Integer, resolve
 }
 
 /// Calls GET /cases as Shutter.API.Dispatch serves it, as this process's user, with the query's names and values, and
-/// what the route writes caught in a file. Returns the HTTP status; body is the reply, parsed.
-ClassMethod Ask(query As %DynamicObject, Output body As %DynamicObject) As %String
+/// what the route writes caught in a file; with caseId, GET /cases/{id}. Returns the HTTP status; body is the reply, parsed.
+ClassMethod Ask(query As %DynamicObject, Output body As %DynamicObject, caseId As %String = "") As %String
 {
     New %request, %response
     Set %request = ##class(%CSP.Request).%New()
@@ -70,7 +70,7 @@ ClassMethod Ask(query As %DynamicObject, Output body As %DynamicObject) As %Stri
     Open file:("NWS"):5
     Try {
         Use file
-        Do ##class(Shutter.API.Dispatch).Cases()
+        If caseId = "" { Do ##class(Shutter.API.Dispatch).Cases() } Else { Do ##class(Shutter.API.Dispatch).CaseGet(caseId) }
     } Catch ex {
         Use io
         Set %response.Status = "500 " _ ex.DisplayString()
@@ -85,6 +85,28 @@ ClassMethod Ask(query As %DynamicObject, Output body As %DynamicObject) As %Stri
     Set body = ##class(Shutter.Util.Json).Parse(text, .sc)
     If '$ISOBJECT(body) Set body = {"text": (text)}
     Quit %response.Status
+}
+
+/// GET /cases/{id} gives every send of the case's message: a second approval sends Shutter's own failed header in its place, so
+/// that row is on that header, and only its case id says whose it is.
+Method TestACaseGivesItsSecondSendToo()
+{
+    Set case = ##class(Shutter.Store.Case).%OpenId($LIST(..Cases, 1)), origin = "99999" _ $RANDOM(100000), clone = origin _ "1"
+    Set case.SourceNamespace = $NAMESPACE, case.OriginHeaderId = origin
+    Do $$$AssertStatusOK(case.%Save(), "a watched namespace's case")
+    For run = 1, 2, 3 {
+        // The third is another case's.
+        Set row = ##class(Shutter.Store.ResendRecord).%New()
+        Set row.RunId = "UT" _ ..Tag _ "-" _ run, row.Position = 1, row.Namespace = $NAMESPACE, row.Item = "Unit Open Out", row.CaseId = $SELECT(run = 3: "UT-ANOTHER", 1: case.CaseId)
+        Set row.OriginHeaderId = $CASE(run, 1: origin, 2: clone, : clone _ "9"), row.NewHeaderId = $CASE(run, 1: clone, : clone _ run), row.State = $SELECT(run = 1: "failed", 1: "completed")
+        Do $$$AssertStatusOK(row.%Save(), "run " _ run)
+        Set rows(row.%Id()) = ""
+    }
+    Do $$$AssertEquals(..Ask({}, .body, case.CaseId), "200 OK", "the case")
+    Set said = "", iter = $SELECT($ISOBJECT(body.%Get("resends")): body.resends, 1: []).%GetIterator()
+    While iter.%GetNext(, .r) { Set said = said _ r.headerId _ ":" _ r.closure _ "," }
+    Do $$$AssertEquals(said, origin _ ":failed," _ clone _ ":sent,", "both sends of its message, in order, and nobody else's")
+    Set id = "" For { Set id = $ORDER(rows(id)) Quit:id=""  Do ##class(Shutter.Store.ResendRecord).%DeleteId(id) }
 }
 
 /// open=1 keeps exactly the cases Shutter.Store.Case.IsClosed calls open, whatever states the list has, and counts them.

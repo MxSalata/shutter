@@ -5,6 +5,9 @@
 Class Shutter.Test.EngineResend Extends %UnitTest.TestCase
 {
 
+/// The rows a test broke, put back before its own are taken away (Shutter.Test.BrokenRow).
+Property Broken As Shutter.Test.BrokenRow [ InitialExpression = {##class(Shutter.Test.BrokenRow).%New()} ];
+
 Property Made As %String [ MultiDimensional ];
 
 /// The stored profile's text before a test added its receiver, put back after it.
@@ -62,6 +65,7 @@ Method TestTheApproverIsInTheWorkflowRole()
 
 Method OnAfterOneTest(testname As %String) As %Status
 {
+    Do ..Broken.PutBack()
     // The run's rows first, while their outage still exists to find them by: deleted after it, they stayed, and the patient
     // check's empty-ledger test read them.
     &sql(DELETE FROM Shutter_Store.ResendRecord WHERE RunId %STARTSWITH 'R' AND OutageId IN (SELECT ID FROM Shutter_Store.Outage WHERE Receiver = 'EngineResend Test'))
@@ -142,6 +146,30 @@ Method TestTheOutcomeAfterTheRun()
     Do $$$AssertEquals(##class(Shutter.API.Outages).Approve(stopped, {"digest": "d1", "note": "checked"}, "appr1", .reply), "200 OK", "approved")
     Do ##class(Shutter.Operation.EngineResend).Stop(stopped, "the item is off")
     Do $$$AssertEquals(stopped.State _ "/" _ stopped.Outcome, "needs_person/The approved run stopped: the item is off", "in the stop's words")
+}
+
+/// A run whose rows can't all be read is never called done, and never goes on past a row that may be half sent.
+Method TestARunReadInPartIsNotDone()
+{
+    Do ..Receiver()
+    Set o = ..Offered(..Origin("DI"), ..Origin("DJ"))
+    Do $$$AssertEquals(##class(Shutter.API.Outages).Approve(o, {"digest": "d1", "note": "checked"}, "appr1", .reply), "200 OK", "approved")
+    Set sent = ..RunRow(reply.approval.id, 1), sent.State = "completed", held = ..RunRow(reply.approval.id, 2), held.State = "stopped", held.Words = "held by the patient check"
+    Do $$$AssertStatusOK(sent.%Save(), "one sent"), $$$AssertStatusOK(held.%Save(), "one held")
+    Do ..Broken.Break("Shutter.Store.ResendRecord", held.%Id())
+    Do ##class(Shutter.Operation.EngineResend).Finish(o, reply.approval.id)
+    Do ..Broken.PutBack()
+    Do $$$AssertEquals(o.State, "needs_person", "to a person: " _ o.Outcome)
+    Do $$$AssertTrue(o.Outcome [ "could not all be read", "and why: " _ o.Outcome)
+    Set o = ..Offered(..Origin("DK"), ..Origin("DL"))
+    Do $$$AssertEquals(##class(Shutter.API.Outages).Approve(o, {"digest": "d1", "note": "checked"}, "appr1", .reply), "200 OK", "approved")
+    Set half = ..RunRow(reply.approval.id, 1), half.State = "sending"
+    Do $$$AssertStatusOK(half.%Save(), "one left half sent")
+    Do ..Broken.Break("Shutter.Store.ResendRecord", half.%Id())
+    Do ##class(Shutter.Operation.EngineResend).Run(o)
+    Do ..Broken.PutBack()
+    Do o.%Reload()
+    Do $$$AssertTrue((o.State = "needs_person") && (o.Outcome [ "left half sent could not be read"), o.State _ ": " _ o.Outcome)
 }
 
 /// O8.c in process: the receiver's refusal of what it holds closes the row as already delivered, resolves the message's own

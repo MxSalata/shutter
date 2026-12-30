@@ -71,6 +71,7 @@ ClassMethod Run(outage As Shutter.Store.Outage)
     // A row left sending: the process stopped between the call and its answer. Nothing more goes.
     &sql(SELECT TOP 1 OriginHeaderId INTO :left FROM Shutter_Store.ResendRecord WHERE RunId = :runId AND State = 'sending')
     If SQLCODE = 0 Do ..Stop(outage, "message header " _ left _ " may have been sent before the sender stopped: read its new header in the Message Viewer; nothing more was sent") Quit
+    If SQLCODE < 0 Do ..Stop(outage, "whether a message of this run was left half sent could not be read (SQLCODE " _ SQLCODE _ "): read the run's new headers in the Message Viewer; nothing more was sent") Quit
     // The approval stands for APPROVALMINUTES before the first send.
     &sql(SELECT COUNT(*) INTO :started FROM Shutter_Store.ResendRecord WHERE RunId = :runId AND StartedAt IS NOT NULL AND StartedAt <> '')
     Set now = ##class(Shutter.Util.Time).NowUTC()
@@ -521,6 +522,8 @@ ClassMethod Finish(outage As Shutter.Store.Outage, runId As %String)
         Set s = rs.%Get("State")
         If s = "completed" { Set sent = sent + 1 } ElseIf s = "closed_as_present" { Set held = held + 1 } Else { Set skipped = skipped _ $LISTBUILD("header " _ rs.%Get("OriginHeaderId") _ ", " _ rs.%Get("Words")) }
     }
+    // A read that broke off part way says nothing of the rows after it, so the run is not called done.
+    If rs.%SQLCODE < 0 Do ..Stop(outage, "what became of each message of this run could not all be read (SQLCODE " _ rs.%SQLCODE _ "): read its headers in the Message Viewer") Quit
     Set words = sent _ " message" _ $SELECT(sent = 1: "", 1: "s") _ " resent by Shutter in order, each new header Completed" _ $SELECT(held: "; " _ held _ " the receiver reported it already held", 1: "") _ "."
     // The outcome was the close's until now: the messages listed for an approval.
     If skipped = "" Do outage.Advance("closed", words, ..#ACTOR, {"Outcome": (words)}) Quit

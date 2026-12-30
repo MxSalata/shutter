@@ -120,19 +120,21 @@ ClassMethod Started(ns As %String, headerId As %String) As %Boolean
 /// The row that closed <var>headerId</var> in <var>ns</var> without a send of its own, closed_as_present or
 /// handled_by_hand, the latest: {"id", "state", "closure", "by", "at", "words", "caseId"}, or "". A row that names the header
 /// as the clone it sent counts for the clone's origin too: <var>also</var> is a $LIST of more header ids (the origin's
-/// clones).
-ClassMethod ClosedFor(ns As %String, headerId As %String, also As %List = "") As %DynamicObject
+/// clones). unread is 1 when the rows of one of them could not be read: "" then doesn't say that there is none.
+ClassMethod ClosedFor(ns As %String, headerId As %String, also As %List = "", Output unread As %Boolean) As %DynamicObject
 {
-    Set ids = $LISTBUILD(headerId) _ also, out = ""
+    Set ids = $LISTBUILD(headerId) _ also, out = "", unread = 0
     For i = 1:1:$LISTLENGTH(ids) {
         Set h = $LIST(ids, i)
         Continue:h=""
         Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP 1 ID FROM Shutter_Store.ResendRecord WHERE Namespace = ? AND OriginHeaderId = ? AND State IN ('closed_as_present', 'handled_by_hand') ORDER BY ID DESC", ns, h)
-        Continue:rs.%SQLCODE<0
+        If rs.%SQLCODE < 0 Set unread = 1 Continue
         If rs.%Next() {
             Set row = ..%OpenId(rs.%Get("ID"))
             If $ISOBJECT(row) Set out = row.ToObject() Quit
+            Set unread = 1
         }
+        If rs.%SQLCODE < 0 Set unread = 1
     }
     Quit out
 }
@@ -192,12 +194,13 @@ ClassMethod OfOutage(outageId As %String) As %DynamicArray
     Quit out
 }
 
-/// Every row on one origin header of ns (or on Shutter's clone sent in its place), oldest first, as the routes give it.
-ClassMethod OfHeader(ns As %String, headerId As %String) As %DynamicArray
+/// Every row on one origin header of ns, oldest first, as the routes give it, and with caseId every other row of that case: a
+/// second run sends Shutter's own clone in the message's place, and its row is on that clone's header.
+ClassMethod OfHeader(ns As %String, headerId As %String, caseId As %String = "") As %DynamicArray
 {
     Set out = []
     Quit:(ns="")||(headerId="") out
-    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT ID FROM Shutter_Store.ResendRecord WHERE Namespace = ? AND OriginHeaderId = ? ORDER BY ID", ns, headerId)
+    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT ID FROM Shutter_Store.ResendRecord WHERE Namespace = ? AND (OriginHeaderId = ? OR CaseId = ?) ORDER BY ID", ns, headerId, $SELECT(caseId = "": $CHAR(0), 1: caseId))
     Quit:rs.%SQLCODE<0 out
     While rs.%Next() {
         Set row = ..%OpenId(rs.%Get("ID"))

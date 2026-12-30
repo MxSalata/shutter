@@ -12,8 +12,9 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   The report read the watched namespace as whoever asked, and an operator or an approver may not: it said that the
   forwarder's sign-in no longer worked, kept that as everybody's answer, and `GET /health` answered `credentials_ok` and
   `watched_ok` false, to an outside monitor as well. Every caller now reads what Shutter's production read there within
-  the last half minute, with the time; the list of watched namespaces in Settings too. A check that could not be made is
-  no longer kept as one that failed.
+  the last half minute, with the time; the list of watched namespaces in Settings too. Of a namespace that nobody
+  onboarded and only a case names, a caller who may not read it is told whether all is well, and not what is wrong
+  there. A check that could not be made is no longer kept as one that failed.
 - **An outage at a busy receiver closes, or offers its messages, like any other.** With more than 1,000 messages around
   the outage, those that arrived counted too, it always ended with a person and nothing could be approved, and its card
   gave 1,000 as the number delivered. The engine now counts what arrived, whatever the number, and Shutter reads one by
@@ -24,11 +25,24 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   resend reads up to 2,000 newer messages to the receiver. It left the outage's own out of that count, so with one of
   them among the newer ones it could stop reading at 2,001 without saying so, and offer a message whose correction came
   later. It now counts every message it reads, and past 2,000 the message is held for a person.
+- **A read that breaks off part way never passes for the whole list.** Before a resend, Shutter reads the newer messages to
+  the receiver, the ones typed in by hand, the merges and its own open cases. If the database failed in the middle of one
+  of these reads, what came before the break counted as all there was, so a message could be offered or sent with a newer
+  one behind it. Such a message is now held. In the same way an outage is not closed when its cases, or the rows of its
+  approved run, can't all be read: a person looks.
 - **While an outage is open, its card no longer tells you to send by hand what one approval will send.** At a receiver
   with `engine_resend` the card said "Shutter will not send these messages. Review them in the Message Viewer" until the
   outage was over, and the outage's `outcome` said it even beside the offered messages. In shadow mode, where nothing
-  can be approved, the sentence stays, and after a stop the card says that the approval waits for the stop to be
-  cleared. Once an approved run has ended, `outcome` says what it did.
+  can be approved, the sentence stays, and after a stop the card also says that an approval waits for the stop to be
+  cleared. Once an approved run has ended, `outcome` says what it did. A message's case says the same: while an approver
+  can send such a message, its next step is to look at Incidents first, before anybody has it entered by hand as well.
+- **An outage's card asks for no approval that nobody can give.** At a receiver without `engine_resend` the offered card
+  read "before approving, check the receiver for each message", with no button and no word that Shutter sends nothing.
+  "Shutter will not send these messages" now stays on the card in every state where messages wait and none can be
+  approved.
+- **An outage counts each message once.** After a second approval the closed card could say that one more message "ended
+  in Error and still needs action": it was Shutter's own first try of a message that had arrived since. And the case of
+  a message that needed two approvals said "sent nothing"; it now shows the send that arrived.
 - **"Delivery backlog drained at" keeps its time.** It moved on each minute while the outage waited for a person; now it
   is when the queue was first seen empty, and it goes when a message is tried again.
 - **An outage with more than 200 cases counts them all.** A close judges the first 200 cases of its window; the open
@@ -40,8 +54,10 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   on it, or to collect the evidence again at a receiver that has no record to read, or to import a schema for a message
   whose delivery failed, or to read a board's analysis where no agent ran, or, on the onboarding's own test, to ring a
   receiver's team. For a refused message it says to look first whether somebody has sent it again and whether the
-  receiver holds it already, and the drafted email says the same. A connection that never opened to an address with "ae"
-  or "ar" in it (`ae.trust.nhs.uk`) no longer reads as an answer.
+  receiver holds it already, and the drafted email says the same. A refused merge says so too, where it sent the
+  reader to findings that were not there. The step comes first in the sentence, since the case page heads with its
+  beginning. A connection that never opened to an address with "ae" or "ar" in it (`ae.trust.nhs.uk`) no longer reads
+  as an answer.
 - **What the engine delivered after all is said on the case.** An order, a result or an appointment that waits for a
   person says "Delivered by the engine at HH:MM" once the source's engine has delivered it, so that nobody sends it or
   types it in a second time. The case stays open, and a person closes it. Where another attempt had reached the receiver
@@ -55,8 +71,9 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   for a listener that is down. Where the window could not be read, the card says so, and no longer that the backlog
   drained.
 - **Two names and a count.** For a message another production forwarded, the links on a case say that they open
-  Shutter's copy. The Health page says "1 case opened for a failed delivery in the last hour", where it said that 1
-  delivery had failed.
+  Shutter's copy. The Health page says "1 case opened in the last hour for a failed or refused delivery", where it said
+  that 1 delivery had failed, and it now counts orders, results, appointments and refusals too, at every receiver that
+  Shutter has nothing else to read of.
 - **An outage's list and the Incidents page say who has the messages now.** A message the engine suspended is no longer
   "not a delivery that failed"; a closed incident whose chains went to a person says so; a chain of messages with no
   visit number, such as merges, says that they may be for several patients.

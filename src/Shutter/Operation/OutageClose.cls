@@ -269,15 +269,17 @@ ClassMethod Close(outage As Shutter.Store.Outage, entry As %DynamicObject, facts
         Set fields.DrainedAt = now
     }
     Set sorted = ..Sort(read, $SELECT(setReason '= "": setReason, 1: ..#NOSETGATE))
-    Set fields.SettledCompleted = sorted.settled.completed, fields.SettledSuspended = sorted.settled.suspended
-    Set fields.SettledError = sorted.settled.error, fields.SettledOther = sorted.settled.other
+    // What settled is counted by message: Shutter's own sends are in the ledger, which says what became of each.
+    Set own = ..OwnSends(outage, now)
+    Set fields.SettledCompleted = ..Less(sorted.settled.completed, own.completed), fields.SettledSuspended = ..Less(sorted.settled.suspended, own.suspended)
+    Set fields.SettledError = ..Less(sorted.settled.error, own.error), fields.SettledOther = ..Less(sorted.settled.other, own.other)
     Set lists = $SELECT(computed: set.lists, 1: sorted.lists)
     Set fields.ListQueued = lists.queued, fields.ListOffered = lists.offered
     Set fields.ListReached = lists.reached, fields.ListRefused = lists.refused
     Set fields.ListClosed = $SELECT($ISOBJECT(lists.%Get("closed")): lists.closed, 1: [])
     Set w = {"closed": (fields.ListClosed.%Size()), "why": (why), "unread": (read.answer '= "ok"), "unreadWhy": (read.why), "truncated": (sorted.truncated), "errors": (sorted.settled.error), "openCases": 0, "completed": (sorted.settled.completed), "suspended": (sorted.settled.suspended), "other": (sorted.settled.other), "queued": (sorted.queued), "moreThanOnce": (sorted.moreThanOnce), "drainedAt": ($SELECT(fields.%IsDefined("DrainedAt"): ..Clock(fields.DrainedAt), 1: ..Clock(outage.DrainedAt))), "recoveredAt": ($SELECT((why = "") && (outage.DrainStartedAt '= ""): ..Clock(outage.DrainStartedAt), 1: "")), "offered": ($SELECT(computed: lists.offered.%Size(), 1: 0))}
     Do w.%Set("approvable", approvable, "boolean"), ##class(Shutter.Util.RecoveryControl).Refusal(.held)
-    Set w.recovery = held
+    Set w.recovery = held, w.own = own
     // Whether the close goes back to open does not depend on the cases, so that is known before any case is judged.
     Set first = ..CloseWords(w)
     If first.to = "open" {
@@ -287,7 +289,7 @@ ClassMethod Close(outage As Shutter.Store.Outage, entry As %DynamicObject, facts
     // Only a close that answers closed or needs_person judges the linked cases.
     Set linked = ..Linked(outage, now)
     Set fields.LinkedCases = linked.linked, fields.OpenCases = linked.open
-    Set w.openCases = linked.open.%Size() + linked.more
+    Set w.openCases = linked.open.%Size() + linked.more, w.casesUnread = linked.unread
     Set words = ..CloseWords(w)
     Set fields.Outcome = words.outcome
     // The same state and the same set: a recompute writes the fields and no event.
@@ -297,8 +299,9 @@ ClassMethod Close(outage As Shutter.Store.Outage, entry As %DynamicObject, facts
 
 /// The close's verdict and words, pure. w: why (a busy feed's reason, or empty), unread and unreadWhy (the headers could not be
 /// read), truncated, errors, openCases, completed, suspended, other, queued, moreThanOnce (header ids), drainedAt and
-/// recoveredAt (clock words, or empty). Answers { "to", "outcome" }: closed only with every header read, none Error and
-/// nothing queued; a header queued again at the close is a dirty read (open); otherwise needs_person, with what a person
+/// recoveredAt (clock words, or empty), own (OwnSends: how many of those headers are Shutter's own sends, taken off the figures
+/// that are said and never off what decides), casesUnread (why the linked cases could not all be read, or empty). Answers { "to",
+/// "outcome" }: closed only with every header and every linked case read, none Error and nothing queued; a header queued again at the close is a dirty read (open); otherwise needs_person, with what a person
 /// must do.
 ClassMethod CloseWords(w As %DynamicObject) As %DynamicObject
 {
@@ -306,7 +309,12 @@ ClassMethod CloseWords(w As %DynamicObject) As %DynamicObject
     // engine, and needs nobody now.
     Set closed = +w.%Get("closed"), errors = +w.errors - closed, open = +w.openCases
     Set:errors<0 errors = 0
+    Set own = $SELECT($ISOBJECT(w.%Get("own")): w.own, 1: {})
+    Set said = ..Less(errors, +own.%Get("error")), completed = ..Less(+w.completed, +own.%Get("completed")), suspended = ..Less(+w.suspended, +own.%Get("suspended")), other = ..Less(+w.other, +own.%Get("other"))
+    Set:(said=0)&&errors said = errors
     Set exceptions = $SELECT(open = 0: "", 1: " " _ open _ " delivery exception" _ $SELECT(open = 1: " still needs", 1: "s still need") _ " review.")
+    Set unread = (w.%Get("casesUnread") '= "")
+    If unread Set exceptions = exceptions _ " Shutter's cases of this outage could not all be read, so more may need review: a person looks on the Cases page."
     Set twice = ""
     Set iter = w.moreThanOnce.%GetIterator()
     While iter.%GetNext(.i, .id) {
@@ -315,24 +323,62 @@ ClassMethod CloseWords(w As %DynamicObject) As %DynamicObject
     }
     If w.unread Quit {"to": "needs_person", "outcome": ("The headers of the window could not be read (" _ $EXTRACT(w.unreadWhy, 1, 200) _ "): a person reads the trace." _ exceptions)}
     If w.truncated Quit {"to": "needs_person", "outcome": ((+w.errors + w.suspended + w.other + w.queued) _ " messages of the window did not complete, more than one close reads (" _ ..#MAXHEADERS _ "): a person reads the trace." _ exceptions)}
-    Set failed = $SELECT(errors = 0: "", 1: errors _ " message" _ $SELECT(errors = 1: " failed and was", 1: "s failed and were") _ " not offered; a person reads the trace.")
+    Set failed = $SELECT(errors = 0: "", 1: said _ " message" _ $SELECT(said = 1: " failed and was", 1: "s failed and were") _ " not offered; a person reads the trace.")
     If w.why '= "" Quit {"to": "needs_person", "outcome": (..Upper(w.why) _ "." _ $SELECT(failed = "": "", 1: " " _ failed) _ exceptions _ twice)}
     If +w.queued Quit {"to": "open", "outcome": (+w.queued _ " of the window queued again at the close: the quiet clock starts again")}
     // With the set gate, the messages that never reached the receiver are listed for a person: the row stays offered while
     // the engine has nothing of the window. Where one approval sends them, nobody is told to send them by hand beside it; in
     // shadow mode none can be given.
     Set approval = +w.%Get("approvable") && (w.%Get("recovery") '= "recovery_shadow"), hold = ##class(Shutter.Util.RecoveryControl).OutageHold(w.%Get("recovery"))
-    If +w.offered && errors Quit {"to": "offered", "outcome": (errors _ " message" _ $SELECT(errors = 1: " failed", 1: "s failed") _ "; " _ +w.offered _ " never reached the receiver and " _ $SELECT(+w.offered = 1: "is", 1: "are") _ " listed for " _ $SELECT(approval: "one approval: Shutter sends nothing before it." _ $SELECT(hold = "": "", 1: " " _ hold), 1: "a person. Shutter will not send these messages. Review them in the Message Viewer using the site's recovery procedure.") _ exceptions _ twice)}
+    If +w.offered && errors Quit {"to": "offered", "outcome": (said _ " message" _ $SELECT(said = 1: " failed", 1: "s failed") _ "; " _ +w.offered _ " never reached the receiver and " _ $SELECT(+w.offered = 1: "is", 1: "are") _ " listed for " _ $SELECT(approval: "one approval: Shutter sends nothing before it." _ $SELECT(hold = "": "", 1: " " _ hold), 1: "a person. Shutter will not send these messages. Review them in the Message Viewer using the site's recovery procedure.") _ exceptions _ twice)}
     If errors Quit {"to": "needs_person", "outcome": (failed _ exceptions _ twice)}
     Set words = $SELECT(w.recoveredAt '= "": "The engine's connection recovered at " _ w.recoveredAt _ ". ", 1: "")
     Set words = words _ "Delivery backlog drained" _ $SELECT(w.drainedAt '= "": " at " _ w.drainedAt, 1: "") _ ". Application processing has not been independently checked. Nothing remains queued. "
-    Set words = words _ +w.completed _ " deliver" _ $SELECT(+w.completed = 1: "y", 1: "ies") _ " Completed"
-    If +w.suspended Set words = words _ "; " _ +w.suspended _ $SELECT(+w.suspended = 1: " was Suspended and still needs", 1: " were Suspended and still need") _ " action"
-    If +w.other Set words = words _ "; " _ +w.other _ " set aside in the engine"
+    Set words = words _ completed _ " deliver" _ $SELECT(completed = 1: "y", 1: "ies") _ " Completed"
+    If suspended Set words = words _ "; " _ suspended _ $SELECT(suspended = 1: " was Suspended and still needs", 1: " were Suspended and still need") _ " action"
+    If other Set words = words _ "; " _ other _ " set aside in the engine"
     Set words = words _ "." _ twice
     If closed Set words = words _ " Every message of the window was sent or closed: " _ closed _ " closed without a send of " _ $SELECT(closed = 1: "its", 1: "their") _ " own."
+    If unread Quit {"to": "needs_person", "outcome": ($ZSTRIP(exceptions, "<W") _ " " _ words)}
     If open Set words = "Transport outage closed." _ exceptions _ " " _ words
     Quit {"to": "closed", "outcome": (words)}
+}
+
+/// How many of the window's headers are the sends of this outage's approved runs, by how each stands: { completed, suspended,
+/// error, other }. Each is a second header of a message whose own is in the window too. One that can't be read is not counted, so
+/// it stays among those that a person looks at.
+ClassMethod OwnSends(outage As Shutter.Store.Outage, to As %String) As %DynamicObject
+{
+    Set own = {"completed": 0, "suspended": 0, "error": 0, "other": 0}, ids = ""
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT DISTINCT NewHeaderId FROM Shutter_Store.ResendRecord WHERE OutageId = ? AND NewHeaderId IS NOT NULL", outage.%Id())
+    Quit:rs.%SQLCODE<0 own
+    While rs.%Next() { Set:rs.%Get("NewHeaderId")'="" ids = ids _ $LISTBUILD(rs.%Get("NewHeaderId")) }
+    Quit:ids="" own
+    Set to = ..EngineTime(to), from = ..EngineTime(outage.WindowFrom), item = outage.Item, ns = outage.Namespace, found = ""
+    If to '[ "." Set to = to _ ".999"
+    Try {
+        New $NAMESPACE
+        Set $NAMESPACE = ns, ptr = 0
+        While $LISTNEXT(ids, ptr, id) {
+            Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Status FROM Ens.MessageHeader WHERE ID = ? AND TargetConfigName = ? AND TimeCreated >= ? AND TimeCreated <= ?", id, item, from, to)
+            Continue:rs.%SQLCODE<0
+            If rs.%Next() Set found = found _ $LISTBUILD(rs.%Get("Status"))
+        }
+    } Catch ex {
+        Set found = ""
+    }
+    Set ptr = 0
+    While $LISTNEXT(found, ptr, status) {
+        Set key = ..Disposition(##class(Shutter.Util.EngineRead).StatusWord(status), "").count
+        If key '= "" Do own.%Set(key, own.%Get(key) + 1, "number")
+    }
+    Quit own
+}
+
+/// One figure less another, never below 0.
+ClassMethod Less(n As %Integer, own As %Integer) As %Integer [ Private ]
+{
+    Quit $SELECT(n > own: n - own, 1: 0)
 }
 
 ClassMethod Upper(text As %String) As %String [ Private ]
@@ -557,11 +603,12 @@ ClassMethod AlertKind(text As %String) As %String
 /// The cases linked to the outage by receiver and time, each judged from its own delivery header: { "linked": [ { "caseId",
 /// "state", "headerId", "resolved" } ], "open": [ { "caseId", "reason", "owner" } ] }. A case resolved here took the shared
 /// sentence; every other one not finished is listed open with why. MAXCASES are judged; of the cases after them, the ones not
-/// finished are listed open too, as many again, and counted in "more" past that.
+/// finished are listed open too, as many again, and counted in "more" past that. "unread" says why the cases could not all be
+/// read, or is empty: what is listed is then not all of them.
 ClassMethod Linked(outage As Shutter.Store.Outage, now As %String) As %DynamicObject
 {
     Set out = {"linked": [], "open": []}, read = 0, last = 0, opened = $PIECE(outage.WindowFrom, ".", 1) _ $SELECT(outage.WindowFrom [ ".": "Z", 1: "")
-    Do out.%Set("more", 0, "number")
+    Do out.%Set("more", 0, "number"), out.%Set("unread", "")
     Set owner = ..Owner(outage)
     Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP " _ ..#MAXCASES _ " ID FROM Shutter_Store.""Case"" WHERE Receiver = ? AND OpenedAt >= ? AND OpenedAt <= ? ORDER BY ID", outage.Receiver, opened, now)
     While rs.%Next() {
@@ -575,6 +622,7 @@ ClassMethod Linked(outage As Shutter.Store.Outage, now As %String) As %DynamicOb
         If verdict.finished Continue
         Do out.open.%Push({"caseId": (case.CaseId), "reason": (verdict.reason), "owner": (owner)})
     }
+    If rs.%SQLCODE < 0 Set out.unread = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message
     If read < ..#MAXCASES Quit out
     // The rest are not judged, so none is closed; the ones that aren't finished still need somebody, and are said to.
     Set more = 0
@@ -583,6 +631,7 @@ ClassMethod Linked(outage As Shutter.Store.Outage, now As %String) As %DynamicOb
         If out.open.%Size() >= (2 * ..#MAXCASES) Set more = more + 1 Continue
         Do out.open.%Push({"caseId": (rs.%Get("CaseId")), "reason": ("one close judges " _ ..#MAXCASES _ " cases, and this one came after them: a person reads it"), "owner": (owner)})
     }
+    If rs.%SQLCODE < 0 Set out.unread = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message
     Do out.%Set("more", more, "number")
     Quit out
 }
@@ -608,7 +657,7 @@ ClassMethod Owner(outage As Shutter.Store.Outage) As %String [ Private ]
 ClassMethod Judge(case As Shutter.Store.Case, outage As Shutter.Store.Outage) As %DynamicObject [ Private ]
 {
     Set c = {"state": (case.State), "failureKind": (case.FailureKind), "failureReasonCode": (case.FailureReasonCode), "deliveryHeader": "", "deliveryCustody": "", "deliveryStatus": "", "effectiveAck": "", "words": ""}
-    Do c.%Set("identity", ..IdentityException(case), "boolean")
+    Do c.%Set("identity", ..IdentityException(case, .unread), "boolean"), c.%Set("identityUnread", unread, "boolean")
     Set stopped = ##class(Shutter.Catalogue.SiteEntry).StoppedCase(case)
     Set c.site = ..SiteOf(stopped)
     Set first = ..LinkVerdict(c)
@@ -660,20 +709,21 @@ ClassMethod Verdict(v As %DynamicObject, headerId As %String) As %DynamicObject 
     Quit {"finished": (''v.finished), "resolved": (''v.resolved), "reason": (v.reason), "headerId": (headerId)}
 }
 
-/// Whether the case's newest gate decision named an identity conflict.
-ClassMethod IdentityException(case As Shutter.Store.Case) As %Boolean [ Private ]
+/// Whether the case's newest gate decision named an identity conflict. unread is 1 when it could not be read.
+ClassMethod IdentityException(case As Shutter.Store.Case, Output unread As %Boolean) As %Boolean [ Private ]
 {
-    Set found = 0
+    Set found = 0, unread = 0
     Try {
         Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP 1 ChecksJSON FROM Shutter_Store.GateDecision WHERE ""Case"" = ? ORDER BY ID DESC", case.%Id())
         If rs.%Next() && (rs.%Get("ChecksJSON") [ "PATIENT_MISMATCH") Set found = 1
+        If rs.%SQLCODE < 0 Set unread = 1
     } Catch ex {
-        Set found = 0
+        Set found = 0, unread = 1
     }
     Quit found
 }
 
-/// A linked case's verdict, pure. c: state, failureKind, failureReasonCode, identity, and once read deliveryHeader,
+/// A linked case's verdict, pure. c: state, failureKind, failureReasonCode, identity, identityUnread, and once read deliveryHeader,
 /// deliveryCustody (EngineRead.Custody's answer for its own delivery header), deliveryStatus, effectiveAck, words. Answers {
 /// "decided" (known before the engine is read), "finished", "resolve", "resolved", "reason" }. Membership of the outage is no
 /// authority: only an engine delivery failure whose own header reads Completed, with an acknowledgement level established, is
@@ -688,6 +738,7 @@ ClassMethod LinkVerdict(c As %DynamicObject) As %DynamicObject
     If c.failureKind = "rejected" Quit ..Open("the receiver refused what it says: a person reads the refusal on its case", 1)
     If (c.failureKind '= "delivery_failed") && (c.failureKind '= "uncertain_outcome") Quit ..Open(..KindWords(c.failureKind), 1)
     If c.identity Quit ..Open("a question about the patient's identity is open on it: a person checks the patient first", 1)
+    If +c.%Get("identityUnread") Quit ..Open("whether a question about the patient's identity is open on it could not be read: a person looks at its case", 1)
     If c.%Get("deliveryCustody") = "" Quit {"decided": 0, "finished": 0, "resolve": 0, "resolved": 0, "reason": ""}
     If c.deliveryCustody '= "delivered" Quit ..Open("its own delivery header" _ $SELECT(c.deliveryHeader '= "": " (" _ c.deliveryHeader _ ")", 1: "") _ " reads " _ $SELECT(c.deliveryStatus '= "": c.deliveryStatus, 1: c.deliveryCustody) _ ", not Completed", 0)
     If (c.effectiveAck = "not_established") || (c.effectiveAck = "") Quit ..Open(c.words, 0)
@@ -714,7 +765,7 @@ ClassMethod KindWords(kind As %String) As %String [ Private ]
 ClassMethod OpenReason(case As Shutter.Store.Case, stored As %String) As %String
 {
     Set c = {"state": (case.State), "failureKind": (case.FailureKind), "failureReasonCode": (case.FailureReasonCode)}
-    Do c.%Set("identity", ..IdentityException(case), "boolean")
+    Do c.%Set("identity", ..IdentityException(case, .unread), "boolean"), c.%Set("identityUnread", unread, "boolean")
     Set v = ..LinkVerdict(c)
     If v.finished Quit ""
     If v.decided Quit v.reason

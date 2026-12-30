@@ -286,7 +286,7 @@ function failingSinceAnswer(r: ReceiverReading): string {
  */
 function failedLately(r: ReceiverReading): string {
   const count = r.failuresHour === 1 ? '1 case' : r.failuresHour ? `${r.failuresHour} cases` : 'cases';
-  const words = `${count} opened for a failed delivery in the last hour`;
+  const words = `${count} opened in the last hour for ${r.failuresHour === 1 ? 'a failed or refused delivery' : 'failed or refused deliveries'}`;
   if (!r.lastFailureAt) return words;
   return `${words}, ${r.failuresHour === 1 ? 'at' : 'the last at'} ${utcMinute(r.lastFailureAt)}`;
 }

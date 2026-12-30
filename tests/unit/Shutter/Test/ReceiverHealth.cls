@@ -86,6 +86,41 @@ Method TestAReadingOnTheStore()
     Do ##class(Shutter.Store.Case).%DeleteId(id)
 }
 
+/// Every case opened for a failed delivery counts, whatever kind it became: an order's or an appointment's is unmappable, and a
+/// refusal is one too. One that holds a message back is none, and against a reading a refusal is an answer like any other.
+Method TestEveryFailedDeliveryCounts()
+{
+    Set c = "Shutter.Util.ReceiverHealth", name = "ReceiverHealthTest Kinds", now = ##class(Shutter.Util.Time).NowUTC(), made = ""
+    Set minute = ##class(Shutter.Util.Time).PlusMillis(now, -60000), old = ##class(Shutter.Util.Time).PlusMillis(now, -7200000)
+    Try {
+        For kind = "delivery_failed/unavailable", "unmappable/error", "uncertain_outcome/uncertain", "rejected/", "unmappable/rejected", "withheld/", "unreadable/", "unmappable/" {
+            Set case = ##class(Shutter.Store.Case).%New()
+            Set case.CaseId = "C-RK" _ $JOB _ "-" _ $INCREMENT(n), case.OperationKey = case.CaseId, case.Receiver = name, case.State = "blocked"
+            Set case.OpenedAt = $SELECT(n = 5: now, 1: minute), case.FailureKind = $PIECE(kind, "/", 1), case.FailureOutcome = $PIECE(kind, "/", 2)
+            Do $$$AssertStatusOK(case.%Save(), kind)
+            Set made = made _ $LISTBUILD(case.%Id())
+        }
+        Set one = $CLASSMETHOD(c, "Receiver", name, 0)
+        Do $$$AssertEquals(one."failures_hour" _ "/" _ one.state _ "/" _ one."last_failure_at", "5/failing/" _ now, "five of the eight: " _ one.%ToJSON())
+        // An answer read a minute ago: the refusal after it came from a live receiver.
+        Set case = ##class(Shutter.Store.Case).%OpenId($LIST(made, 1)), case.OpenedAt = old
+        Do $$$AssertStatusOK(case.%Save(), "the one nobody took is older")
+        Set snap = ##class(Shutter.Store.Snapshot).%New(), snap.Case = ##class(Shutter.Store.Case).%OpenId($LIST(made, 8)), snap.Seq = 1, snap.TakenAt = minute
+        Do $$$AssertStatusOK(snap.%Save(), "a snapshot")
+        Do $$$AssertStatusOK(..Item(snap, 1, minute, {"http_status": 200, "body": {}}), "a read that was answered")
+        Set one = $CLASSMETHOD(c, "Receiver", name, 1)
+        Do $$$AssertEquals(one.state _ "/" _ one."failures_hour", "answering/4", "a refusal is an answer: " _ one.%ToJSON())
+    } Catch ex {
+        Do $$$AssertTrue(0, "threw: " _ ex.DisplayString())
+    }
+    For i = 1:1:$LISTLENGTH(made) {
+        Set id = $LIST(made, i)
+        &sql(DELETE FROM Shutter_Store.SnapshotItem WHERE Snapshot IN (SELECT ID FROM Shutter_Store.Snapshot WHERE "Case" = :id))
+        &sql(DELETE FROM Shutter_Store.Snapshot WHERE "Case" = :id)
+        Do ##class(Shutter.Store.Case).%DeleteId(id)
+    }
+}
+
 Method Item(snap As Shutter.Store.Snapshot, seq As %Integer, at As %String, data As %DynamicObject) As %Status [ Private ]
 {
     Set item = ##class(Shutter.Store.SnapshotItem).%New()

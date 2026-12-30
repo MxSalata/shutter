@@ -82,6 +82,8 @@ ClassMethod Needed(recent As %Integer = 500) As %DynamicArray
     Try {
         Set watched = ##class(Shutter.Util.Onboard).Watched(), wi = watched.%GetIterator()
         While wi.%GetNext(, .w) {
+            // Not told of a namespace that only a case names, to a caller that may not read it.
+            Continue:'$ISOBJECT(w.%Get("schemas_missing"))
             Set mi = w."schemas_missing".%GetIterator()
             While mi.%GetNext(, .cat) { Do ..Note(.out, .seen, cat, "a service of " _ w.production _ " in " _ w.namespace) }
         }

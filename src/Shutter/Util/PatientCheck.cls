@@ -125,8 +125,10 @@ ClassMethod PatientWide(p As %DynamicObject, ByRef info, receiver As %String, ex
         }
     }
     Quit:p.hold
-    Set cases = ..OpenCases(p.keys, receiver, exclude)
-    If cases.%Size() {
+    Set cases = ..OpenCases(p.keys, receiver, exclude, 0, .unread)
+    If unread '= "" {
+        Do ..Held(p, "unreadable", unread)
+    } ElseIf cases.%Size() {
         Do ..Held(p, "open_case", "Shutter still has an unresolved case for this patient at this receiver: " _ ..CaseWords(cases))
         Set p.cases = cases
     }
@@ -174,13 +176,21 @@ ClassMethod OrderPatient(p As %DynamicObject, ByRef info, mine As %DynamicArray,
         }
     }
     Quit:p.hold
-    Set merge = ..IdentityCase(p.keys, created)
+    Set merge = ..IdentityCase(p.keys, created, .unread)
+    If unread '= "" {
+        Do ..Held(p, "unreadable", unread)
+        Quit
+    }
     If merge '= "" {
         Do ..Held(p, "identity", "Shutter's case " _ $LIST(merge, 1) _ " is a merge naming " _ $LIST(merge, 2) _ ", opened after this message was created")
         Quit
     }
     // N4.
-    Set cases = ..OpenCases(p.keys, receiver, exclude, 1)
+    Set cases = ..OpenCases(p.keys, receiver, exclude, 1, .unread)
+    If unread '= "" {
+        Do ..Held(p, "unreadable", unread)
+        Quit
+    }
     Set kept = [], same = 0, unread = 0
     Set ci = cases.%GetIterator()
     While ci.%GetNext(, .c) {
@@ -457,6 +467,8 @@ ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Out
                 Continue:$LISTFIND(members, rs.%Get("ID"))
                 Set list = list _ $LISTBUILD($LISTBUILD(rs.%Get("ID"), rs.%Get("Status")))
             }
+            // A read that broke off part way ends the loop as the last row does: what came after is not known.
+            If rs.%SQLCODE < 0 Set why = "the engine's headers could not all be read (" _ rs.%Message _ ")"
         }
     } Catch err {
         Set why = "the engine's headers could not be read (" _ err.DisplayString() _ ")"
@@ -471,6 +483,7 @@ ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Out
     Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT DISTINCT OriginHeaderId FROM Shutter_Store.ResendRecord WHERE Namespace = ? AND Item = ? AND State = 'handled_by_hand'", ns, item)
     If rs.%SQLCODE < 0 Set why = "the messages recorded as typed in by hand could not be read (" _ rs.%Message _ ")" Quit ""
     While rs.%Next() { Set:rs.%Get("OriginHeaderId")>originHeaderId rows(rs.%Get("OriginHeaderId")) = "typed" }
+    If rs.%SQLCODE < 0 Set why = "the messages recorded as typed in by hand could not all be read (" _ rs.%Message _ ")" Quit ""
     For {
         Set id = $ORDER(rows(id), 1, status)
         Quit:id=""
@@ -591,6 +604,7 @@ ClassMethod ReadIdentities(ns As %String, after As %String, Output why As %Strin
                 Set id = rs.%Get("ID")
                 Set rows(id) = ..IdentityOf(id, rs.%Get("TimeCreated"))
             }
+            If (why = "") && (rs.%SQLCODE < 0) Set why = "the namespace's HL7 messages could not all be read for merges (" _ rs.%Message _ ")"
         }
     } Catch err {
         Set why = "the namespace's HL7 messages could not be read for merges (" _ err.DisplayString() _ ")"
@@ -642,34 +656,42 @@ ClassMethod IdentityOf(bodyId As %String, time As %String) As %String [ Private 
 
 /// Shutter's own case on a merge or an identity change, any state and any receiver, opened after <var>created</var> (the
 /// candidate's TimeCreated) and naming one of the keys as its patient or its prior patient: $LISTBUILD(caseId, the key in
-/// words), or "".
-ClassMethod IdentityCase(keys As %DynamicArray, created As %String) As %List
+/// words), or "". why is set when the cases could not all be read: "" then says nothing.
+ClassMethod IdentityCase(keys As %DynamicArray, created As %String, Output why As %String) As %List
 {
-    Set after = ..Iso(created)
+    Set after = ..Iso(created), why = ""
     Set iter = keys.%GetIterator()
     While iter.%GetNext(, .k) {
         Continue:k.authority=""
         Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT CaseId, Event, OpenedAt FROM Shutter_Store.""Case"" WHERE ((PatientId = ? AND PatientIdAuthority = ?) OR (PriorPatientId = ? AND PriorPatientIdAuthority = ?)) ORDER BY ID", k.identifier, k.authority, k.identifier, k.authority)
-        Continue:rs.%SQLCODE<0
+        If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "a merge of this patient") Return ""
         While rs.%Next() {
             Set event = $ZCONVERT(rs.%Get("Event"), "U")
             Continue:(event'="MERGE")&&'(..#IDENTITYEVENTS [ ("," _ event _ ","))
             Continue:(after'="")&&'($EXTRACT(rs.%Get("OpenedAt"), 1, 19) ] $EXTRACT(after, 1, 19))
             Return $LISTBUILD(rs.%Get("CaseId"), ..KeyWords(k))
         }
+        If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "a merge of this patient") Return ""
     }
     Quit ""
 }
 
-/// Shutter's unresolved cases for any of the keys at the receiver, less <var>exclude</var>: [{"caseId", "state"}], with
-/// <var>withCopy</var> each with its "sourceHeaderId" (Shutter's stored copy of the message) too.
-ClassMethod OpenCases(keys As %DynamicArray, receiver As %String, exclude As %List = "", withCopy As %Boolean = 0) As %DynamicArray
+/// Why a patient is held whose cases of Shutter's could not all be read.
+ClassMethod CasesUnread(message As %String, what As %String) As %String [ Private ]
 {
-    Set cases = [], seen = ""
+    Quit "Shutter's own cases could not all be read (" _ message _ "), so " _ what _ " can't be ruled out"
+}
+
+/// Shutter's unresolved cases for any of the keys at the receiver, less <var>exclude</var>: [{"caseId", "state"}], with
+/// <var>withCopy</var> each with its "sourceHeaderId" (Shutter's stored copy of the message) too. why is set when they
+/// could not all be read.
+ClassMethod OpenCases(keys As %DynamicArray, receiver As %String, exclude As %List = "", withCopy As %Boolean = 0, Output why As %String) As %DynamicArray
+{
+    Set cases = [], seen = "", why = ""
     Set iter = keys.%GetIterator()
     While iter.%GetNext(, .k) {
         Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT CaseId, State, SourceHeaderId FROM Shutter_Store.""Case"" WHERE PatientId = ? AND PatientIdAuthority = ? AND Receiver = ? AND State <> 'resolved' ORDER BY ID", k.identifier, k.authority, receiver)
-        Continue:rs.%SQLCODE<0
+        If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "an unresolved one for this patient") Return cases
         While rs.%Next() {
             Set id = rs.%Get("CaseId")
             Continue:$LISTFIND(exclude, id)||$LISTFIND(seen, id)
@@ -678,6 +700,7 @@ ClassMethod OpenCases(keys As %DynamicArray, receiver As %String, exclude As %Li
             Set:withCopy c.sourceHeaderId = rs.%Get("SourceHeaderId")
             Do cases.%Push(c)
         }
+        If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "an unresolved one for this patient") Return cases
     }
     Quit cases
 }
