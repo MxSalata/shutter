@@ -193,8 +193,10 @@ ClassMethod Words(o As %DynamicObject, entry As %DynamicObject = "", build As %D
     If 'approvable && $LISTFIND($LISTBUILD("open", "draining", "closing"), state) && $ISOBJECT(entry) {
         Set approvable = (build.%GetTypeOf("send") = "boolean") && build.send && (entry.%GetTypeOf("engine_resend") = "boolean") && entry."engine_resend"
     }
-    // In shadow mode no approval can be given, so none is promised.
-    If ..S(build, "recovery") = "recovery_shadow" Set approvable = 0
+    // In shadow mode no approval can be given, and none while the receiver is down on purpose, so none is promised. After a stop
+    // one can once the stop is cleared, which hold says.
+    If (..S(build, "recovery") = "recovery_shadow") || (state = "paused") Set approvable = 0
+    Set hold = $SELECT(approvable: ##class(Shutter.Util.RecoveryControl).OutageHold(..S(build, "recovery")), 1: "")
     Set queue = ..S(reading, "queue"), head = ..S(reading, "headHeaderId")
     Set category = $SELECT($ISOBJECT(entry): ..S(entry, "category"), 1: "")
 
@@ -243,9 +245,12 @@ ClassMethod Words(o As %DynamicObject, entry As %DynamicObject = "", build As %D
     } Else {
         Set do = "Do: " _ $SELECT(runbook '= "": ..Stop(runbook), 1: "the site has not written what to do for this receiver.")
     }
+    // Messages wait, and nobody can approve them now: that Shutter will not send them stays in sight in every state.
+    Set blocked = 'approvable || (hold '= "")
+    If blocked && '(first [ ..#NOSEND) && ..Waiting(o, state, retry) Set do = do _ " " _ ..#NOSEND _ $SELECT(hold = "": "", 1: " " _ hold)
     If (state = "offered") && (o.lists.offered.%Size() > 0) && ..ByHand(entry) {
         Set behaviour = $SELECT($ISOBJECT(entry) && $ISOBJECT(entry.%Get("duplicates")): ..S(entry.duplicates, "behaviour"), 1: "")
-        Set do = do _ " At this receiver a duplicate is " _ $SELECT(behaviour = "files_twice": "filed twice", 1: "unknown") _ ": before approving, check the receiver for each message. For one already entered by hand, choose Already handled by hand; Shutter then sends nothing for it."
+        Set do = do _ " At this receiver a duplicate is " _ $SELECT(behaviour = "files_twice": "filed twice", 1: "unknown") _ ": " _ $SELECT(blocked: "check the receiver for each message before sending it by hand.", 1: "before approving, check the receiver for each message.") _ " For one already entered by hand, choose Already handled by hand; Shutter then sends nothing for it."
     }
     If (state = "needs_person") && $ISOBJECT(o.%Get("approval")) Set do = do _ " The run stopped: read the message that stopped it in the Message Viewer; once it is settled, Read again lists what is left."
     If (state '= "closed") && (state '= "paused") && '..Returned(o, state, retry, queue) {
@@ -271,6 +276,20 @@ ClassMethod Words(o As %DynamicObject, entry As %DynamicObject = "", build As %D
         Do words.%Set("critical", "", "null")
     }
     Quit words
+}
+
+/// Whether a message of the outage waits for a person, as far as the row knows: one listed, one that failed or was set aside and
+/// that nothing has settled since, or a window not read yet at a receiver the engine doesn't retry without limit. A run under way,
+/// and a closed outage, wait for no approval.
+ClassMethod Waiting(o As %DynamicObject, state As %String, retry As %String) As %Boolean
+{
+    If (state = "closed") || (state = "sending") Quit 0
+    If state = "offered" Quit o.lists.offered.%Size() > 0
+    If $LISTFIND($LISTBUILD("draining", "closing"), state) && (retry '= "unlimited") && (..S(o, "drainedAt") = "") Quit 1
+    Set t = ..Tally(o), s = o.%Get("settled")
+    If t.failed || t.unknown || t.notSent Quit 1
+    Quit:'$ISOBJECT(s) 0
+    Quit (+s.suspended > 0) || (+s.error > t.counted)
 }
 
 /// Where the recovery control halted the latest run (CONTRACTS 18), what it came to and how it goes on, from o.resends; ""
@@ -340,7 +359,7 @@ ClassMethod RetryWords(reading As %DynamicObject, retry As %String, approvable A
     If retry '= "unknown" Set text = text _ $SELECT(failed '= "": failed _ " message" _ $SELECT(failed = 1: " has", 1: "s have") _ " failed and will not go by themselves.", 1: "messages that fail here will not go by themselves.") _ " "
     If approvable {
         Set hold = ##class(Shutter.Util.RecoveryControl).OutageHold(..S(build, "recovery"))
-        If hold '= "" Quit text _ hold
+        If hold '= "" Quit text _ ..#NOSEND _ " " _ hold
         If cantTell Quit text _ "Shutter lists them for one approval once the engine shows them settled, checks each again before it goes and stops at the first that fails."
         Quit text _ "Shutter lists them for one approval as soon as the engine shows them settled; whether the listener is back cannot be read from the engine here, so the first send tells, and Shutter stops at the first that fails."
     }
