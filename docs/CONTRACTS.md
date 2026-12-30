@@ -626,7 +626,8 @@ of `GET /cases/{id}/blocked-reason` says what the engine did with the message (`
 refused and set aside (look first whether it has been sent again or the receiver holds it, only then send it); failed for good (the evidence read its custody as `settled`, or the watched operation has
 `FailureTimeout` 0); or, only where neither is known, that an operation that retries may still deliver it. At a receiver with
 no record Shutter can read it never says to collect the evidence again, at an orders and results receiver it never speaks of
-a schema or an analysis for a delivery that failed, and where no agent ran it names no analysis to read. The drafted email of a
+a schema or an analysis for a delivery that failed, where no agent ran it names no analysis to read, and for the
+onboarding's own test it says only to mark the case handled. The drafted email of a
 message that Shutter does not model says that an operation may still deliver it only where that step does.
 
 **What the engine delivered after all** (v1.77). A case that waits for a person with a message Shutter does not resend from it

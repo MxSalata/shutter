@@ -253,6 +253,13 @@ Method TestTheNextStepSaysWhatTheEngineDid()
         Set r = $CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost)
         Do $$$AssertEquals(r.NextAction [ "do not send it again", state = "escalated", "delivered since, the case " _ state _ ": " _ $EXTRACT(r.NextAction, 1, 80))
     }
+    // The onboarding's own test: no message waits in an engine and no team is to be rung.
+    Set test = ..NewCase({"event": "r01", "failure_kind": "unmappable", "failure_text": "ONBOARDING TEST from UTLAB, production Unit.Production: not a real failure, and there is no patient. Nothing was sent to any receiver. Mark this case handled."})
+    Set test.Receiver = $PARAMETER("Shutter.Util.Onboard", "TESTRECEIVER"), test.FailureOutcome = "rejected"
+    For code = "RECEIVER_UNREADABLE", "UNMAPPABLE" {
+        Set r = $CLASSMETHOD(br, "ForCase", code, test)
+        Do $$$AssertTrue((r.NextAction [ "Mark this case handled") && '(r.NextAction [ "deliver") && '(r.NextAction [ "team"), "the onboarding's test, " _ code _ ": " _ r.NextAction)
+    }
     // A pattern no entry fits, on an instance where no agent ran: there is no analysis to send the person to.
     Set new = ..NewCase({})
     Set r = $CLASSMETHOD(br, "ForCase", "NEW_PATTERN", new)

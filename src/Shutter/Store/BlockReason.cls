@@ -40,6 +40,15 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
     Set r = ..ForReceiver(code, case.Receiver)
     If '$ISOBJECT(r) Quit r
     If ((code = "ENGINE_STILL_TRYING") || (code = "NEWER_MESSAGE_PENDING")) && (##class(Shutter.Store.SiteProfile).ReceiverKind(case.Receiver) = "fhir_r4") Quit ..ForFHIR(r, code)
+    If case.Receiver = ##class(Shutter.Util.Onboard).#TESTRECEIVER {
+        Set r = r.%ConstructClone()
+        Set r.Title = "The onboarding's own test"
+        Set r.Prerequisite = "Nothing: no message failed"
+        Set r.NextAction = "Mark this case handled. It shows that a failure's alert becomes a case here."
+        Set r.Owner = "Operator", r.ReevaluateWhen = "A person marks the case handled"
+        Set r.Text = "The onboarding made this case. It is not a failure, there is no patient, and nothing was sent to any receiver."
+        Quit r
+    }
     Set order = ..OrderOrResult(case), after = ..AfterFailure(case)
     If after = "delivered" {
         Set r = r.%ConstructClone()
