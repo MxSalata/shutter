@@ -304,13 +304,16 @@ test.describe('the trial on the build IRIS serves', () => {
     // still to choose a role, read once at load) adds 54 more: 78,014 bytes, so the allowance was 8,650 bytes. 1.6.0 adds
     // 866 more: 570 with the groups, the answers and the notices, whose pages are lazy but named in the entry's lists of
     // chunks, 230 with the sign-out that the server did not confirm, which leads every page of the tab to the sign-in
-    // page, and 66 with its later items: 78,880 bytes, so the allowance is 9,550 bytes
+    // page, and 66 with its later items: 78,880 bytes, so the allowance was 9,550 bytes. 1.6.1 adds 654 more: 632 with its
+    // mends, above all the count of open groups in the navigation, which every page shows and which has to be read there
+    // (its read is a module of its own, so nothing else of the groups comes along), and 22 with the words for a trial
+    // that no longer has an online demo beside it: 79,534 bytes, so the allowance is 10,200 bytes
     const src = await page.evaluate(
       () => new URL(document.querySelector<HTMLScriptElement>('script[type="module"][src]')!.src).pathname,
     );
     const entry = bodies.find((b) => b.path === src);
     expect(entry, 'the entry chunk').toBeTruthy();
-    expect(entry!.size).toBeLessThanOrEqual(69_373 + 9_550);
+    expect(entry!.size).toBeLessThanOrEqual(69_373 + 10_200);
   });
 });
 
