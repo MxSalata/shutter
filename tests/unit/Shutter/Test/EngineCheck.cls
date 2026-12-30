@@ -152,6 +152,29 @@ Method TestAnOpenOrderSaysTheEngineDeliveredIt()
     Do $$$AssertNotTrue(##class(Shutter.Util.EngineCheck).Notable(move), "a transfer is the gate's")
 }
 
+/// An open order behind more newer cases than one pass looks at: the next pass comes to it, and then begins at the newest again.
+Method TestEveryOpenCaseIsLookedAtInTurn()
+{
+    Kill ^Shutter.Release("noted_below")
+    Set most = $PARAMETER("Shutter.Util.EngineCheck", "NOTECASES")
+    For i = 1:1:(most + 1) {
+        Set case = ..NewCase()
+        Set case.FailureText = "This message is ORM, not ADT: a person decides", case.FailureOutcome = "error", case.State = "escalated", case.SourceNamespace = "UTNOSUCH"
+        Set sc = case.%Save()
+        Set:i=1 oldest = case.%Id()
+        Set newest = case.%Id()
+    }
+    Do ##class(Shutter.Util.EngineCheck).NoteDeliveries(1, .looked)
+    Do $$$AssertEquals($LISTLENGTH(looked) _ "/" _ $LIST(looked, 1), most _ "/" _ newest, "a full pass, the newest first")
+    Do $$$AssertEquals($LISTFIND(looked, oldest), 0, "the oldest is behind them")
+    Do ##class(Shutter.Util.EngineCheck).NoteDeliveries(1, .looked)
+    Do $$$AssertTrue($LISTFIND(looked, oldest), "the next pass comes to it")
+    For i = 1:1:20 { Quit:'$DATA(^Shutter.Release("noted_below"))  Do ##class(Shutter.Util.EngineCheck).NoteDeliveries(1, .looked) }
+    Do ##class(Shutter.Util.EngineCheck).NoteDeliveries(1, .looked)
+    Do $$$AssertEquals($LIST(looked, 1), newest, "and after the oldest it begins with the newest again")
+    Kill ^Shutter.Release("noted_below")
+}
+
 /// The receiver was sent it more than once: said, unless its entry says that it refuses a second one.
 Method TestAnEarlierAttemptThatReachedItIsSaid()
 {

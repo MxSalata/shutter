@@ -195,7 +195,7 @@ ClassMethod Resolvable(case As Shutter.Store.Case, checks As %DynamicArray) As %
     Quit 1
 }
 
-/// The most open cases one pass of NoteDeliveries reads, the newest first, and the seconds between two passes.
+/// The most open cases one pass of NoteDeliveries looks at, and the seconds between two passes.
 Parameter NOTECASES = 200;
 
 Parameter NOTEEVERY = 30;
@@ -203,14 +203,21 @@ Parameter NOTEEVERY = 30;
 /// Says on an open case that the engine has delivered its message since, where nothing else looks again: a case that waits for a
 /// person with a message Shutter does not resend from it (an order, a result, an appointment, or anything to an orders and
 /// results receiver). The headline becomes the engine's sentence and the event is noted; the state stays, since a person closes
-/// such a case. The Case Releaser's sweep calls it, as the production's user. Answers how many cases it wrote on.
-ClassMethod NoteDeliveries(force As %Boolean = 0) As %Integer
+/// such a case. The Case Releaser's sweep calls it, as the production's user. A pass goes on where the one before it stopped,
+/// from the newest case to the oldest and round again, so none is out of reach behind NOTECASES newer ones. Answers how many
+/// cases it wrote on; looked is the row ids it looked at.
+ClassMethod NoteDeliveries(force As %Boolean = 0, Output looked As %List) As %Integer
 {
+    Set looked = ""
     Set now = ##class(Shutter.Util.Time).EpochSeconds(), at = $GET(^Shutter.Release("noted_at")), noted = 0, ids = ""
     If 'force && (at '= "") && (now >= at) && ((now - at) < ..#NOTEEVERY) Quit 0
     Set ^Shutter.Release("noted_at") = now
-    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP " _ ..#NOTECASES _ " ID FROM Shutter_Store.""Case"" WHERE State IN ('blocked', 'escalated') AND FailureOutcome IN ('error', 'uncertain') AND WaitsOnEngine IS NULL AND OriginHeaderId IS NOT NULL AND SourceNamespace IS NOT NULL AND DocumentJSON IS NULL ORDER BY ID DESC")
+    Set below = $GET(^Shutter.Release("noted_below"))
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP " _ ..#NOTECASES _ " ID FROM Shutter_Store.""Case"" WHERE ID < ? AND State IN ('blocked', 'escalated') AND FailureOutcome IN ('error', 'uncertain') AND WaitsOnEngine IS NULL AND OriginHeaderId IS NOT NULL AND SourceNamespace IS NOT NULL AND DocumentJSON IS NULL ORDER BY ID DESC", $SELECT(below = "": 999999999999999, 1: below))
     While rs.%Next() { Set ids = ids _ $LISTBUILD(rs.%Get("ID")) }
+    // A pass that wasn't full reached the oldest: the next one begins with the newest again.
+    If $LISTLENGTH(ids) < ..#NOTECASES { Kill ^Shutter.Release("noted_below") } Else { Set ^Shutter.Release("noted_below") = $LIST(ids, *) }
+    Set looked = ids
     For i = 1:1:$LISTLENGTH(ids) {
         Set case = ##class(Shutter.Store.Case).%OpenId($LIST(ids, i))
         Continue:'$ISOBJECT(case)
