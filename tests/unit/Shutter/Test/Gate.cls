@@ -263,6 +263,10 @@ Method TestTheNextStepSaysWhatTheEngineDid()
         Set r = $CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost)
         Do $$$AssertEquals(r.NextAction [ "do not send it again", state = "escalated", "delivered since, the case " _ state _ ": " _ $EXTRACT(r.NextAction, 1, 80))
     }
+    // Completed where the operation's reply actions complete on an error, or on no answer: the receiver may have refused it.
+    Set lost.State = "escalated", lost.Headline = ##class(Shutter.Util.EngineWords).DeliveredWords("78", "2026-12-30 03:31:00", "not_established", "This operation's reply actions complete on :?E=C.")
+    Set r = $CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lost)
+    Do $$$AssertTrue('(r.Title [ "delivered") && '(r.NextAction [ "do not send it again") && (r.NextAction [ "whether it took it"), "not established (" _ $EXTRACT(lost.Headline, 1, 90) _ "): " _ r.Title _ ". " _ r.NextAction)
     // The onboarding's own test: no message waits in an engine and no team is to be rung.
     Set test = ..NewCase({"event": "r01", "failure_kind": "unmappable", "failure_text": "ONBOARDING TEST from UTLAB, production Unit.Production: not a real failure, and there is no patient. Nothing was sent to any receiver. Mark this case handled."})
     Set test.Receiver = $PARAMETER("Shutter.Util.Onboard", "TESTRECEIVER"), test.FailureOutcome = "rejected"

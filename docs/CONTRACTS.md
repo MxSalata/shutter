@@ -638,15 +638,16 @@ sweep (8.1), with the reads and the rules of the gate's engine rows (6.5), at mo
 turn from the newest to the oldest (`Shutter.Util.EngineCheck.NoteDeliveries`): with 1,000 of them open, two and a half
 minutes for a round. When the source's engine has delivered it since, the case's `headline` becomes the engine's sentence
 ("Delivered by the engine at HH:MM (header N); ..."), an event of kind `note` says so, and the next step is to check at
-the receiver and close the case, never to send or enter it again. `state` does not move: a person closes it. A case whose
-message Shutter's own ledger names (17.8; a row that never went aside), or that one of the site's own entries holds (6.8),
-is left as it is; so is a refused one whose own header reads Completed (reply actions can do that): only a copy sent since
-is told. For any case, when the log shows that another attempt, of the same header or of a copy sent by hand, had written
-the message and got no answer, or when two of them were delivered, the sentence adds "Another attempt reached the receiver
-too, so it may hold this message twice: check there.", unless the receiver's `duplicates` says that it refuses a second
-one. The web app shows a case whose headline is this sentence with it as its first line and with no proposed action, and
-counts the resolved ones as "Delivered by the engine"; the ones an outage's approved run sent (`headline` "Resent by
-Shutter ...") count as "Sent again, approved".
+the receiver and close the case, never to send or enter it again; where the sentence is "IRIS marked this delivery
+Completed ...", which proves no acceptance, it is to find out whether the receiver took it, and if not why, before anyone
+sends it again. `state` does not move: a person closes it. A case whose message Shutter's own ledger names (17.8; a row
+that never went aside), or that one of the site's own entries holds (6.8), is left as it is; so is a refused one whose own
+header reads Completed (reply actions can do that): only a copy sent since is told. For any case, when the log shows that
+another attempt, of the same header or of a copy sent by hand, had written the message and got no answer, or when two of
+them were delivered, the sentence adds "Another attempt reached the receiver too, so it may hold this message twice: check
+there.", unless the receiver's `duplicates` says that it refuses a second one. The web app shows a case whose headline is
+this sentence with it as its first line and with no proposed action, and counts the resolved ones as "Delivered by the
+engine"; the ones an outage's approved run sent (`headline` "Resent by Shutter ...") count as "Sent again, approved".
 
 **What a case cost** (v1.73). `GET /cases/{id}` carries `cost`, the sum of what the case's agent runs spent, read from
 the `AgentRun` rows of the case (`Shutter.Util.CaseCost`), the questions' runs (14.2) included: the figure `GET /costs`

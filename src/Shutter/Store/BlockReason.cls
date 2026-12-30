@@ -50,11 +50,21 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
         Quit r
     }
     Set order = ..OrderOrResult(case), after = ..AfterFailure(case)
+    If (after = "delivered") && ($EXTRACT(case.Headline, 1, 4) = "IRIS") {
+        // Completed, and the engine's sentence says that this proves no acceptance: the receiver may have refused it.
+        Set r = r.%ConstructClone()
+        Set r.Title = "The engine has finished with this message since"
+        Set r.Prerequisite = "A person's look at the receiver"
+        Set r.NextAction = "Check at the receiver whether it took it. If it is there, mark the case handled. If it is not, find out with the receiver's team why before anyone sends it again: the engine keeps no answer that it took as good."
+        Set r.Owner = "Operator", r.ReevaluateWhen = "A person marks the case handled"
+        Set r.Text = "The source's engine marked the delivery Completed after the failure, and at this operation that doesn't show that the receiver took it, as the case's first line says, so a person closes the case."
+        Quit r
+    }
     If after = "delivered" {
         Set r = r.%ConstructClone()
         Set r.Title = "The engine has delivered this message since"
         Set r.Prerequisite = "A person's look at the receiver"
-        Set r.NextAction = "The engine has delivered it since the case opened: do not send it again and do not enter it by hand. Check at the receiver that it is there, then mark the case handled."
+        Set r.NextAction = "The engine has delivered it since the case opened: do not send it again and do not enter it by hand. Check at the receiver that it is there, then mark the case handled; if it is not there, ask the receiver's team."
         Set r.Owner = "Operator", r.ReevaluateWhen = "A person marks the case handled"
         Set r.Text = "The source's engine marked the delivery Completed after the failure. What that proves is what the receiver's acknowledgement means, as the case's first line says, so a person closes the case."
         Quit r
