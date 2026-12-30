@@ -19,6 +19,10 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   1,000 as the number delivered. The engine now counts what arrived, whatever the number, and Shutter reads one by one only
   what did not: more than 1,000 of those still go to a person, now with their true number. The rules for what is offered are
   as they were.
+- **A result that a later correction has overtaken is held, however busy its receiver was since.** The check before a resend reads up
+  to 2,000 newer messages to the receiver. It left the outage's own out of that count, so with one of them among the
+  newer ones it could stop reading at 2,001 without saying so, and offer a message whose correction came later. It now counts every message
+  it reads, and past 2,000 the message is held for a person.
 - **A case says what the receiver said, and what to do next follows from what the engine did.** A refused message's case and its
   row in the list start with the receiver's own words ("TEST CODE NOT IN DICTIONARY") in place of "alert". The next step no
   longer says that a message may still be delivered when the receiver refused it or the engine has given up on it, or to

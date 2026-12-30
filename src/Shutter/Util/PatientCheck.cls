@@ -452,8 +452,9 @@ ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Out
             Set why = "the engine's headers could not be read (" _ rs.%Message _ ")"
         } Else {
             While rs.%Next() {
-                Continue:$LISTFIND(members, rs.%Get("ID"))
+                // Every row counts, a member of the set too: past CAP rows the read ended early, and what came after is not known.
                 Set count = count + 1
+                Continue:$LISTFIND(members, rs.%Get("ID"))
                 Set list = list _ $LISTBUILD($LISTBUILD(rs.%Get("ID"), rs.%Get("Status")))
             }
         }

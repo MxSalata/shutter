@@ -3442,7 +3442,7 @@ PID, or a key with a blank authority holds it. Its answer: `{ "hold", "scope": "
 
 - **The patient-wide rule** (`scope` `patient`): ADT and every other message, an order or result with no order number,
   and any message at a receiver whose category is not `orders_results`. It holds the message when a newer header to the
-  item (less this run's own clones, at most 2,000 read) is Queued, Delivered or Completed and its body shares a key, or
+  item (less this run's own clones; more than 2,000 rows, the set's own members counted, hold it as `cap`) is Queued, Delivered or Completed and its body shares a key, or
   when Shutter has an unresolved case (any state but `resolved`, less `exclude`) for a key at this receiver. Since v1.53 a
   newer body that can't be read holds it too.
 - **The order rule** (`scope` `order`, v1.53): an ORM, OML, OMG, OMI, ORU or OUL at an `orders_results` receiver with an

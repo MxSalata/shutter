@@ -139,6 +139,27 @@ Method TestCap()
     Do $$$AssertTrue(r.why [ "more than 2000", r.why)
 }
 
+/// The set's own members among the newer headers never hide what comes after them: a correction that arrived past the read's
+/// end holds the result it overtook, in the offer and again at the send, and one within the read is found by its order.
+Method TestCapCountsTheMembersToo()
+{
+    Do ..OrdersReceiver()
+    Set early = ..Header(..Order("ORU^R01", "9990000217^^^NHS^NH", "ORD2", "", {"status": "P"}), 8)
+    Set failed = ..Header(..Order("ORU^R01", "9990000218^^^NHS^NH", "ORD1", "", {"status": "P"}), 8)
+    Set other = ..Header(..Order("ORU^R01", "9990000219^^^NHS^NH", "ORD3", "", {"status": "P"}), 8)
+    Set body = ..Body(..Order("ORU^R01", "9990000198^^^NHS^NH", "ORD9", "", {}))
+    Set members = $LISTBUILD(early, failed, other)
+    For i = 1:1:1997 { Do ..Bare(body, 9) }
+    Do ..Header(..Order("ORU^R01", "9990000217^^^NHS^NH", "ORD2", "", {"status": "C"}), 9)
+    Set r = ..Check(early, "", members)
+    Do $$$AssertEquals(r.patients.%Get(0).rule, "same_order", "2,000 newer rows, two of them the set's: read whole, and the last one found: " _ r.why)
+    For i = 1:1:2 { Do ..Bare(body, 9) }
+    Do ..Header(..Order("ORU^R01", "9990000218^^^NHS^NH", "ORD1", "", {"status": "C"}), 9)
+    Set r = ..Check(failed, "", members)
+    Do $$$AssertTrue(r.hold, "2,002 newer rows, one of them the set's: held")
+    Do $$$AssertTrue(r.why [ "more than 2000", "and why: " _ r.why)
+}
+
 /// Two failed messages for one patient with cases open: no self-hit and no hit on each other when both are in the set;
 /// a blocked case outside the set holds.
 Method TestCasesOpen()

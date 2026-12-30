@@ -1424,7 +1424,8 @@ listeners on the loopback address of a test instance:
   is not on another order (CONTRACTS 17.8). It reads merges and identity changes only where they pass through the watched
   namespace; one made elsewhere is not seen. Its cost, measured on build 154: a set of 50 candidates with 2,000 newer
   headers to the item and 5,000 ADT bodies in the namespace took 3.5 s, each body read once for the set; past 2,000 newer
-  headers or 5,000 ADT bodies every candidate is held.
+  headers (the set's own among them count too) or 5,000 ADT bodies a candidate is held. At a receiver that takes more than
+  that between a failure and the close, the messages from the outage's beginning are held for a person, each with this reason.
 - **A receiver that takes messages and never answers, at an operation that does not try again** (`FailureTimeout` 0) opens no
   outage: each message fails after its response timeout and opens its own case, the next one waits its turn, and the
   receiver reads `cant_tell` with its queue beside it. Watch that queue.
