@@ -43,7 +43,7 @@ how to go back to 1.6.0. CONTRACTS 1.77.
   mode, where nothing can be approved, the sentence stays, and after a stop the card also says that an approval waits
   for the stop to be cleared. Once an approved run has ended, `outcome` says what it did. A message's case says the
   same: while an approver may be able to send it, its next step is to look at Incidents first, before anybody enters it
-  by hand as well.
+  by hand as well. That holds while recovery is stopped, too, but not in shadow mode.
 - **The card asks for no approval that nobody can give.** At a receiver without `engine_resend` it read "before
   approving, check the receiver for each message", with no button and no word that Shutter sends nothing. It now says
   so.
@@ -74,7 +74,8 @@ how to go back to 1.6.0. CONTRACTS 1.77.
   approval. The Cases page counts each of the two in a tile of its own.
 - **A case whose next step is to mark it handled has the button for it.** It came only after an email to a team, so a
   message that had arrived could be closed only by way of one, or stayed open. A reason is still asked for, and the rule
-  for two people still holds.
+  for two people still holds. To a person who may not record that a message was typed in at the receiver, the dialog
+  says what an approver has to record then.
 - **A case that a person closed says so, with the reason.** It said that the team had corrected the systems by hand,
   also where the person had found that the receiver held the message.
 - For a message another production forwarded, the links say that they open Shutter's copy. The onboarding's own test
@@ -123,6 +124,9 @@ how to go back to 1.6.0. CONTRACTS 1.77.
   down: each message fails in turn, so the queue empties.
 - While a receiver is down on purpose, its card says that Shutter will not send the messages, also where one approval
   can once that time is over.
+- In shadow mode the email about an outage that needs a person says both that an approver can send the messages and that
+  Shutter will not. It will not.
+- Where Shutter's own cases could not all be read, an outage's card doesn't say so, only its `outcome`.
 - An outage that begins within five minutes of another at the same receiver can count the first one's messages as still
   needing action, although they were sent again and arrived.
 - Home and the count beside Incidents tell of open groups only. An outage that is offered, or that needs a person, shows
