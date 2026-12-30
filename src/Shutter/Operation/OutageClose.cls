@@ -269,15 +269,17 @@ ClassMethod Close(outage As Shutter.Store.Outage, entry As %DynamicObject, facts
         Set fields.DrainedAt = now
     }
     Set sorted = ..Sort(read, $SELECT(setReason '= "": setReason, 1: ..#NOSETGATE))
-    Set fields.SettledCompleted = sorted.settled.completed, fields.SettledSuspended = sorted.settled.suspended
-    Set fields.SettledError = sorted.settled.error, fields.SettledOther = sorted.settled.other
+    // What settled is counted by message: Shutter's own sends are in the ledger, which says what became of each.
+    Set own = ..OwnSends(outage, now)
+    Set fields.SettledCompleted = ..Less(sorted.settled.completed, own.completed), fields.SettledSuspended = ..Less(sorted.settled.suspended, own.suspended)
+    Set fields.SettledError = ..Less(sorted.settled.error, own.error), fields.SettledOther = ..Less(sorted.settled.other, own.other)
     Set lists = $SELECT(computed: set.lists, 1: sorted.lists)
     Set fields.ListQueued = lists.queued, fields.ListOffered = lists.offered
     Set fields.ListReached = lists.reached, fields.ListRefused = lists.refused
     Set fields.ListClosed = $SELECT($ISOBJECT(lists.%Get("closed")): lists.closed, 1: [])
     Set w = {"closed": (fields.ListClosed.%Size()), "why": (why), "unread": (read.answer '= "ok"), "unreadWhy": (read.why), "truncated": (sorted.truncated), "errors": (sorted.settled.error), "openCases": 0, "completed": (sorted.settled.completed), "suspended": (sorted.settled.suspended), "other": (sorted.settled.other), "queued": (sorted.queued), "moreThanOnce": (sorted.moreThanOnce), "drainedAt": ($SELECT(fields.%IsDefined("DrainedAt"): ..Clock(fields.DrainedAt), 1: ..Clock(outage.DrainedAt))), "recoveredAt": ($SELECT((why = "") && (outage.DrainStartedAt '= ""): ..Clock(outage.DrainStartedAt), 1: "")), "offered": ($SELECT(computed: lists.offered.%Size(), 1: 0))}
     Do w.%Set("approvable", approvable, "boolean"), ##class(Shutter.Util.RecoveryControl).Refusal(.held)
-    Set w.recovery = held
+    Set w.recovery = held, w.own = own
     // Whether the close goes back to open does not depend on the cases, so that is known before any case is judged.
     Set first = ..CloseWords(w)
     If first.to = "open" {
@@ -297,7 +299,8 @@ ClassMethod Close(outage As Shutter.Store.Outage, entry As %DynamicObject, facts
 
 /// The close's verdict and words, pure. w: why (a busy feed's reason, or empty), unread and unreadWhy (the headers could not be
 /// read), truncated, errors, openCases, completed, suspended, other, queued, moreThanOnce (header ids), drainedAt and
-/// recoveredAt (clock words, or empty), casesUnread (why the linked cases could not all be read, or empty). Answers { "to",
+/// recoveredAt (clock words, or empty), own (OwnSends: how many of those headers are Shutter's own sends, taken off the figures
+/// that are said and never off what decides), casesUnread (why the linked cases could not all be read, or empty). Answers { "to",
 /// "outcome" }: closed only with every header and every linked case read, none Error and nothing queued; a header queued again at the close is a dirty read (open); otherwise needs_person, with what a person
 /// must do.
 ClassMethod CloseWords(w As %DynamicObject) As %DynamicObject
@@ -306,6 +309,9 @@ ClassMethod CloseWords(w As %DynamicObject) As %DynamicObject
     // engine, and needs nobody now.
     Set closed = +w.%Get("closed"), errors = +w.errors - closed, open = +w.openCases
     Set:errors<0 errors = 0
+    Set own = $SELECT($ISOBJECT(w.%Get("own")): w.own, 1: {})
+    Set said = ..Less(errors, +own.%Get("error")), completed = ..Less(+w.completed, +own.%Get("completed")), suspended = ..Less(+w.suspended, +own.%Get("suspended")), other = ..Less(+w.other, +own.%Get("other"))
+    Set:(said=0)&&errors said = errors
     Set exceptions = $SELECT(open = 0: "", 1: " " _ open _ " delivery exception" _ $SELECT(open = 1: " still needs", 1: "s still need") _ " review.")
     Set unread = (w.%Get("casesUnread") '= "")
     If unread Set exceptions = exceptions _ " Shutter's cases of this outage could not all be read, so more may need review: a person looks on the Cases page."
@@ -317,25 +323,62 @@ ClassMethod CloseWords(w As %DynamicObject) As %DynamicObject
     }
     If w.unread Quit {"to": "needs_person", "outcome": ("The headers of the window could not be read (" _ $EXTRACT(w.unreadWhy, 1, 200) _ "): a person reads the trace." _ exceptions)}
     If w.truncated Quit {"to": "needs_person", "outcome": ((+w.errors + w.suspended + w.other + w.queued) _ " messages of the window did not complete, more than one close reads (" _ ..#MAXHEADERS _ "): a person reads the trace." _ exceptions)}
-    Set failed = $SELECT(errors = 0: "", 1: errors _ " message" _ $SELECT(errors = 1: " failed and was", 1: "s failed and were") _ " not offered; a person reads the trace.")
+    Set failed = $SELECT(errors = 0: "", 1: said _ " message" _ $SELECT(said = 1: " failed and was", 1: "s failed and were") _ " not offered; a person reads the trace.")
     If w.why '= "" Quit {"to": "needs_person", "outcome": (..Upper(w.why) _ "." _ $SELECT(failed = "": "", 1: " " _ failed) _ exceptions _ twice)}
     If +w.queued Quit {"to": "open", "outcome": (+w.queued _ " of the window queued again at the close: the quiet clock starts again")}
     // With the set gate, the messages that never reached the receiver are listed for a person: the row stays offered while
     // the engine has nothing of the window. Where one approval sends them, nobody is told to send them by hand beside it; in
     // shadow mode none can be given.
     Set approval = +w.%Get("approvable") && (w.%Get("recovery") '= "recovery_shadow"), hold = ##class(Shutter.Util.RecoveryControl).OutageHold(w.%Get("recovery"))
-    If +w.offered && errors Quit {"to": "offered", "outcome": (errors _ " message" _ $SELECT(errors = 1: " failed", 1: "s failed") _ "; " _ +w.offered _ " never reached the receiver and " _ $SELECT(+w.offered = 1: "is", 1: "are") _ " listed for " _ $SELECT(approval: "one approval: Shutter sends nothing before it." _ $SELECT(hold = "": "", 1: " " _ hold), 1: "a person. Shutter will not send these messages. Review them in the Message Viewer using the site's recovery procedure.") _ exceptions _ twice)}
+    If +w.offered && errors Quit {"to": "offered", "outcome": (said _ " message" _ $SELECT(said = 1: " failed", 1: "s failed") _ "; " _ +w.offered _ " never reached the receiver and " _ $SELECT(+w.offered = 1: "is", 1: "are") _ " listed for " _ $SELECT(approval: "one approval: Shutter sends nothing before it." _ $SELECT(hold = "": "", 1: " " _ hold), 1: "a person. Shutter will not send these messages. Review them in the Message Viewer using the site's recovery procedure.") _ exceptions _ twice)}
     If errors Quit {"to": "needs_person", "outcome": (failed _ exceptions _ twice)}
     Set words = $SELECT(w.recoveredAt '= "": "The engine's connection recovered at " _ w.recoveredAt _ ". ", 1: "")
     Set words = words _ "Delivery backlog drained" _ $SELECT(w.drainedAt '= "": " at " _ w.drainedAt, 1: "") _ ". Application processing has not been independently checked. Nothing remains queued. "
-    Set words = words _ +w.completed _ " deliver" _ $SELECT(+w.completed = 1: "y", 1: "ies") _ " Completed"
-    If +w.suspended Set words = words _ "; " _ +w.suspended _ $SELECT(+w.suspended = 1: " was Suspended and still needs", 1: " were Suspended and still need") _ " action"
-    If +w.other Set words = words _ "; " _ +w.other _ " set aside in the engine"
+    Set words = words _ completed _ " deliver" _ $SELECT(completed = 1: "y", 1: "ies") _ " Completed"
+    If suspended Set words = words _ "; " _ suspended _ $SELECT(suspended = 1: " was Suspended and still needs", 1: " were Suspended and still need") _ " action"
+    If other Set words = words _ "; " _ other _ " set aside in the engine"
     Set words = words _ "." _ twice
     If closed Set words = words _ " Every message of the window was sent or closed: " _ closed _ " closed without a send of " _ $SELECT(closed = 1: "its", 1: "their") _ " own."
     If unread Quit {"to": "needs_person", "outcome": ($ZSTRIP(exceptions, "<W") _ " " _ words)}
     If open Set words = "Transport outage closed." _ exceptions _ " " _ words
     Quit {"to": "closed", "outcome": (words)}
+}
+
+/// How many of the window's headers are the sends of this outage's approved runs, by how each stands: { completed, suspended,
+/// error, other }. Each is a second header of a message whose own is in the window too. One that can't be read is not counted, so
+/// it stays among those that a person looks at.
+ClassMethod OwnSends(outage As Shutter.Store.Outage, to As %String) As %DynamicObject
+{
+    Set own = {"completed": 0, "suspended": 0, "error": 0, "other": 0}, ids = ""
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT DISTINCT NewHeaderId FROM Shutter_Store.ResendRecord WHERE OutageId = ? AND NewHeaderId IS NOT NULL", outage.%Id())
+    Quit:rs.%SQLCODE<0 own
+    While rs.%Next() { Set:rs.%Get("NewHeaderId")'="" ids = ids _ $LISTBUILD(rs.%Get("NewHeaderId")) }
+    Quit:ids="" own
+    Set to = ..EngineTime(to), from = ..EngineTime(outage.WindowFrom), item = outage.Item, ns = outage.Namespace, found = ""
+    If to '[ "." Set to = to _ ".999"
+    Try {
+        New $NAMESPACE
+        Set $NAMESPACE = ns, ptr = 0
+        While $LISTNEXT(ids, ptr, id) {
+            Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Status FROM Ens.MessageHeader WHERE ID = ? AND TargetConfigName = ? AND TimeCreated >= ? AND TimeCreated <= ?", id, item, from, to)
+            Continue:rs.%SQLCODE<0
+            If rs.%Next() Set found = found _ $LISTBUILD(rs.%Get("Status"))
+        }
+    } Catch ex {
+        Set found = ""
+    }
+    Set ptr = 0
+    While $LISTNEXT(found, ptr, status) {
+        Set key = ..Disposition(##class(Shutter.Util.EngineRead).StatusWord(status), "").count
+        If key '= "" Do own.%Set(key, own.%Get(key) + 1, "number")
+    }
+    Quit own
+}
+
+/// One figure less another, never below 0.
+ClassMethod Less(n As %Integer, own As %Integer) As %Integer [ Private ]
+{
+    Quit $SELECT(n > own: n - own, 1: 0)
 }
 
 ClassMethod Upper(text As %String) As %String [ Private ]
