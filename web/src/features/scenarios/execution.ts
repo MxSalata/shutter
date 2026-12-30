@@ -24,7 +24,7 @@ export const EXECUTION = {
   /** A sign-in without the live agents, on IRIS (1.4.4, the online demo's account): scenario runs only, not every feature. */
   replay: REPLAY_ONLY.line,
   /** The way to live agents from such a sign-in. */
-  replayRoute: 'Live agents run from a sign-in that has them, on an install with a model key.',
+  replayRoute: 'Live agents run from a sign-in that has them, and on your own install with a model key.',
   /** A sign-in with the live agents: nothing is promised before the run; its case says what ran. */
   live: 'From this sign-in the agents run as this install is set. Each case then says what ran: Live model only when a model was called, Recorded replay when its agents answered from their recordings.',
 } as const;
