@@ -105,8 +105,9 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
     }
     If after = "finished" {
         Set r.NextAction = "Check at the receiver whether it took the message. It will not go by itself: the engine has finished with it. Where the log shows that none of the attempts reached the receiver, there is nothing to check. Then send the case to the receiver's team, or mark it handled once it has been sent again or entered at the receiver by hand."
-        // An outage's card may list it for one approval: typed in as well, the receiver would hold it twice.
-        If ..Approvable(case.Receiver) Set r.NextAction = "Look at Incidents first, since an approver may be able to send it from there. It will not go by itself: the engine has finished with it. If it is listed there, leave it to the approval and do not enter it by hand. If it is not, check at the receiver whether it took the message; where the log shows that none of the attempts reached the receiver, there is nothing to check. Then send the case to the receiver's team, or mark it handled once it has been sent again or entered at the receiver by hand."
+        // An outage's card may list it for one approval, now or once the engine is quiet: typed in as well, the receiver would
+        // hold it twice.
+        If ..Approvable(case.Receiver) Set r.NextAction = "Look at Incidents first, since an approver may be able to send it from there. It will not go by itself: the engine has finished with it. If this receiver has an outage there that is not closed, go by its card, and do not enter the message by hand beside it. Otherwise check at the receiver whether it took the message; where the log shows that none of the attempts reached the receiver, there is nothing to check. Then send the case to the receiver's team, or mark it handled once it has been sent again or entered at the receiver by hand."
         Set r.Text = r.Text _ ", and the message itself may be sound: a person decides, starting from the source's Message Viewer."
         Quit r
     }

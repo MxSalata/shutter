@@ -626,9 +626,9 @@ line gives it, and so does "What happened" in the list while the case waits for 
 /cases/{id}/blocked-reason` says what the engine did with the message (`Shutter.Store.BlockReason.AfterFailure`): refused
 and set aside, where the failure holds the receiver's answer (look first whether it has been sent again or the receiver
 holds it, only then send it); failed for good (the evidence read its custody as `settled`, or the watched operation has
-`FailureTimeout` 0), and then, where an approval of the outage resend can be given for the receiver (`engine_resend`, no shadow
-mode, no stop), to look at Incidents first and enter nothing by hand that is listed there; or, only where neither is known, that an operation that retries may still deliver it. At a receiver
-with no record Shutter can read it never says to collect the evidence again, at an orders and results receiver it never
+`FailureTimeout` 0), and then, where an approval of the outage resend can be given for the receiver (`engine_resend`, no
+shadow mode, no stop), to look at Incidents first and enter nothing by hand beside an outage's card there that is not
+closed; or, only where neither is known, that an operation that retries may still deliver it. At a receiver with no record Shutter can read it never says to collect the evidence again, at an orders and results receiver it never
 speaks of a schema or an analysis for a delivery that failed, where no agent ran it names no analysis to read, and for the
 onboarding's own test it says only to mark the case handled. The drafted email of a message that Shutter does not model
 says that an operation may still deliver it only where that step does.
