@@ -2561,12 +2561,12 @@ says healthy and `docker compose up --wait` returns when Shutter is ready.
 **What each receiver last answered** (v1.50). `ok` stays the production's, since the healthcheck above must not turn on another system's
 health. The Doctor adds `receivers`: for each receiver in the site profile `{name, has_api, state, at, http_status, from, error,
 last_answer_at, last_failure_at, failures_hour, incident}`, from the connector's newest `Shutter.Msg.WardResult` that made a call
-and the evidence's newest `ward_state` items (`from`: `connector` or `evidence`; the status alone, never the body), with no probe. `failures_hour` counts the cases opened in the last hour for a delivery that failed, had no
-answer or was refused, whatever kind the case became (v1.77: an order's or an appointment's too, whose `failureKind` is `unmappable`;
-before, `delivery_failed` alone), not the messages, and `last_failure_at` is the newest such case's; a case that holds a message
-back with no delivery tried is none. `state` is
-`no_answer`, `server_error` (5xx), `refused` (401 or 403), `failing` (a `delivery_failed` after its newest answer, since a refusal is an answer too, or, when
-nothing has read it, a `failures_hour` above 0), `answering`, `not_read` or `no_api`. `receivers_ok` is false when any is in the first four, true when none is
+and the evidence's newest `ward_state` items (`from`: `connector` or `evidence`; the status alone, never the body), with no probe. `failures_hour` counts the cases opened in the last hour for a delivery that failed or
+had no answer, whatever kind the case became (v1.77: an order's or an appointment's too, whose `failureKind` is `unmappable`; before,
+`delivery_failed` alone), not the messages, and `last_failure_at` is the newest such case's; a refused one is not counted: the receiver
+answered. Nor is a case that holds a message back with no delivery tried. `state` is
+`no_answer`, `server_error` (5xx), `refused` (401 or 403), `failing` (a delivery that failed or had no answer, as counted here, after its newest answer, or in the last hour when
+nothing has read it), `answering`, `not_read` or `no_api`. `receivers_ok` is false when any is in the first four, true when none is
 and one answered, and null when nothing is known; `receivers_state` is `read` or the reading's error; `watched_ok` is false when a
 watched namespace's `ok` is, one that only a case names included, and so while nobody has read one in the last 5 minutes; it is the same for every caller, whatever of the row they are told (11.1). `GET /health` carries `receivers_ok` and `watched_ok` in its anonymous answer too, and no receiver's name. Its anonymous answer also carries `live` with only `enabled` and `every_minutes` (the live hospital's switch and its cadence), so the sign-in page can say what stands behind it; nothing else of the player. Since 1.4.2, when the caller may not read the hospital's database (the hardened demo's UnknownUser holds no roles), they come from the public copy in Shutter's own namespace (4.4), which counts as unknown once older than three of the player's periods (`every_minutes`, else 7), and with neither the hospital nor a current copy the answer has no `live` key.
 The Health page keeps Ready out of its hero while either is false ("Needs a look", naming the first two and counting the rest, all of them in its Other group), and adds nothing to its first
