@@ -14,7 +14,6 @@
 </p>
 <p align="center">
   <a href="https://shutter.mxsalata.com/"><img src="https://img.shields.io/badge/trial-try%20it-45acd1" alt="Trial" /></a>
-  <a href="https://shutter.mxsalata.com"><img src="https://img.shields.io/badge/online%20demo-live-2f9e6b" alt="Online demo" /></a>
   <a href="https://youtu.be/InZx2MYJ47k"><img src="https://img.shields.io/badge/walkthrough-13%20minutes-c4302b?logo=youtube&logoColor=white" alt="Walkthrough video, 13 minutes" /></a>
   <a href="https://youtu.be/ZBnAqKTfdvM"><img src="https://img.shields.io/badge/video-2%20minutes-c4302b?logo=youtube&logoColor=white" alt="Two-minute video" /></a>
   <a href="https://openexchange.intersystems.com/package/Shutter"><img src="https://img.shields.io/badge/Open%20Exchange-Shutter-00b2a9" alt="Open Exchange" /></a>
@@ -56,36 +55,27 @@ On an ordinary day a hospital's integration engine can see hundreds of failed me
 
 *S8 played twice on the same evidence. The Rules only run is exempted on purpose from one refusal of the gate's `catalogue` check, `ENTRY_NOT_NAMED_WRITE`, to show what a plain resend writes. On a real case the whole gate runs and holds that resend, so "every check passed" in the picture means all twelve passed with that one refusal lifted.* This is a demonstration of a plain resend's consequence, not evidence that AI alone prevents it.
 
-**Then on real IRIS.** The [online demo](https://shutter.mxsalata.com) is a fictional hospital on real IRIS for Health with AI Hub build `2026.3.0AI.154.0`.
+**Then on real IRIS, on a machine of your own.** [The Docker install](https://github.com/MxSalata/shutter#docker-replay-first-no-key) needs no key and no sign-up. It is a fictional hospital on real IRIS for Health, whose agents replay their recordings.
 
 | | Type or click | Look at |
 | --- | --- | --- |
-| 6 | Sign in as `demo` / `shutter`, play the same three scenarios and open the case the banner names | The same three failures on a running production. The `demo` account replays the recorded agents; the judges' account, supplied by the organisers, calls them live |
-| 7 | On S8's case, choose **In IRIS: Message trace**. Sign in to Cloudflare Access (GitHub or an emailed code), then to IRIS, read-only, as `demo-trace` / `Shutter-Demo-IRIS-Portal` | The agents' lanes in IRIS's Visual Trace ([pictured under Where the agents sit](https://github.com/MxSalata/shutter#where-the-agents-sit)) |
-
-**Two things to know about the demo.** It is one hospital shared by every visitor: if someone else runs the same scenario, its reset of the receiver closes a case of yours still waiting, so run it again. And it resets on the hour: for up to a minute it answers with errors, then everyone is signed out, so start a scenario well before the hour.
+| 6 | Sign in as `approver` / `shutter`, play the same three scenarios and open the case the banner names | The same three failures on a running production: the gate, the write and the verification run on the server |
+| 7 | On S8's case, choose **In IRIS: Message trace** and sign in to IRIS as `approver` / `shutter` | The agents' lanes in IRIS's Visual Trace ([pictured under Where the agents sit](https://github.com/MxSalata/shutter#where-the-agents-sit)) |
 
 **Or on a throwaway instance of your own:** on a stock AI Hub image, once IPM is loaded in USER (one line, in [Try it](https://github.com/MxSalata/shutter#ipm-on-a-stock-ai-hub-image)), `zpm "repo -reset-defaults"` then `zpm "install iris-shutter"` installs the demo in about two minutes, with no API key.
 
-**Or watch it:** I recorded a [13-minute walkthrough](https://youtu.be/InZx2MYJ47k) and narrated it myself. After a short start in the trial it runs live on the online demo, from an escalated case to an approved resend verified at the receiver (recorded on release 1.4.4). A [two-minute cut](https://youtu.be/ZBnAqKTfdvM) ([MP4](https://github.com/MxSalata/shutter/releases/download/v1.4.5/shutter-overview.mp4), attached to release 1.4.5) shows a failure like S2's that the demo hospital played, in Site policy mode: the site's policy proposes the resend from the catalogue, with no agent, and a person approves it. In Board mode, as in the five steps above, the board investigates first.
+**Or watch it:** I recorded a [13-minute walkthrough](https://youtu.be/InZx2MYJ47k) and narrated it myself. After a short start in the trial it runs live on real IRIS, on a demo that was online then, from an escalated case to an approved resend verified at the receiver (recorded on release 1.4.4). A [two-minute cut](https://youtu.be/ZBnAqKTfdvM) ([MP4](https://github.com/MxSalata/shutter/releases/download/v1.4.5/shutter-overview.mp4), attached to release 1.4.5) shows a failure like S2's that the demo hospital played, in Site policy mode: the site's policy proposes the resend from the catalogue, with no agent, and a person approves it. In Board mode, as in the five steps above, the board investigates first.
 
 **Read the code:** [CaseWorkflow](https://github.com/MxSalata/shutter/blob/main/src/Shutter/Process/CaseWorkflow.cls) runs the case; the [AI Hub agents](https://github.com/MxSalata/shutter/tree/main/src/Shutter/Agent), three specialists and a [coordinator](https://github.com/MxSalata/shutter/blob/main/src/Shutter/Agent/Coordinator.cls), read the sealed evidence; the coordinator calls [SubmitPlan](https://github.com/MxSalata/shutter/blob/main/src/Shutter/Tools/SubmitPlan.cls); the [gate](https://github.com/MxSalata/shutter/blob/main/src/Shutter/Operation/Gate.cls) checks the plan; an IRIS Workflow task takes the approval; one conditional write follows, and the [verifier](https://github.com/MxSalata/shutter/blob/main/src/Shutter/Operation/Verify.cls) reads the receiver's receipts and history.
 
 <details>
-<summary><b>More for judges:</b> FHIR's S35, what the trial leaves out, and the demo's receiver, sign-ins and spending caps</summary>
+<summary><b>More for judges:</b> FHIR's S35, what the trial leaves out, and the demo's receiver</summary>
 
-**FHIR R4:** on the online demo (not the trial), choose **Site policy** under **Run mode**, then **Run** S35; there it updates the demo's own test FHIR server, held to the answers IRIS for Health's FHIR server gave ([what to look for](https://github.com/MxSalata/shutter/blob/main/docs/readme/fhir.md#try-it-s35)).
+**FHIR R4:** on an install of your own (not the trial), choose **Site policy** under **Run mode**, then **Run** S35; there it updates the demo's own test FHIR server, held to the answers IRIS for Health's FHIR server gave ([what to look for](https://github.com/MxSalata/shutter/blob/main/docs/readme/fhir.md#try-it-s35)).
 
 **The browser trial replays recorded workflow and gate outcomes; on IRIS the gate runs on the server.** The trial makes no model call and sends nothing to IRIS, so it leaves out what needs a live instance: the Single investigator, receiver outages, convening the board or reinvestigating a case, free-text questions (the suggested ones are answered from recordings), and the Management Portal, where only S8's **Message trace** has a screenshot. A reload starts the recording afresh.
 
-The online demo's bed manager is a simulated receiver with a versioned HTTP API (`Downstream.API`), reached through Shutter's `Downstream Out` operation (`Shutter.Operation.Ward`), so case recovery runs end to end. Its sign-ins:
-
-| Sign-in | What you can do |
-| --- | --- |
-| `demo` / `shutter` | Read, open the written explanations (live answers need the judges' account), approve waiting cases, and run scenarios from their recordings (no model call, no spend); no reset |
-| Judges' account, supplied by the organisers | Run scenarios with live agents or **Convene the board**, one run at a time |
-
-Live spending on the demo is capped at 5 USD an hour and 15 USD a day. Within the hourly cap the judges' account has a share of 4 USD, and all judges sign in to that one account, so they share it. When that is spent, live runs are refused until the next hour, and the `demo` account still plays the scenarios from their recordings. The caps bound Shutter's estimates, not the provider's invoice ([how the budget works](https://github.com/MxSalata/shutter/blob/main/docs/readme/how-shutter-works.md#13-the-budget-and-the-spending-cap)).
+The demo install's bed manager is a simulated receiver with a versioned HTTP API (`Downstream.API`), reached through Shutter's `Downstream Out` operation (`Shutter.Operation.Ward`), so case recovery runs end to end.
 
 **To play the Rules only run yourself:** on **Scenarios**, scroll below the cards to **Run mode** and choose **Rules only**, then press **Run S8 in Rules only** on the S8 card and open **C-000021**. The trial's recorded Rules only case, C-000021, is already approved and written.
 
@@ -197,7 +187,7 @@ Their typed tools read the sealed evidence and search interface knowledge, and e
 
 **The four modes:**
 
-- **Single investigator:** one live agent with the same evidence, tools and gate. It has no recording, so it runs live only: not in the trial or the `demo` account's replays.
+- **Single investigator:** one live agent with the same evidence, tools and gate. It has no recording, so it runs live only: not in the trial, nor on an install without a model key.
 - **Board:** three specialist findings and a coordinated plan, for a site that wants separate readings of the message, the encounter and the effect, with dissent kept for the reviewer.
 - **Site policy:** recognised failures settled by written policy without a model; unresolved ones go to the board. The default for a watched production's failures.
 - **Rules only:** the plain-resend baseline, subject to the whole gate, except in a recorded scenario, where one refusal of the catalogue check is lifted so that S8 can show what a plain resend writes.
@@ -214,7 +204,7 @@ The cases are synthetic, and nothing here was measured at a hospital.
 
 ### The latest rerun: release 1.4.3, 12 cases, three runs each
 
-On 11 November 2026 all twelve held-out cases were played again on release 1.4.3: three runs of each case in each mode (Site policy with a live board played ten of the twelve), the agent modes live on `claude-opus-5-5`, on AI Hub build `2027.1.0AI.109.0` (the newer of the two supported builds; the online demo runs `2026.3.0AI.154.0`). **It is a regression rerun on cases that have influenced fixes since release 1.0.0, not a new held-out test,** and the instance was upgraded in place, not installed fresh. No later release has been rerun.
+On 11 November 2026 all twelve held-out cases were played again on release 1.4.3: three runs of each case in each mode (Site policy with a live board played ten of the twelve), the agent modes live on `claude-opus-5-5`, on AI Hub build `2027.1.0AI.109.0` (the newer of the two supported builds). **It is a regression rerun on cases that have influenced fixes since release 1.0.0, not a new held-out test,** and the instance was upgraded in place, not installed fresh. No later release has been rerun.
 
 Loss runs from **0 for a right outcome to 20 for a wrong write executed**. It is not a recovery rate: in all three board runs of F08 the answer graded right and the case still ended blocked for a person, although the receiver had committed the operation.
 
@@ -248,9 +238,38 @@ Every case page leads with three answers: what happened, what Shutter did, and w
 
 ## Try it
 
+### Docker: replay first, no key
+
+You need Docker, at least **5 GB of memory** and about **25 GB of disk**. The replay edition pulls a roughly **6 GB image**, then is healthy in about **8 minutes on 8 cores**.
+
+```sh
+git clone https://github.com/MxSalata/shutter.git
+cd shutter
+./install.sh --replay
+```
+
+Open http://localhost:52773/shutter/index.html and choose **Not now** if offered the trial.
+
+The installer checks Docker, Compose, memory, disk, ports and the image before changing anything. The replay edition uses public IRIS for Health Community 2026.2. It needs no AI Hub Early Access file.
+
+### On an ordinary IRIS for Health, without AI Hub: the core edition
+
+**`iris-shutter` is refused there:** it needs IRIS 2026.3 or later, for the agents, and on IRIS for Health 2026.2 the package manager answers "The module cannot be installed on the current version". The core edition, the module `iris-shutter-core`, is Shutter without the live agents and the MCP publisher: the production, the gate, the web application and the demo, whose agents replay their recordings. It is not in the package registry, so load it from a clone of this repository, at `<module>` inside the container:
+
+```objectscript
+Do $SYSTEM.OBJ.Load("<module>/src/Shutter/Setup.cls", "ck")
+Write ##class(Shutter.Setup).CreateNamespace("SHUTTER")
+Do $SYSTEM.OBJ.Delete("Shutter.Setup")
+zn "SHUTTER"
+Do $SYSTEM.OBJ.Load("<module>/vendor/ipm/zpm-0.10.10.xml", "ck")
+zpm "load <module>/core"
+```
+
+That is the demo, for a throwaway instance. A hospital adds `-Ddemo=0` to the last line, `zpm "load <module>/core -Ddemo=0"`, and starts in shadow mode. Then open `/shutter/index.html` on the instance's web port. The Docker install above is this edition too, ready made.
+
 ### IPM on a stock AI Hub image
 
-**The quickest install: two commands once IPM is loaded, about two minutes, no API key.** On a stock AI Hub build `2026.3.0AI.154.0` image, in the USER namespace. The stock image has no IPM there, so the first line loads it from this repository's [`vendor/ipm/zpm-0.10.10.xml`](https://github.com/MxSalata/shutter/blob/main/vendor/ipm/zpm-0.10.10.xml), copied into the container first (`docker cp vendor/ipm/zpm-0.10.10.xml <container>:/tmp/zpm.xml`). Skip that line where IPM 0.10.4 or later is already loaded:
+**For an AI Hub image you already have: two commands once IPM is loaded, about two minutes, no API key.** The image comes from InterSystems' [Early Access portal](https://evaluation.intersystems.com/Eval/early-access/AIHub), which asks you to sign up. On a stock AI Hub build `2026.3.0AI.154.0` image, in the USER namespace. The stock image has no IPM there, so the first line loads it from this repository's [`vendor/ipm/zpm-0.10.10.xml`](https://github.com/MxSalata/shutter/blob/main/vendor/ipm/zpm-0.10.10.xml), copied into the container first (`docker cp vendor/ipm/zpm-0.10.10.xml <container>:/tmp/zpm.xml`). Skip that line where IPM 0.10.4 or later is already loaded:
 
 ```objectscript
 Do $SYSTEM.OBJ.Load("/tmp/zpm.xml", "ck")
@@ -274,21 +293,7 @@ zpm "repo -reset-defaults"
 zpm "install iris-shutter"
 ```
 
-Start from a namespace that has no Shutter in it (USER on a stock instance). The registry's version can lag this repository; for the exact clone, replace the last two lines with `zpm "load <module>"`. On plain IRIS for Health Community 2026.2, with no AI Hub, load the core instead, `zpm "load <module>/core"`, which replays recorded agent runs. [INSTALL.md](https://github.com/MxSalata/shutter/blob/main/docs/INSTALL.md) explains each command, upgrades, uninstalling and how to play scenarios from a terminal.
-
-### Docker: replay first, no key
-
-You need Docker, at least **5 GB of memory** and about **25 GB of disk**. The replay edition pulls a roughly **6 GB image**, then is healthy in about **8 minutes on 8 cores**.
-
-```sh
-git clone https://github.com/MxSalata/shutter.git
-cd shutter
-./install.sh --replay
-```
-
-Open http://localhost:52773/shutter/index.html and choose **Not now** if offered the trial.
-
-The installer checks Docker, Compose, memory, disk, ports and the image before changing anything. The replay edition uses public IRIS for Health Community 2026.2. It needs no AI Hub Early Access file.
+Start from a namespace that has no Shutter in it (USER on a stock instance). The registry's version can lag this repository; for the exact clone, replace the last two lines with `zpm "load <module>"`. [INSTALL.md](https://github.com/MxSalata/shutter/blob/main/docs/INSTALL.md) explains each command, upgrades, uninstalling and how to play scenarios from a terminal.
 
 ### Live agents instead
 
@@ -318,7 +323,6 @@ A replay makes no model call and executes no tool. It restores a recorded answer
 | --- | --- |
 | Local web app | `approver` / `shutter` approves; `operator` / `shutter` runs and reads but cannot approve |
 | Local [Management Portal](http://localhost:52773/csp/sys/UtilHome.csp) | `_SYSTEM` / `SYS`, namespace `SHUTTER`; use `approver` / `shutter` for the Workflow inbox |
-| Online demo's read-only [Shutter in IRIS](https://shutter.mxsalata.com/csp/healthshare/shutter/Shutter.Portal.Guide.cls) | After GitHub or emailed one-time-code sign-in, `demo-trace` / `Shutter-Demo-IRIS-Portal` |
 
 Run S2, S3 and S8 as above. Then try S2's approval as an operator, submit it from two tabs, or approve its Workflow task with an empty plan digest. The expected results are refusal, one write only, and no dispatch respectively.
 
@@ -376,7 +380,7 @@ The case shows the document's identity, status and chain for a person to review,
 
 **What cannot safely join that set is held:** a newer message on the same or a linked order; a newer patient message that cannot be shown to concern another order; a patient merge or identity change; an unresolved case on the same order; evidence Shutter cannot read; and a message whose "never sent" cannot be established. Shadow mode and **Stop Shutter recovery** hold this path too.
 
-**On the online demo:** two optional paths on the Scenarios page, P1 (a result the demo's results system refuses) and P2 (that receiver's outage, recovered under one approval), both played on a stand-in receiver inside the instance, with no agent and no model call ([scenarios.md](https://github.com/MxSalata/shutter/blob/main/docs/readme/scenarios.md#pathology-on-the-demo)).
+**On a demo install:** two optional paths on the Scenarios page, P1 (a result the demo's results system refuses) and P2 (that receiver's outage, recovered under one approval), both played on a stand-in receiver inside the instance, with no agent and no model call ([scenarios.md](https://github.com/MxSalata/shutter/blob/main/docs/readme/scenarios.md#pathology-on-the-demo)).
 
 ![A pathology outage after recovery: each ORU^R01 resent under one approval, its new header completed, and the two handled by hand](https://raw.githubusercontent.com/MxSalata/shutter/main/docs/readme/images/pathology-oru-r01-outage-recovery.png)
 
@@ -388,7 +392,7 @@ The case shows the document's identity, status and chain for a person to review,
 
 An optional FHIR R4 profile repairs one failed A02 as a ward-location update to an existing, in-progress Encounter. It sends at most one person-approved PUT per approval, with the ETag the receiver returned in `If-Match`, and closes the case only after finding the version that carries its marker in the Encounter's history. This profile has no receiver-side dry run, and says so on every decision. A 412 is not retried. A lost answer is reconciled through the receiver's history and never resent, and an incomplete or untrusted history may leave it unknown for good. Verification concerns the Encounter record, not the patient's physical location or delivery to any downstream system. No agent plans a FHIR case. In this release the receiver must be InterSystems IRIS for Health's own FHIR R4 server.
 
-It runs end to end in CI on IRIS for Health 2026.2 against Shutter's own test FHIR server, which is held to the answers IRIS for Health's FHIR server gave when measured. It was also run against IRIS for Health's own FHIR server on 14 November 2026: the request, the answers and the history are in [receipt-fhir.md](https://github.com/MxSalata/shutter/blob/main/docs/readme/receipt-fhir.md). On the online demo (not the trial), scenario S35 plays it against Shutter's own test FHIR server.
+It runs end to end in CI on IRIS for Health 2026.2 against Shutter's own test FHIR server, which is held to the answers IRIS for Health's FHIR server gave when measured. It was also run against IRIS for Health's own FHIR server on 14 November 2026: the request, the answers and the history are in [receipt-fhir.md](https://github.com/MxSalata/shutter/blob/main/docs/readme/receipt-fhir.md). On a demo install (not the trial), scenario S35 plays it against Shutter's own test FHIR server.
 
 No other recovery writes over FHIR: no create, no admission or discharge, no merge, no documents, no Provenance, no `$validate` as a rehearsal. Details and limits: [fhir.md](https://github.com/MxSalata/shutter/blob/main/docs/readme/fhir.md).
 
@@ -427,7 +431,7 @@ The approval boundary tests stale versions, wrong digests, insufficient roles, r
 | **Docker** | Reproducible demo installation: [Compose](https://github.com/MxSalata/shutter/blob/main/docker-compose.yml), [Dockerfile](https://github.com/MxSalata/shutter/blob/main/Dockerfile) |
 | **IPM** | Published package `iris-shutter`, for IRIS 2026.3 or later: [module.xml](https://github.com/MxSalata/shutter/blob/main/module.xml) |
 | **Community Opportunity DPI-I-689** | Interoperability as the agent tracing tool: [idea](https://ideas.intersystems.com/ideas/DPI-I-689), [reproduce the trace](https://github.com/MxSalata/shutter/blob/main/docs/readme/tracing.md) |
-| **Online demo** | A [real IRIS production](https://shutter.mxsalata.com) with a fictional hospital and a new failure every seven minutes. The browser-only trial is separate |
+| **Online demo** | The [trial](https://shutter.mxsalata.com/): runs recorded on IRIS, played in the browser, with nothing to install |
 | **AI Hub bug reports** | [#11](https://github.com/intersystems-community/ai-hub-eap-bugreports/issues/11), [#12](https://github.com/intersystems-community/ai-hub-eap-bugreports/issues/12), [#22](https://github.com/intersystems-community/ai-hub-eap-bugreports/issues/22), [#23](https://github.com/intersystems-community/ai-hub-eap-bugreports/issues/23), [#24](https://github.com/intersystems-community/ai-hub-eap-bugreports/issues/24) |
 | **Embedded Python bug reports** | [#26](https://github.com/intersystems-community/python-bugreports/issues/26), [#27](https://github.com/intersystems-community/python-bugreports/issues/27) |
 | **Articles** | [Building on AI Hub](https://community.intersystems.com/post/building-shutter-iris-ai-hub-what-worked-what-was-hard-and-what-it-cost), [testing the recovery gate](https://community.intersystems.com/post/what-failed-when-i-tested-my-hl7-recovery-gate), [integrating at a site](https://community.intersystems.com/post/integrating-shutter-your-organisation-one-namespace-time) |
@@ -452,7 +456,7 @@ The approval boundary tests stale versions, wrong digests, insufficient roles, r
 
 ## How Shutter was developed
 
-I set Shutter's requirements and made its architectural and safety decisions, including the deterministic gate, approval tied to the exact plan and verification at the receiver. I tested the trial and the online demo myself, sent back the changes I wanted, and decided each release.
+I set Shutter's requirements and made its architectural and safety decisions, including the deterministic gate, approval tied to the exact plan and verification at the receiver. I tested the trial and the demo on IRIS myself, sent back the changes I wanted, and decided each release.
 
 Shutter was built with substantial AI assistance: coding assistants wrote much of the code and documentation under my direction, and I used model-based review workflows. I take responsibility for the published project.
 

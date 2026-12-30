@@ -314,7 +314,7 @@ Scenario S20 is written with it: S2's start, a `wait_for_state` for `awaiting_ap
 
 ## 4.4 The live hospital (v1.34)
 
-The public demo runs a hospital that never stops. The HOSPITAL production's item **Live PAS** (`Hospital.LivePlayer`, a
+A demo can run a hospital that never stops (`SHUTTER_LIVE=1`). The HOSPITAL production's item **Live PAS** (`Hospital.LivePlayer`, a
 business service on `Ens.InboundAdapter` with `CallInterval` 60, disabled in `Hospital.Production`) plays one of Shutter's
 scenarios every `EveryMinutes` with fresh synthetic patients at present times and the scenario's faults applied to the
 receivers, so the errors are real, and between stories writes one ordinary message a minute (an admission to a free bed, a
@@ -1608,7 +1608,7 @@ such a case, the entry's instructions and those of every other site entry that m
 site policy". The Site profile page's **Our own scenarios** lists the entries and is where a person writes one (from a
 closed case: "Make this one of our scenarios" on the case), proves it, sends it for approval, and approves, rejects,
 suspends, retires or resumes it, each through the routes above, naming the version and digest or the revision it read; the page computes no case decision (who decides, the outcome) and sends no field for one, and an approval's `decision` is the person's approve or reject.
-On the public demo the page reads the entries and runs the preview ("Try it"); its saves are locked. Not in this release:
+On a public demo the page reads the entries and runs the preview ("Try it"); its saves are locked. Not in this release:
 export and import.
 
 **Three limits.** The recorded Rules only baseline resends past a site entry on a demo instance, as it does past E1. An
@@ -1947,7 +1947,7 @@ reached the cap, or the run's estimate no longer fits (1.4.6), the run is not se
 and when it resets. A board whose members all answered so has no board answer (6.6), as when replay mode has no recording
 (the case says which); a question or a review fails with the status. `GET
 /settings` and the Doctor carry `budget: {dailyUsd, spentTodayUsd, exhausted, since, resetsAt, perUserUsd}`, and `GET /settings`
-adds the caller's own `spentByMeUsd` and `shareExhausted`. The public demo sets the cap with an API key of its own; the cap bounds
+adds the caller's own `spentByMeUsd` and `shareExhausted`. A public demo sets the cap with an API key of its own; the cap bounds
 spend plus estimates, not the provider's invoice (below). **Each user's share** (`SHUTTER_JUDGE_BUDGET_USD` into `^Shutter.Config("judgeBudgetUsd")`,
 0 or unset means none): every agent request carries who asked (`RequestedBy`: a question's asker, a judge who convened the
 board, since v1.57 the user who started the scenario run that opened the case (`Shutter.Store.Case` `ScenarioBy`, from
@@ -3181,7 +3181,7 @@ The AI Hub build only: the core edition has no `%AI.MCP.Service`, and the Doctor
 ## 16. The demo's portal page (v1.41)
 
 `Shutter.Portal.Guide`, a `%CSP.Page` in the Management Portal's own web application of the namespace
-(`/csp/healthshare/shutter/Shutter.Portal.Guide.cls` on the public demo), is the demo's way into IRIS: what is running, the
+(`/csp/healthshare/shutter/Shutter.Portal.Guide.cls` on IRIS for Health), is the demo's way into IRIS: what is running, the
 board's case in the Visual Trace, the latest cases, and links to the portal's pages the demo leaves open.
 
 - **Who gets it.** A demo instance only (`^Shutter.Config("demo")`), and a holder of `Shutter_Portal` or `Shutter_Operate`;

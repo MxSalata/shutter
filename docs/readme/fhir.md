@@ -54,7 +54,7 @@ Run **S35** in **Site policy** mode, the only mode it is defined for: a failure 
 7. `FHIR Out` reads the Encounter again and sends one `PUT Encounter/enc-1035` with `If-Match: W/"1"`. The server answers with version `"2"`.
 8. `FHIR Verifier` finds version `"2"`, carrying Shutter's marker, in the Encounter's history, reads it back by its version id, checks it against the approved base and checks that the current record has not undone the move. The case resolves "verified". The engine's message is never resent.
 
-Every scenario run, by anyone, resets and seeds the test FHIR server again and revokes the approval of an S35 case that is still open. The online demo plays S35 once it runs an image built from a release that has it.
+Every scenario run, by anyone, resets and seeds the test FHIR server again and revokes the approval of an S35 case that is still open.
 
 ## What stops it
 

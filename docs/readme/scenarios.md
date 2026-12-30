@@ -1,6 +1,6 @@
 # Scenarios, step by step, and what to look for
 
-[First steps](https://github.com/MxSalata/shutter/blob/main/docs/readme/first-steps.md#what-to-look-at) picks out a few of these. This page has every scenario and a checklist of where each part of the task shows. Sign in as `approver` (password `shutter`) on your own instance, or as `demo` (password `shutter`) in the online demo. The online demo is a live hospital that plays its own failures. Since 1.4.4 `demo` can also press **Run**: the scenarios play from their recordings, with no model call and no spend, and it can approve a case that waits. The judges' account runs the agents live. Neither resets the shared demo, which resets hourly, and the single investigator has no recording, so `demo` can't run that mode. The online demo's site profile asks a person at tier 2, so there step 4 ends at an approval task, not an automatic release.
+[First steps](https://github.com/MxSalata/shutter/blob/main/docs/readme/first-steps.md#what-to-look-at) picks out a few of these. This page has every scenario and a checklist of where each part of the task shows. Sign in as `approver` (password `shutter`) on your own instance. Without a model key the scenarios play from their recordings, with no model call and no spend; the single investigator has no recording, so that mode needs a key. With the demo hospital's own feed on (`SHUTTER_LIVE=1`) the site profile asks a person at tier 2, so there step 4 ends at an approval task, not an automatic release.
 
 ## Every scenario
 
@@ -29,7 +29,7 @@ Two optional paths, counted apart from the 37 scenarios, under **Pathology on th
 
 1. Run **P1**. One ORU^R01 result goes to the results system, which answers AE: one test code in it, `ZZUNK`, is not one it knows. A case opens at `Lab Results Out` and goes to a person: its findings name the OBX (set id 5) and the receiver's own words, and it offers no resend, since Shutter never resends one order or result by itself.
 2. Run **P2**. The results system goes down, three results fail without a connection ever opening, and it comes back. About a minute later **Incidents** shows the outage of `Lab Results Out` offering the three, in order (its link on the Scenarios page opens that card). The receiver declares duplicates unknown, so the approval asks you to say you checked the receiver; then **Engine Resend** sends each again unchanged, one at a time. Each reads Completed in the engine, which says the stand-in took it and no more: nothing is verified at the receiver.
-3. P2 runs again only once its last outage is closed (approve its resend, or close it on its card with a reason), and not within about five minutes of its last run, so each run's outage lists only its own results. The demo is shared: another visitor's P2 outage may be the open one.
+3. P2 runs again only once its last outage is closed (approve its resend, or close it on its card with a reason), and not within about five minutes of its last run, so each run's outage lists only its own results. On a demo that several people use, the open one may be somebody else's.
 
 ## What to look for
 

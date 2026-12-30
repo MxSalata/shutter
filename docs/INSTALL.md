@@ -928,8 +928,8 @@ tier, a draft's tier 3 included, asks a person to approve a single failed messag
 the board, whose plan a person then approves. A value is `automatic`, `approval`, `per_chain` (an incident's chains approved one task
 each) or `board`; a missing or unknown one reads as `approval`. Only a tier the profile sets to `automatic` lets a case write to a
 receiver with no person, through the gate's checks alone. A demo install keeps the earlier table as its own, labelled setting: tiers 1
-and 2 write a single failed message with no approval, tier 1 an ordered chain too, and the online demo's live hospital (`SHUTTER_LIVE=1`) asks a person for a single failed message at tier 2
-as well.
+and 2 write a single failed message with no approval, tier 1 an ordered chain too, and with the demo hospital's own feed on
+(`SHUTTER_LIVE=1`) it asks a person for a single failed message at tier 2 as well.
 A non-demo install also starts with no automatic release of its own: the seed's demo receivers are replaced by one draft to fill
 in, and every `automatic` in its policy reads `approval`, so every write waits for a person. The earlier table is also what you can
 choose for your own tiers: tier 1 writes a single failed message or an ordered chain with no approval; tier 2 writes a single failed

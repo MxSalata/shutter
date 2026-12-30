@@ -5,7 +5,7 @@
 
 Looks for the token formats that leak most often (Anthropic, OpenAI, GitHub, AWS, Google, Slack keys and private key
 blocks) and for a committed `.env` (only `.env.example` belongs in the repository). The demo's published passwords
-(the README's Online demo line) are public on purpose and not matched. A finding prints its file, line or commit and the
+(the README's sign-in table) are public on purpose and not matched. A finding prints its file, line or commit and the
 kind of secret, with the value masked. Exit status 1 when anything is found. Standard library only.
 """
 import argparse
