@@ -34,7 +34,8 @@ ClassMethod ByCode(code As %String) As Shutter.Store.BlockReason
 /// any message to a receiver with no record to read, and for a refused one. Its next step says what the engine did with
 /// the message (<method>AfterFailure</method>): one that will not go by itself is never called one that may. For a
 /// case of a FHIR receiver its own words where the catalogue's promise a wait (<method>ForFHIR</method>). The stored row
-/// is never changed.
+/// is never changed. A next step begins with what to do: the page's first line shows only its first sentence, or a long one's
+/// first clause.
 ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Store.BlockReason
 {
     Set r = ..ForReceiver(code, case.Receiver)
@@ -64,7 +65,7 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
         Set r = r.%ConstructClone()
         Set r.Title = "The engine has delivered this message since"
         Set r.Prerequisite = "A person's look at the receiver"
-        Set r.NextAction = "The engine has delivered it since the case opened: do not send it again and do not enter it by hand. Check at the receiver that it is there, then mark the case handled; if it is not there, ask the receiver's team."
+        Set r.NextAction = "Check the receiver has it, and do not send it again or enter it by hand. The engine has delivered it since the case opened. Once it is seen there, mark the case handled; if it is not there, ask the receiver's team."
         Set r.Owner = "Operator", r.ReevaluateWhen = "A person marks the case handled"
         Set r.Text = "The source's engine marked the delivery Completed after the failure. What that proves is what the receiver's acknowledgement means, as the case's first line says, so a person closes the case."
         Quit r
@@ -77,8 +78,10 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
         // receiver has answered.
         Set own = (##class(Shutter.Store.SiteProfile).ReceiverPath(case.Receiver, "state", "E") = "") && (order || (after = "refused") || (##class(Shutter.Store.SiteProfile).DraftDetail(case.Receiver) = ""))
     } ElseIf (code = "PARSE_FAILED") || (code = "NEW_PATTERN") || (code = "ESCALATED") {
-        // The delivery failed at the receiver, and Shutter sends such a receiver nothing whatever the message holds.
+        // The delivery failed at the receiver, and Shutter sends such a receiver nothing whatever the message holds. A refusal by
+        // a receiver with no record to read, a merge's too, has its own step: no findings and no gate's notes are there to read.
         Set own = order && (after '= "") && (case.DocumentJSON = "")
+        If (after = "refused") && (##class(Shutter.Store.SiteProfile).ReceiverPath(case.Receiver, "state", "E") = "") Set own = 1
     }
     If 'own && (code = "NEW_PATTERN") && '..AgentsRan(case) {
         Set r = r.%ConstructClone()
@@ -96,12 +99,12 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
     Set r.Text = $SELECT(..IsOrder(case): "This is an order or a result. Shutter sends nothing for one such message on its own", order: "This receiver keeps orders and results, and Shutter sends it nothing on its own", 1: "This receiver has no record Shutter can read, so what it holds can't be compared, collecting the evidence again changes nothing, and Shutter sends it nothing on its own")
     If after = "refused" {
         Set r.Title = "The receiver refused this message"
-        Set r.NextAction = "The receiver refused it and the engine has set it aside: it will not go by itself. First look whether it has gone since (the source's Message Viewer shows a message sent again) and whether the receiver holds it already (its answer would say so): in either case only mark the case handled. Otherwise put right with the receiver's team what the answer names, then send it again from the Message Viewer or enter it at the receiver by hand, and mark the case handled."
+        Set r.NextAction = "Read the receiver's answer, then look whether the message has gone since. The receiver refused it and the engine has set it aside: it will not go by itself. If it has gone since (the source's Message Viewer shows a message sent again), or the receiver holds it already (its answer would say so), only mark the case handled. Otherwise put right with the receiver's team what the answer names, then send it again from the Message Viewer or enter it at the receiver by hand, and mark the case handled."
         Set r.Text = r.Text _ ". The receiver answered, and its answer says why."
         Quit r
     }
     If after = "finished" {
-        Set r.NextAction = "It will not go by itself: the engine has finished with it. Check at the receiver whether it took the message, unless the log shows that none of the attempts reached it. Then send the case to the receiver's team, or mark it handled once it has been sent again or entered at the receiver by hand."
+        Set r.NextAction = "Check at the receiver whether it took the message. It will not go by itself: the engine has finished with it. Where the log shows that none of the attempts reached the receiver, there is nothing to check. Then send the case to the receiver's team, or mark it handled once it has been sent again or entered at the receiver by hand."
         Set r.Text = r.Text _ ", and the message itself may be sound: a person decides, starting from the source's Message Viewer."
         Quit r
     }
