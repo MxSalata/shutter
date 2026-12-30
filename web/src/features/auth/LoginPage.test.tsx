@@ -85,36 +85,26 @@ describe('LoginPage', () => {
     expect(screen.queryByRole('button', { name: 'Demo users' })).not.toBeInTheDocument();
   });
 
-  it("names the online demo's account outside the disclosure on a demo instance", async () => {
-    await renderDemoLogin();
-    const line = screen.getByText(/Online demo:/);
-    expect(line).toHaveTextContent('Online demo: demo / shutter.');
-    // How that account's runs execute, said where it is entered, one press away so the page keeps its word budget: a
-    // replay on real IRIS, not the trial and not live
-    expect(
-      screen.getByText(
-        /On the online demo, scenario runs from the demo account replay the recorded agents on real IRIS, with no new inference; the judges' account there calls the agents live\./,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Demo users' })).toHaveAttribute('aria-expanded', 'false');
-    expect(line.closest('[data-tech-detail]')).toBeNull();
-    expect(screen.getByText(/They are for your own instance/)).toBeInTheDocument();
-  });
-
-  it("names an install's own users first, above the online demo's account", async () => {
+  it("names an install's own users outside the disclosure on a demo instance, and nobody else's", async () => {
     await renderDemoLogin();
     const own = screen.getByText(/Your own install:/);
     expect(own).toHaveTextContent('Your own install: approver or operator / shutter.');
     expect(own.closest('[data-tech-detail]')).toBeNull();
-    const online = screen.getByText(/Online demo:/);
-    expect(own.compareDocumentPosition(online) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // How the agents run there, said where the users are named, one press away so the page keeps its word budget: a
+    // replay on real IRIS, not the trial and not live
+    expect(
+      screen.getByText(
+        /They are for your own instance\. Its agents replay their recordings, with no new inference, until it has AI Hub and a model key\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Demo users' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(/online demo/i)).not.toBeInTheDocument();
   });
 
   it('names no online demo account on a site install', async () => {
     const { client } = renderLogin(false);
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     await waitFor(() => expect(client.getQueryState(keys.health)?.status).toBe('success'));
-    expect(screen.queryByText(/Online demo:/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Your own install:/)).not.toBeInTheDocument();
   });
 
@@ -604,16 +594,18 @@ describe('LoginPage, the proof on a demo install', () => {
 
 /** The public demo's health answer, as a server that says its live hospital's switch and cadence there would send it. */
 const LIVE_HOSPITAL = { live: { enabled: true, every_minutes: 7 } };
-const PUBLIC_DEMO_LINE = `Live on a real IRIS for Health instance with AI Hub (build ${PROOF.recordedOn?.build}): an Interoperability production with made-up patients, a new failure every 7 minutes, reset on the hour.`;
+const PUBLIC_DEMO_LINE =
+  'Live on a real IRIS for Health instance: an Interoperability production with made-up patients, a new failure every 7 minutes.';
 
 describe('LoginPage, the line on what stands behind it', () => {
   beforeEach(() => resetMock(null));
 
-  it("says it under the heading on the public demo, in the author's words, with the build from the evaluation", async () => {
+  it("says it under the heading where the live hospital is on, in the author's words", async () => {
     renderLogin(true, 'plain', LIVE_HOSPITAL);
     const line = await screen.findByTestId('sign-in-instance');
-    expect(PROOF.recordedOn?.build).toBe('2026.3.0AI.154.0');
     expect(line).toHaveTextContent(PUBLIC_DEMO_LINE);
+    // Neither AI Hub nor a build, which the health answer doesn't say, and no reset, which an install doesn't do
+    expect(line).not.toHaveTextContent(/AI Hub|build|reset/);
     // Right under the h1, before the form's first field, and on both viewports (no data-viewport on it or its parents)
     const h1 = screen.getByRole('heading', { level: 1, name: 'Sign in' });
     expect(h1.nextElementSibling).toBe(line);
@@ -623,7 +615,7 @@ describe('LoginPage, the line on what stands behind it', () => {
     expect(line.querySelector('code')).toBeNull();
   });
 
-  it("says it the same in Technical, and the build only where the instance's live hospital is on", async () => {
+  it('says it the same in Technical', async () => {
     renderLogin(true, 'technical', LIVE_HOSPITAL);
     expect(await screen.findByTestId('sign-in-instance')).toHaveTextContent(PUBLIC_DEMO_LINE);
   });
@@ -631,7 +623,7 @@ describe('LoginPage, the line on what stands behind it', () => {
   it("follows the player's own cadence, as the banner does", async () => {
     renderLogin(true, 'plain', { live: { enabled: true, every_minutes: 1 } });
     expect(await screen.findByTestId('sign-in-instance')).toHaveTextContent(
-      /made-up patients, a new failure every minute, reset on the hour\.$/,
+      /made-up patients, a new failure every minute\.$/,
     );
   });
 
@@ -656,7 +648,7 @@ describe('LoginPage, the line on what stands behind it', () => {
     await screen.findByRole('button', { name: 'Sign in' });
     await waitFor(() => expect(client.getQueryState(keys.health)?.status).toBe('success'));
     expect(screen.queryByTestId('sign-in-instance')).not.toBeInTheDocument();
-    expect(container).not.toHaveTextContent(/production with made-up patients|reset on the hour|real IRIS/);
+    expect(container).not.toHaveTextContent(/production with made-up patients|real IRIS/);
   });
 
   it('says nothing before the health answer comes, nor when it fails', async () => {
@@ -680,17 +672,15 @@ describe('LoginPage, the line on what stands behind it', () => {
     expect(screen.queryByTestId('sign-in-instance')).not.toBeInTheDocument();
   });
 
-  it('leaves the build out when the evaluation names no image, and says no more than the signals give', () => {
-    expect(instanceLine({ demo: true, ...LIVE_HOSPITAL }, null)).toBe(
-      'Live on a real IRIS for Health instance with AI Hub: an Interoperability production with made-up patients, a new failure every 7 minutes, reset on the hour.',
+  it('says no more than the signals give', () => {
+    expect(instanceLine({ demo: true, ...LIVE_HOSPITAL })).toBe(PUBLIC_DEMO_LINE);
+    expect(instanceLine({ demo: true, live: { enabled: true } })).toMatch(
+      /made-up patients, a new failure every few minutes\.$/,
     );
-    expect(instanceLine({ demo: true, live: { enabled: true } }, PROOF.recordedOn)).toMatch(
-      /made-up patients, a new failure every few minutes, reset on the hour\.$/,
-    );
-    expect(instanceLine({ demo: true }, PROOF.recordedOn)).toBe('Live on a real IRIS for Health instance.');
-    expect(instanceLine({ demo: false, ...LIVE_HOSPITAL }, PROOF.recordedOn)).toBeNull();
-    expect(instanceLine({ ...LIVE_HOSPITAL }, PROOF.recordedOn)).toBeNull();
-    expect(instanceLine(undefined, PROOF.recordedOn)).toBeNull();
+    expect(instanceLine({ demo: true })).toBe('Live on a real IRIS for Health instance.');
+    expect(instanceLine({ demo: false, ...LIVE_HOSPITAL })).toBeNull();
+    expect(instanceLine({ ...LIVE_HOSPITAL })).toBeNull();
+    expect(instanceLine(undefined)).toBeNull();
   });
 });
 
@@ -716,7 +706,7 @@ describe('LoginPage, the way into the trial', () => {
   it('names no trial user and offers none: the trial has its own sign-in page', async () => {
     renderLogin(true);
     await screen.findByText(/The demo installs two users/);
-    for (const name of ['Online demo role', 'Judge', 'Choose who you are in the trial'])
+    for (const name of ['Demo viewer', 'Judge', 'Choose who you are in the trial'])
       expect(screen.queryByText(name)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Continue/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Try the demo/)).not.toBeInTheDocument();
@@ -762,7 +752,7 @@ describe('LoginPage, how much it says', () => {
     const { container } = renderLogin(true, 'plain', LIVE_HOSPITAL);
     await screen.findByText(/The demo installs two users/);
     const line = wordCount((await screen.findByTestId('sign-in-instance')).textContent);
-    expect(line).toBeGreaterThan(20);
+    expect(line).toBeGreaterThan(15);
     expect(line).toBeLessThanOrEqual(INSTANCE_LINE_LIMIT);
     const laptop = wordsOn(container, 'laptop').length;
     const phone = wordsOn(container, 'phone').length;

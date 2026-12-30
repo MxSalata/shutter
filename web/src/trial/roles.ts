@@ -6,12 +6,12 @@ export const TRIAL_ROLES: { role: TrialRole; name: string; can: string }[] = [
   { role: 'operator', name: 'Operator', can: 'Runs scenarios, cannot approve.' },
   {
     role: 'demo',
-    name: 'Online demo role',
+    name: 'Demo viewer',
     can: 'Approves and runs scenarios from their recordings, cannot reset or configure; sees the replayed hospital feed.',
   },
   {
     role: 'judge',
     name: 'Judge',
-    can: 'Approves and runs scenarios, cannot reset or configure, as a judge on the online demo.',
+    can: 'Approves and runs scenarios, cannot reset or configure.',
   },
 ];

@@ -154,7 +154,7 @@ describe('the trial banner', () => {
     const popover = await screen.findByRole('dialog', { name: 'The trial environment' });
     expect(within(popover).getByTestId('trial-no-inference')).toHaveTextContent(TRIAL_NO_INFERENCE);
     expect(TRIAL_NO_INFERENCE).toBe(
-      "No model is called here: scenario runs play from recordings made on IRIS, so nothing you see is new inference. On the online demo, real IRIS replays the recorded agents from the demo sign-in, and the judges' sign-in calls the model.",
+      'No model is called here: scenario runs play from recordings made on IRIS, so nothing you see is new inference. On your own install, real IRIS replays the recorded agents, and calls a model only where it has AI Hub and a model key.',
     );
   });
 
@@ -267,7 +267,7 @@ describe("the header's help and user menus", () => {
     expect(menu).toHaveAccessibleDescription(TRIAL_ONLY_WORDS);
     // The trial's words: "live" only in "live system", no dashes
     expect(TRIAL_ONLY_WORDS).toBe(
-      'This copy is the trial only. The live system runs on an IRIS instance: your own install or the online demo.',
+      'This copy is the trial only. The live system runs on an IRIS instance of your own.',
     );
     expect(TRIAL_ONLY_WORDS.replace(/\blive system\b/g, '')).not.toMatch(/\blive\b/i);
     expect(TRIAL_ONLY_WORDS).not.toMatch(/[\u2013\u2014]/);

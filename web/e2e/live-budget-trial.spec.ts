@@ -187,7 +187,6 @@ test.describe(`the live budget on the public demo, against a v1.37 server ${area
     await page.goto('./#/cases');
     const line = banner(page).getByTestId('live-budget-line');
     await expect(line).toBeVisible();
-    await expect(banner(page).getByTestId('live-reset-line')).toBeVisible();
     // Measured at Arial's metrics, near a phone's own font: a runner's default font can be wider than any phone's
     await page.addStyleTag({
       content: '* { font-family: "Liberation Sans", Arial, sans-serif !important; }',
@@ -220,7 +219,6 @@ test.describe(`the live budget on the public demo, against a v1.37 server ${area
     await expect(line.getByRole('link', { name: CASE })).toHaveAttribute('href', `#/cases/${CASE}`);
     // The board's line stands in the place of the budget's, which is for the judges' account only
     await expect(banner(page).getByTestId('live-budget-line')).toHaveCount(0);
-    await expect(banner(page).getByTestId('live-reset-line')).toBeVisible();
     const bannerBox = (await banner(page).boundingBox())!;
     const lineBox = (await line.boundingBox())!;
     expect(lineBox.x + lineBox.width).toBeLessThanOrEqual(bannerBox.x + bannerBox.width);
@@ -335,7 +333,6 @@ test.describe(`the live budget on the public demo, against a v1.37 server ${area
         await stubServer(page, BOTH, undefined, DEMO);
         await page.reload();
         await expect(banner(page).getByTestId('live-board-link')).toContainText('One went to the live board');
-        await expect(banner(page).getByTestId('live-reset-line')).toBeVisible();
         await expect(banner(page).getByTestId('live-budget-line')).toHaveCount(0);
         await expect(banner(page)).not.toContainText(/from the author|judges' live agents/);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(

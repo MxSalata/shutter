@@ -94,7 +94,8 @@ export function ScenariosHero({ demo = false }: { demo?: boolean }) {
               <>
                 {byEnv({
                   live: "Here the site's written policy proposes the fix, with no agent:",
-                  trial: "On the online demo the site's written policy proposes the fix, with no agent:",
+                  trial:
+                    "On an install's own hospital feed the site's written policy proposes the fix, with no agent:",
                 })}{' '}
                 watch the gate check, a person or the policy release and the receiver verify. To see the board
                 of IRIS AI Hub agents decide, open <BoardRecording />.
@@ -363,7 +364,7 @@ function FirstActions({
           <Text size="sm" c="dimmed">
             {byEnv({
               live: 'No case yet: the hospital plays one every few minutes.',
-              trial: "No recording of it here; the online demo's hospital plays it.",
+              trial: "No recording of it here; an install's hospital feed plays it.",
             })}
           </Text>
         ) : null
@@ -468,7 +469,7 @@ export function TryFirst({
           {demo
             ? byEnv({
                 live: 'The hospital plays these in Site policy mode.',
-                trial: "Recorded; the online demo's hospital plays these in Site policy mode.",
+                trial: "Recorded; an install's hospital feed plays these in Site policy mode.",
               })
             : 'A short route, in this order.'}
         </Text>

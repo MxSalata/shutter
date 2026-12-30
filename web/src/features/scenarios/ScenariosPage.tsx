@@ -1253,7 +1253,7 @@ export default function ScenariosPage() {
             {byEnv({
               live: 'This hospital plays its stories by itself, and this sign-in reads and approves: it does not run or reset a scenario. The trial and your own instance run them.',
               trial:
-                "The online demo's hospital plays its stories by itself, so this role cannot run one. To run one, switch to Operator or Approver in the menu at the top right.",
+                "An install's hospital feed plays its stories by itself, and this role cannot run one. To run one, switch to Operator or Approver in the menu at the top right.",
             })}
           </Text>
         ) : null}

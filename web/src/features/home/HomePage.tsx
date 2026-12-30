@@ -18,7 +18,6 @@ import { useCan, useCasesOnce, useHealth } from '@/api/hooks';
 import { PageHeader } from '@/components/PageHeader';
 import { Term } from '@/components/Term';
 import { TRIAL, trialHref } from '@/env/mode';
-import { PORTAL_SIGN_IN } from '@/lib/hospital';
 import { useTechnical } from '@/stores/appearance';
 import { hueVar } from '@/lib/hues';
 import {
@@ -170,7 +169,7 @@ function CasesToOpen() {
   );
 }
 
-/** The demo's page inside IRIS, on an instance that has it, and the one place that says what the online demo asks first. */
+/** The demo's page inside IRIS, on an instance that has it. */
 function PortalCard() {
   const shown = usePortalPage();
   if (!shown) return null;
@@ -196,9 +195,6 @@ function PortalCard() {
             <VisuallyHidden>(opens in a new tab)</VisuallyHidden>
           </Title>
           <Text size="sm">{PORTAL_PAGE.about}</Text>
-          <Text size="sm" c="dimmed">
-            Online demo: Cloudflare sign-in first ({PORTAL_SIGN_IN}).
-          </Text>
         </Stack>
       </Group>
     </Card>

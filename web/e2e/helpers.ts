@@ -64,7 +64,7 @@ export const banner = (page: Page) =>
   page.getByRole('region', { name: /^Mikolaj's Fictional Hospital, (live|replayed)$/ });
 
 /** The note beside the locked Save for the public demo's role: its editors work, and nothing is saved. */
-export const READ_ONLY = /The online demo's settings are locked: nothing is saved\./;
+export const READ_ONLY = /The demo's settings are locked: nothing is saved\./;
 
 /** One screen that the accessibility and layout runs check. */
 export interface Screen {

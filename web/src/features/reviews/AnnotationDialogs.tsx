@@ -89,7 +89,7 @@ export function useAnnotationDialogs(review: ReviewDetail, locked: string | null
   const demoNote =
     TRIAL && !locked ? (
       <Alert color="blue" variant="light" title="Demo replay" role="note">
-        The online demo keeps no annotations: it answers as an instance would refuse a change it cannot make.
+        The trial keeps no annotations: it answers as an instance would refuse a change it cannot make.
       </Alert>
     ) : null;
 

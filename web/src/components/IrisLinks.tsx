@@ -1,9 +1,5 @@
 import { Group, Text } from '@mantine/core';
 import { Fragment } from 'react';
-import { useSettings } from '@/api/hooks';
-import { TRIAL } from '@/env/mode';
-import { resetsHourly } from '@/lib/budget';
-import { PORTAL_SIGN_IN } from '@/lib/hospital';
 import { messageContentsLink } from '@/lib/messageLink';
 import type { Screenshot } from '@/lib/screenshots';
 import { traceScreenshot } from '@/lib/screenshots';
@@ -32,8 +28,6 @@ export interface IrisLink {
  * case, at the cost of one quiet line for the newcomer.
  */
 export function IrisLinks({ links }: { links: IrisLink[] }) {
-  const settings = useSettings().data;
-  const onlineDemo = !TRIAL && resetsHourly(settings);
   if (!links.length) return null;
   const firstNote = links.findIndex((l) => !l.screenshot);
   return (
@@ -69,12 +63,6 @@ export function IrisLinks({ links }: { links: IrisLink[] }) {
           </Text>
         </Fragment>
       ))}
-      {onlineDemo ? (
-        <Text size="xs" c="dimmed" span data-testid="iris-sign-in">
-          Opens IRIS&apos;s Management Portal in a new tab; it first asks for {PORTAL_SIGN_IN}, then
-          IRIS&apos;s read-only sign-in demo-trace (password in the README&apos;s sign-in table).
-        </Text>
-      ) : null}
     </Group>
   );
 }

@@ -831,7 +831,7 @@ describe('SiteProfilePage, a change a case suggested', () => {
 
 describe("SiteProfilePage, as the public demo's role reads it", () => {
   const suggestion = suggestionHref({ caseId: 'C-000008', fact: 'W1' }).replace('/site-profile', '');
-  const LOCKED = "The online demo's settings are locked: nothing is saved.";
+  const LOCKED = "The demo's settings are locked: nothing is saved.";
 
   beforeEach(() => resetMock('demo'));
 
@@ -904,7 +904,7 @@ describe('SiteProfilePage, which server it asks', () => {
     });
     renderPage();
     expect(await screen.findByTestId('save-locked')).toHaveTextContent(
-      "The online demo's settings are locked: nothing is saved.",
+      "The demo's settings are locked: nothing is saved.",
     );
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm these answers…' }));
     const dialog = await screen.findByRole('dialog');

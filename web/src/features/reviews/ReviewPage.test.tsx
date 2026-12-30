@@ -711,9 +711,7 @@ describe('ReviewPage', () => {
       'Purged by the site script',
     );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as false positive' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      /^The online demo keeps no annotations\./,
-    );
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/^The trial keeps no annotations\./);
   });
 
   it('opens the annotation dialog for an operator, and locks its save: only an approver saves', async () => {
@@ -735,7 +733,7 @@ describe('ReviewPage', () => {
     serveMarked();
     renderAt('/reviews/PR-000001');
     await screen.findByRole('heading', { name: 'Review PR-000001' });
-    const LOCKED = "The online demo's settings are locked: nothing is saved.";
+    const LOCKED = "The demo's settings are locked: nothing is saved.";
     expect(await screen.findByTestId('save-locked')).toHaveTextContent(LOCKED);
     expect(within(row('F10')).getByText('Intended')).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole('button', { name: /^Annotate / })[0]);

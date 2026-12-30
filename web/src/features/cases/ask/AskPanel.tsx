@@ -238,7 +238,7 @@ function useFreeText(): FreeTextAccess {
   if (me.can?.liveAgents === false)
     return {
       open: false,
-      why: 'On the public demo, a question of your own is for a judge to ask live. Pick a suggested question above: its answers were recorded live.',
+      why: "This sign-in has no live agents: a question of your own needs the judges' account. Pick a suggested question above: its answers were recorded live.",
       badge: 'Judges only',
     };
   const s = settings.data;

@@ -68,9 +68,6 @@ test.describe(`the way to the page inside IRIS ${area.tag}`, () => {
     await expect(homeCard(page)).toHaveAttribute('href', HREF);
     await expect(homeCard(page)).toHaveAccessibleName(/opens in a new tab/);
     await expect(homeCard(page)).toContainText('Visual Trace');
-    await expect(homeCard(page)).toContainText('Cloudflare sign-in first');
-    // Said once: the page's words carry the sign-in only on the card
-    await expect(page.getByText(/Cloudflare/)).toHaveCount(1);
     expect(await audit(page)).toEqual([]);
     await shot(page, 'a-portal-home-light');
     await page.getByRole('button', { name: 'Appearance' }).click();

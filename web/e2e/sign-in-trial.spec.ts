@@ -133,7 +133,7 @@ for (const { colorScheme, contrast, palette } of MODES) {
 /** The public demo's health answer, where its live hospital's switch and cadence are said, as the banner reads them. */
 const PUBLIC_DEMO = { live: { enabled: true, every_minutes: 7 } };
 const PUBLIC_DEMO_LINE =
-  'Live on a real IRIS for Health instance with AI Hub (build 2026.3.0AI.154.0): an Interoperability production with made-up patients, a new failure every 7 minutes, reset on the hour.';
+  'Live on a real IRIS for Health instance: an Interoperability production with made-up patients, a new failure every 7 minutes.';
 
 /** Saves a picture for the record when E2E_SHOTS names a folder. */
 async function shot(page: Page, name: string) {
@@ -181,9 +181,7 @@ test.describe('the line on what stands behind the live sign-in page', () => {
     await page.setViewportSize(LAPTOP);
     await openLive(page);
     await expect(page.getByTestId('sign-in-instance')).toHaveText('Live on a real IRIS for Health instance.');
-    await expect(page.locator('main')).not.toContainText(
-      /production with made-up patients|reset on the hour/,
-    );
+    await expect(page.locator('main')).not.toContainText(/production with made-up patients/);
   });
 
   test(`says none of it on a hospital's own install ${signInArea.tag}`, async ({ page }) => {
@@ -202,8 +200,6 @@ test.describe('the line on what stands behind the live sign-in page', () => {
     await expect(page.getByRole('button', { name: /^Sign in$/ })).toBeVisible();
     await page.waitForLoadState('networkidle');
     await expect(page.getByTestId('sign-in-instance')).toHaveCount(0);
-    await expect(page.locator('main')).not.toContainText(
-      /real IRIS|production with made-up patients|reset on the hour/,
-    );
+    await expect(page.locator('main')).not.toContainText(/real IRIS|production with made-up patients/);
   });
 });

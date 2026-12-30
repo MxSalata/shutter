@@ -21,7 +21,6 @@ import { StatusNotice } from '@/components/StatusBadge';
 import { TechDetail } from '@/components/TechDetail';
 import { describeError, isApiError } from '@/lib/errors';
 import { instanceLine } from '@/lib/instance';
-import { PROOF } from '@/lib/proof';
 import { APP_NAME } from '@/theme';
 import { ProofPanel } from './ProofPanel';
 import { TrialCard } from './TrialCard';
@@ -76,9 +75,9 @@ function UnconfirmedSignOut({ count }: { count: number }) {
  * since the trial is the demo hospital's. Trial pages never show it: the trial starts on its own sign-in page
  * (src/trial/TrialSignIn.tsx), which offers roles with no password. So nothing here names a trial user.
  *
- * Under the heading, a demo install says it is a real IRIS for Health instance, and the public demo (its live hospital
- * on, as its health answer says) adds its build, its production of made-up patients, the player's cadence and the hourly
- * reset (`instanceLine`). It is plain words, on a laptop and on a phone alike.
+ * Under the heading, a demo install says it is a real IRIS for Health instance, and one with its live hospital on (as
+ * its health answer says) adds its production of made-up patients and the player's cadence (`instanceLine`). It is
+ * plain words, on a laptop and on a phone alike.
  */
 export default function LoginPage() {
   const me = useMe();
@@ -105,7 +104,7 @@ export default function LoginPage() {
   // own install shows the headline and the purpose alone.
   const demo = health.data?.demo === true;
   // What stands behind the page, said only as far as the instance's own health answer says it (lib/instance.ts)
-  const instance = instanceLine(health.data, PROOF.recordedOn);
+  const instance = instanceLine(health.data);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -182,25 +181,19 @@ export default function LoginPage() {
                   <Button type="submit" loading={signIn.isPending} fullWidth>
                     Sign in
                   </Button>
-                  {/* The demo users and their password only on a demo instance (the server's flag). An install's own
-                      users come first: the online demo's user has no password on an install unless it was given one. */}
+                  {/* The demo users and their password only on a demo instance (the server's flag) */}
                   {demo ? (
                     <>
                       <Text size="sm">
                         Your own install: <b>approver</b> or <b>operator</b> / <code>shutter</code>.
                       </Text>
-                      <Text size="sm">
-                        Online demo: <b>demo</b> / <code>shutter</code>.
-                      </Text>
                       <TechDetail label="Demo users" kind="explain">
                         The demo installs two users: <b>operator</b> runs scenarios, reads cases, escalates
                         them and marks them handled; <b>approver</b> can also approve or reject plans and
                         change the site profile and the agent library. Their password is the installer&apos;s
-                        (<code>shutter</code> unless it was changed). They are for your own instance: the
-                        online demo keeps them private. On the online demo, scenario runs from the demo
-                        account replay the recorded agents on real IRIS, with no new inference; the
-                        judges&apos; account there calls the agents live. The trial below is neither: it plays
-                        recordings in your browser.
+                        (<code>shutter</code> unless it was changed). They are for your own instance. Its
+                        agents replay their recordings, with no new inference, until it has AI Hub and a model
+                        key. The trial below is not an instance: it plays recordings in your browser.
                       </TechDetail>
                     </>
                   ) : null}

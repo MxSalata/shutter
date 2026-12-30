@@ -506,7 +506,7 @@ describe('nothing is stored but through the review', () => {
       'approve without configure',
       { operate: true, approve: true, configure: false, liveAgents: false },
       false,
-      /online demo's settings are locked/,
+      /The demo's settings are locked/,
     ],
     [
       'configure without the live agents',

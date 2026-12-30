@@ -72,11 +72,7 @@ describe('ScenariosPage in the trial', () => {
     expect(single).toBeDisabled();
     expect(single).toHaveAccessibleDescription(expect.stringContaining('Not in the trial: no recording'));
     // Why it can't be chosen, and the way to it, in the card itself
-    expect(
-      within(single).getByText(
-        "To run it: your own install with a model key, or the judges' sign-in on the online demo.",
-      ),
-    ).toBeVisible();
+    expect(within(single).getByText('To run it: your own install with a model key.')).toBeVisible();
     expect(screen.getAllByRole('radio')).toHaveLength(4);
     const policy = screen.getByRole('radio', { name: 'Site policy' });
     await userEvent.click(policy);
@@ -106,14 +102,16 @@ describe('ScenariosPage in the trial', () => {
     renderTrial();
     const first = await screen.findByRole('region', { name: 'Three to look at first' });
     expect(
-      within(first).getByText("Recorded; the online demo's hospital plays these in Site policy mode."),
+      within(first).getByText("Recorded; an install's hospital feed plays these in Site policy mode."),
     ).toBeInTheDocument();
     expect(first).not.toHaveTextContent(/no board is convened/);
     expect(
       screen.getByText(/switch to Operator or Approver in the menu at the top right/),
     ).toBeInTheDocument();
     expect(screen.queryByText(/which the trial and your own instance offer/)).not.toBeInTheDocument();
-    expect(screen.getByText(/On the online demo the site's written policy/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/On an install's own hospital feed the site's written policy/),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: "S8's recording", hidden: true })).toHaveAttribute(
       'href',
       '/cases/C-000008',
@@ -184,9 +182,7 @@ describe('ScenariosPage in the trial', () => {
     expect(how).toHaveTextContent(
       'The mode says who proposes the plan, not how a run executes. Here every run plays a recording in your browser, Board included: no new inference, and nothing reaches IRIS.',
     );
-    expect(how).toHaveTextContent(
-      "Agents that call a model run on your own install with a model key, and from the judges' sign-in on the online demo.",
-    );
+    expect(how).toHaveTextContent('Agents that call a model run on your own install with a model key.');
     expect(within(how).getByRole('link', { name: /^how to install/ })).toHaveAttribute(
       'href',
       'https://github.com/MxSalata/shutter#try-it',

@@ -6,7 +6,7 @@ import type { Can } from './types';
 // the pages with a Save (the site profile, the agents' library, a review's annotations) load this.
 
 /** The note beside a Save that is locked on the online demo: the editors work, and the server refuses the save. */
-export const DEMO_LOCKED = "The online demo's settings are locked: nothing is saved.";
+export const DEMO_LOCKED = "The demo's settings are locked: nothing is saved.";
 
 /**
  * Why this reader's Save is locked, or null when it is not. The editors stay usable for everyone who may read the page,

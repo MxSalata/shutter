@@ -21,13 +21,13 @@ test.describe('the live hospital, as the public role sees it', () => {
       /^Mikolaj's Fictional Hospital, replayed: a new failure every 7 minutes\. Last: S2, \d+ (s|min) ago\. Next: S8 at \d\d:\d\d (GMT|BST|UTC)\.$/,
     );
     // The trial has no demo hospital to break: the banner says where the storm plays, and its one button hides it
-    await expect(banner(page)).toContainText('Break the feed plays on the online demo.');
+    await expect(banner(page)).toContainText(
+      'Break the feed plays on an install with the hospital feed switched on.',
+    );
     await expect(banner(page).getByRole('button')).toHaveCount(1);
     await expect(
       banner(page).getByRole('button', { name: 'Hide the hospital feed banner for this session' }),
     ).toBeVisible();
-    // A recording never resets on the hour, though it answers `live.enabled` like the demo
-    await expect(banner(page).getByTestId('live-reset-line')).toHaveCount(0);
     for (const [path, heading] of [
       ['/cases', 'Cases'],
       ['/library', 'Agent library'],
@@ -237,8 +237,7 @@ test.describe('the shell', () => {
 
   test('says where Leave trial would be: the demo build is the trial only', async ({ page }) => {
     await signIn(page);
-    const words =
-      'This copy is the trial only. The live system runs on an IRIS instance: your own install or the online demo.';
+    const words = 'This copy is the trial only. The live system runs on an IRIS instance of your own.';
     await page.getByRole('button', { name: /^Signed in as / }).click();
     const user = page.getByRole('menu', { name: /^Signed in as / });
     await expect(user.getByTestId('trial-only-note')).toHaveText(words);

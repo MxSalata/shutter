@@ -6,7 +6,7 @@ import { useCan, useCasesOnce, useIncidents, useLiveStatus, useSettings } from '
 import type { IncidentState, IncidentSummary, LiveStatus } from '@/api/types';
 import { TRIAL, trialHref } from '@/env/mode';
 import type { StormRefusal } from '@/features/storm/view';
-import { bannerBudgetNote, resetsHourly } from '@/lib/budget';
+import { bannerBudgetNote } from '@/lib/budget';
 import { formatAge, formatTime, parseTime, zoneLabel } from '@/lib/format';
 import { failureCadence, HOSPITAL_NAME, TRIAL_BOARD_CASE } from '@/lib/hospital';
 import { liveUnavailable } from '@/lib/liveAgents';
@@ -96,8 +96,8 @@ function usePulse(at: string | undefined): number {
  * hospital), as a bar in two parts. On the left, what it is: "Live demo hospital" with the hospital's name and how often
  * a new failure arrives beneath it in small type. In the centre, a timeline: the story that played last (its title on
  * hover or focus) and the one due next as two points on a track, filled as far as the feed has gone between them, and
- * left open (dashed) where no time is promised. On the right, "Break the feed". Under the bar, the notes on the budget,
- * the hourly reset and the board, in one line of small text with a rule between each.
+ * left open (dashed) where no time is promised. On the right, "Break the feed". Under the bar, the notes on the budget
+ * and the board, in one line of small text with a rule between them.
  *
  * The bar's line (`live-line`) still reads as one sentence to a screen reader and the tests: "Mikolaj's Fictional
  * Hospital, live: a new failure every 7 minutes. Last: S23a, 59 s ago. Next: S3 at 18:35 GMT."; the punctuation the
@@ -120,9 +120,6 @@ function usePulse(at: string | undefined): number {
  * hospital's policy and the board in its place (`bannerBudgetNote`). While the live agents cannot run (the budget used
  * up, the provider refusing the key) the notice under the notes says so plainly, until when, and where to install
  * Shutter with one's own key, to everyone. Neither is in the trial.
- *
- * The hourly reset: the public demo goes back to its frozen image on the hour, so a note says so. A trial page never
- * resets (its recording answers `live.enabled` too), so it never shows it.
  */
 export function LiveBanner() {
   const live = useLiveStatus();
@@ -177,7 +174,6 @@ export function LiveBanner() {
       <StormButton onRefused={setRefusal} />
     </Suspense>
   ) : null;
-  const resets = !TRIAL && resetsHourly(settings);
   const boardNote =
     noBoard && boardCase ? (
       // The hospital's rotation is settled by its policy, but the instance's S8 case went to the real board, and its
@@ -309,18 +305,12 @@ export function LiveBanner() {
           />
         )}
       </div>
-      {note || resets || boardNote ? (
+      {note || boardNote ? (
         <div className="live-notes">
           <div className="live-notes-row">
             {note ? (
               <Text size="xs" className="live-budget-line" data-testid="live-budget-line">
                 {note}
-              </Text>
-            ) : null}
-            {resets ? (
-              // The instance goes back to its frozen image on the hour; no figure, since the first live reset sets it
-              <Text size="xs" data-testid="live-reset-line">
-                The demo resets on the hour: it is down for a few minutes, and anything you did is gone.
               </Text>
             ) : null}
             {boardNote}

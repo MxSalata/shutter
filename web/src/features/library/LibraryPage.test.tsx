@@ -115,7 +115,7 @@ describe('LibraryPage', () => {
   it("lets the public demo's role change the board on the page, with a locked Save that says why", async () => {
     resetMock('demo');
     renderPage();
-    const LOCKED = "The online demo's settings are locked: nothing is saved.";
+    const LOCKED = "The demo's settings are locked: nothing is saved.";
     expect(await screen.findByTestId('save-locked')).toHaveTextContent(LOCKED);
     const sw = screen.getByRole('switch', { name: `${conformance.name} on the default board` });
     expect(sw).toBeEnabled();

@@ -20,20 +20,18 @@ export const EXECUTION = {
   trial:
     'Here every run plays a recording in your browser, Board included: no new inference, and nothing reaches IRIS.',
   /** The way to live agents from the trial. */
-  trialRoute:
-    "Agents that call a model run on your own install with a model key, and from the judges' sign-in on the online demo.",
+  trialRoute: 'Agents that call a model run on your own install with a model key.',
   /** A sign-in without the live agents, on IRIS (1.4.4, the online demo's account): scenario runs only, not every feature. */
   replay: REPLAY_ONLY.line,
   /** The way to live agents from such a sign-in. */
-  replayRoute:
-    "Live agents run from a sign-in that has them (on the online demo, the judges' account) and on your own install with a model key.",
+  replayRoute: 'Live agents run from a sign-in that has them, on an install with a model key.',
   /** A sign-in with the live agents: nothing is promised before the run; its case says what ran. */
   live: 'From this sign-in the agents run as this install is set. Each case then says what ran: Live model only when a model was called, Recorded replay when its agents answered from their recordings.',
 } as const;
 
 /** Why the single investigator cannot be chosen, and the way to it: it has no recordings, so it runs live only. */
 export const SINGLE_ROUTE = {
-  trial: "To run it: your own install with a model key, or the judges' sign-in on the online demo.",
+  trial: 'To run it: your own install with a model key.',
   replay:
     "To run it: a sign-in with the live agents (the judges' account), or your own install with a model key.",
 } as const;

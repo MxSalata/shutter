@@ -366,14 +366,6 @@ describe('the live budget on the banner', () => {
     expect(await budgetLine()).not.toHaveTextContent('so far');
   });
 
-  it('says the demo resets on the hour and that what a visitor did goes with it', async () => {
-    liveWith({}, { dailyUsd: 2, spentTodayUsd: 0.4 });
-    renderFrame();
-    expect(await within(await banner()).findByTestId('live-reset-line')).toHaveTextContent(
-      'The demo resets on the hour: it is down for a few minutes, and anything you did is gone.',
-    );
-  });
-
   it('says nothing about the budget when neither gives a positive figure', async () => {
     liveWith({ budgetNote: { amountUsd: 0, period: 'day' } }, { dailyUsd: 0 });
     renderFrame();
@@ -448,7 +440,6 @@ describe('the live budget on the banner', () => {
     expect(await budgetLine()).toHaveTextContent(
       /^\$15 a day from the author runs the judges' live agents\.$/,
     );
-    expect(within(await banner()).getByTestId('live-reset-line')).toBeInTheDocument();
     expect(within(await banner()).queryByTestId('live-board-link')).not.toBeInTheDocument();
     expect(await axeViolations(await banner())).toEqual([]);
   });
@@ -467,7 +458,6 @@ describe('the live budget on the banner', () => {
     expect(await within(b).findByTestId('live-board-link')).toHaveTextContent(
       "Most of this hospital's failures are settled by its written policy, with no agent. One went to the live board: C-000002",
     );
-    expect(within(b).getByTestId('live-reset-line')).toBeInTheDocument();
     expect(within(b).queryByTestId('live-budget-line')).not.toBeInTheDocument();
     expect(b).not.toHaveTextContent(/from the author|judges' live agents/);
     expect(await axeViolations(b)).toEqual([]);

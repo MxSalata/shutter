@@ -7,10 +7,7 @@ import { caseIrisLinks, IrisLinks } from './IrisLinks';
 import { PortalLink } from './PortalLink';
 
 /** Whether the page is the trial: set per test. */
-const env = vi.hoisted(() => ({ trial: false, live: false }));
-vi.mock('@/api/hooks', () => ({
-  useSettings: () => ({ data: { live: { enabled: env.live } } }),
-}));
+const env = vi.hoisted(() => ({ trial: false }));
 vi.mock('@/env/mode', async (importOriginal) => {
   const mode = await importOriginal<typeof import('@/env/mode')>();
   return {
@@ -23,7 +20,6 @@ vi.mock('@/env/mode', async (importOriginal) => {
 
 beforeEach(() => {
   env.trial = false;
-  env.live = false;
 });
 
 const CASE = {
@@ -61,21 +57,6 @@ describe('a message another production forwarded', () => {
       "Shutter's copy of the message",
     ]);
     expect(links[2].what).toContain("the source's own is in XVH");
-  });
-});
-
-describe('the sign-in the Management Portal asks for first', () => {
-  it('is said on the online demo, whose portal sits behind it', () => {
-    env.live = true;
-    renderUi(<IrisLinks links={caseIrisLinks(CASE, '/')} />);
-    expect(screen.getByTestId('iris-sign-in')).toHaveTextContent(
-      "Opens IRIS's Management Portal in a new tab; it first asks for GitHub or an emailed code, then IRIS's read-only sign-in demo-trace (password in the README's sign-in table).",
-    );
-  });
-
-  it('is not said anywhere else', () => {
-    renderUi(<IrisLinks links={caseIrisLinks(CASE, '/')} />);
-    expect(screen.queryByTestId('iris-sign-in')).not.toBeInTheDocument();
   });
 });
 

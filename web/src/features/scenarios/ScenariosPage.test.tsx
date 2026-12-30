@@ -760,7 +760,7 @@ describe('ScenariosPage, as each role has it', () => {
     expect(within(how).getByText('Recorded replay')).toBeInTheDocument();
     // The way to live agents, with the install steps a link away
     expect(how).toHaveTextContent(
-      "Live agents run from a sign-in that has them (on the online demo, the judges' account) and on your own install with a model key.",
+      'Live agents run from a sign-in that has them, on an install with a model key.',
     );
     expect(within(how).getByRole('link', { name: /^how to install/ })).toHaveAttribute(
       'href',

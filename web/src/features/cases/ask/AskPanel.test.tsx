@@ -361,7 +361,9 @@ describe('Ask about this case', () => {
     renderCase('C-000008');
     const p = await panel();
     expect(
-      await within(p).findByText(/On the public demo, a question of your own is for a judge to ask live/),
+      await within(p).findByText(
+        /This sign-in has no live agents: a question of your own needs the judges' account/,
+      ),
     ).toBeInTheDocument();
     expect(within(p).getByText('Judges only')).toBeInTheDocument();
     expect(within(p).queryByRole('textbox')).not.toBeInTheDocument();

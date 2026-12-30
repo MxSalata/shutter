@@ -208,16 +208,14 @@ describe("the workbench of the site's own scenarios", () => {
     await user.click(await screen.findByRole('button', { name: 'Open L2' }));
     const bench = await screen.findByTestId('own-workbench', {}, { timeout: 5000 });
     expect(await within(bench).findByTestId('save-locked')).toHaveTextContent(
-      "The online demo's settings are locked",
+      "The demo's settings are locked",
     );
     await user.click(await within(bench).findByTestId('own-try'));
     const tried = await within(bench).findByTestId('own-tried', {}, { timeout: 5000 });
     expect(tried).toHaveTextContent('The proof passes');
     await user.click(screen.getByRole('button', { name: 'Review the proposal…' }));
     const review = await screen.findByRole('dialog', { name: 'Approve or reject: L2 version 1' });
-    expect(within(review).getByTestId('save-locked')).toHaveTextContent(
-      "The online demo's settings are locked",
-    );
+    expect(within(review).getByTestId('save-locked')).toHaveTextContent("The demo's settings are locked");
     expect(within(review).getByRole('button', { name: 'Approve' })).toHaveAttribute('aria-disabled', 'true');
     // Each locked control is pressed, and none of them sends anything
     await user.type(within(review).getByLabelText(/^Reason/), 'Looks right');

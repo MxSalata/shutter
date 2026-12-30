@@ -478,7 +478,7 @@ const annotationsRefused = () =>
   error(
     403,
     'demo',
-    "The online demo keeps no annotations. On an instance an approver's annotation is stored in Shutter, never in the production, and applies to every review of this production until the value changes, it expires or it is removed.",
+    "The trial keeps no annotations. On an instance an approver's annotation is stored in Shutter, never in the production, and applies to every review of this production until the value changes, it expires or it is removed.",
   );
 const ANNOTATION_STATUSES = ['intended', 'accepted_risk', 'false_positive'];
 const EXPIRES_AT = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?Z)?$/;

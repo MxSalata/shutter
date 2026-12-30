@@ -419,7 +419,7 @@ describe('a reader who cannot save', () => {
     expect(within(bar).getByRole('button', { name: 'Review and save…' })).toBeInTheDocument();
     expect(within(bar).getByRole('button', { name: 'Discard changes' })).toBeInTheDocument();
     expect(within(bar).getByTestId('save-locked')).toHaveTextContent(
-      "The online demo's settings are locked: nothing is saved.",
+      "The demo's settings are locked: nothing is saved.",
     );
     // In the bar and on the suggestion, which says it beside its own review button
     expect(screen.getAllByTestId('save-locked')).toHaveLength(2);

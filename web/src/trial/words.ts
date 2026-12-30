@@ -8,7 +8,7 @@ export const TRIAL_WORDS = `${HOSPITAL_NAME}: a demo hospital with made-up patie
  * inference, and the two kinds of run on real IRIS are named beside it so the three are never taken for one another.
  */
 export const TRIAL_NO_INFERENCE =
-  "No model is called here: scenario runs play from recordings made on IRIS, so nothing you see is new inference. On the online demo, real IRIS replays the recorded agents from the demo sign-in, and the judges' sign-in calls the model.";
+  'No model is called here: scenario runs play from recordings made on IRIS, so nothing you see is new inference. On your own install, real IRIS replays the recorded agents, and calls a model only where it has AI Hub and a model key.';
 /** The one-line form's words, once the welcome has closed. */
 export const TRIAL_WORDS_SHORT = 'Recorded, made-up patients; nothing leaves this browser';
 
@@ -17,7 +17,7 @@ export const TRIAL_WORDS_SHORT = 'Recorded, made-up patients; nothing leaves thi
  * live system to go back to: the user menu and the help menu say so, so nobody hunts for it.
  */
 export const TRIAL_ONLY_WORDS =
-  'This copy is the trial only. The live system runs on an IRIS instance: your own install or the online demo.';
+  'This copy is the trial only. The live system runs on an IRIS instance of your own.';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 

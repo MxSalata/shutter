@@ -280,14 +280,13 @@ describe('HomePage', () => {
     expect(await screen.findByText('Production not running')).toBeInTheDocument();
   });
 
-  it('points to the page inside IRIS on a demo instance, saying what the online demo asks first', async () => {
+  it('points to the page inside IRIS on a demo instance', async () => {
     server.use(http.get('/api/shutter/health', () => HttpResponse.json({ ok: true, demo: true })));
     renderHome();
     const link = await screen.findByRole('link', { name: /^Shutter in IRIS/ });
     expect(link).toHaveAttribute('href', PORTAL_PAGE.href);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveTextContent("What is running, and the board's case in the Visual Trace.");
-    expect(link).toHaveTextContent('Online demo: Cloudflare sign-in first (GitHub or an emailed code).');
   });
 
   it('does not point to it on a site install, where the page answers 404', async () => {

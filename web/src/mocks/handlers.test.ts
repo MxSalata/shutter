@@ -386,7 +386,7 @@ describe('the production reviews', () => {
     const body = { findingId: 'F2', status: 'intended', reason: 'The feed is watched by hand' };
     const demo = await refusal(api.post('/production-reviews/PR-000001/annotations', body));
     expect([demo.status, demo.code]).toEqual([403, 'demo']);
-    expect(demo.detail).toMatch(/^The online demo keeps no annotations\./);
+    expect(demo.detail).toMatch(/^The trial keeps no annotations\./);
     const unknown = await refusal(
       api.post('/production-reviews/PR-000001/annotations', { ...body, findingId: 'F99' }),
     );
