@@ -13,7 +13,15 @@ import { humanize } from '@/lib/format';
 import { useTechnical } from '@/stores/appearance';
 import { HINT_EVENTS } from '@/theme';
 import { ChainStateBadge, KindBadge, OperationBadge } from '../badges';
-import { CHAIN_STATES, CHAINS_LISTED, chainLine, describeChain, versions } from '../describe';
+import {
+  CHAIN_STATES,
+  CHAINS_LISTED,
+  chainEncounter,
+  chainLine,
+  describeChain,
+  hasEncounter,
+  versions,
+} from '../describe';
 import type { Decision } from './DecideModal';
 import { toBecomeApprover } from '@/env/copy';
 
@@ -112,13 +120,13 @@ function ChainCard({
   const named = entries.filter((e) => !e.startsWith('+'));
   const more = entries.find((e) => e.startsWith('+'))?.slice(1);
   return (
-    <Card padding="sm" withBorder component="article" aria-label={`Chain ${chain.seq}, ${chain.encounterId}`}>
+    <Card padding="sm" withBorder component="article" aria-label={`Chain ${chain.seq}, ${chainEncounter(chain)}`}>
       <Stack gap="xs">
         <Group justify="space-between" wrap="wrap" gap="xs" align="flex-start">
           <Stack gap={2} style={{ minWidth: 0, flex: '1 1 240px' }}>
             <Group gap="xs" wrap="wrap">
               <Text fw={600}>
-                Chain {chain.seq}: {chain.encounterId}
+                Chain {chain.seq}: {chainEncounter(chain)}
               </Text>
               <KindBadge kind={chain.kind} />
             </Group>
@@ -216,7 +224,7 @@ function OperationTables({ chains }: { chains: Chain[] }) {
         {chains.map((chain) => (
           <Stack gap={4} key={chain.seq}>
             <Text fw={600} size="sm">
-              Chain {chain.seq}: {chain.encounterId}
+              Chain {chain.seq}: {chainEncounter(chain)}
             </Text>
             <Table.ScrollContainer minWidth={640}>
               <Table verticalSpacing={4} aria-label={`Operations of chain ${chain.seq}`}>
@@ -300,7 +308,11 @@ export function ChainsPanel({
       id="chains"
       tour="incident-chains"
       title="Chains"
-      note="One chain per patient encounter, its messages sent oldest first."
+      note={`One chain per patient encounter, its messages sent oldest first.${
+        inc.chains.some((c) => !hasEncounter(c))
+          ? ' Messages with no visit number, such as merges, share one chain, whoever they are for.'
+          : ''
+      }`}
       aside={byState.map(([state, n]) => {
         const status = CHAIN_STATES[state] ?? {
           tone: 'neutral' as const,

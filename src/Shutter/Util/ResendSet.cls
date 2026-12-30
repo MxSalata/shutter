@@ -120,7 +120,8 @@ ClassMethod Place(ns As %String, h As %DynamicObject, row As %DynamicObject) As 
     // A Completed header got through: it is in none of the lists, only in the outage's settled counts.
     Quit:word="Completed" ""
     If word '= "Error" {
-        Set row.reason = $SELECT(word '= "": word, 1: "no status") _ ": set aside, not a delivery that failed"
+        // Suspended is the engine's own answer to the receiver's reply: nothing here says that the message arrived.
+        Set row.reason = $SELECT(word = "Suspended": "Suspended: set aside by the engine after the receiver's answer, a refusal as a rule. It will not go by itself: see its case", 1: $SELECT(word '= "": word, 1: "no status") _ ": set aside in the engine, a person's decision")
         Quit "refused"
     }
     // Rule 2: a ledger row that closed it without a send of its own, read before its copies (its refused clone would read

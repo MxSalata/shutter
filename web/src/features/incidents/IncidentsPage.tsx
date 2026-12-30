@@ -26,7 +26,14 @@ import { isStormShown } from '@/lib/storm';
 import { useNow } from '@/lib/useNow';
 import { HINT_EVENTS } from '@/theme';
 import { ChainBar } from './ChainBar';
-import { describeHeld, describeKinds, describePolicy, INCIDENT_STATES, statesFromCounts } from './describe';
+import {
+  closedCaption,
+  describeHeld,
+  describeKinds,
+  describePolicy,
+  INCIDENT_STATES,
+  statesFromCounts,
+} from './describe';
 import './incidents.css';
 import { GroupSection } from './group/GroupSection';
 import { OutageSection } from './outage/OutageSection';
@@ -135,7 +142,7 @@ function Tiles({ items }: { items: IncidentSummary[] }) {
           )
         }
       />
-      <StatTile label="Closed" figure={items.length - open.length} caption="every chain has an outcome" />
+      <StatTile label="Closed" figure={items.length - open.length} caption={closedCaption(items)} />
       <StatTile
         label={<Term term="chain">Chains</Term>}
         figure={chains ? `${verified} of ${chains}` : 0}

@@ -209,7 +209,7 @@ describe('OutageSection', () => {
             ],
             queued: [],
             reached: [row('42', 'CB', 'the receiver took it on an attempt')],
-            refused: [row('43', 'CC', 'Suspended: set aside, not a delivery that failed')],
+            refused: [row('43', 'CC', "Suspended: set aside by the engine after the receiver's answer, a refusal as a rule. It will not go by itself: see its case")],
           },
         }),
       ],

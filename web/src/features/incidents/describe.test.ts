@@ -11,6 +11,8 @@ import {
   describeChain,
   describePolicy,
   heroSentence,
+  chainEncounter,
+  closedCaption,
   incidentLead,
   itemOutcome,
   openToClosed,
@@ -118,6 +120,35 @@ describe('openToClosed and allVerified', () => {
       false,
     );
     expect(allVerified({ state: 'releasing', progress: progress(2, 2, { resolved: 2 }) })).toBe(false);
+  });
+});
+
+describe('chainEncounter', () => {
+  it('names the visit, and says when the messages carry none', () => {
+    expect(chainEncounter({ encounterId: 'ENC-1' })).toBe('ENC-1');
+    expect(chainEncounter({ encounterId: '-' })).toBe('no visit number, may be several patients');
+  });
+});
+
+describe('a closed incident whose chains ended with a person', () => {
+  const closed = (byState: Record<string, number>) => ({
+    state: 'closed' as const,
+    receiver: 'To LAB',
+    progress: progress(1, 3, byState),
+  });
+
+  it('is not said to have released its messages', () => {
+    expect(incidentLead(closed({ escalated: 1 }))).toBe(
+      '3 failed deliveries to To LAB, handed to a person: no resend was verified here.',
+    );
+    expect(incidentLead(closed({ resolved: 1 }))).toContain('grouped and released in order');
+  });
+
+  it('is counted under the closed ones', () => {
+    expect(closedCaption([closed({ escalated: 1 }), closed({ resolved: 1 })])).toBe(
+      '1 of them handed to a person',
+    );
+    expect(closedCaption([closed({ resolved: 1 })])).toBe('every chain has an outcome');
   });
 });
 

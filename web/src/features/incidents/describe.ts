@@ -147,6 +147,16 @@ export function chainLine(chain: Chain): string {
   }
 }
 
+/** Whether the chain's messages name a visit: a merge carries none, and the server keeps "-" for it. */
+export function hasEncounter(chain: Pick<Chain, 'encounterId'>): boolean {
+  return !!chain.encounterId && chain.encounterId !== '-';
+}
+
+/** A chain's visit, or that its messages name none and so may be for several patients. */
+export function chainEncounter(chain: Pick<Chain, 'encounterId'>): string {
+  return hasEncounter(chain) ? chain.encounterId : 'no visit number, may be several patients';
+}
+
 /** The chain states in the order a sentence counts them: what went well first, what needs a person last. */
 const TALLY: [string, string][] = [
   ['resolved', 'verified'],
@@ -210,10 +220,29 @@ export function heroSentence(
   return `${messages}${encounters}: ${chainTally(p.byState)}.`;
 }
 
-/** The page's lead, built from the cases it holds and its receiver (N21): 15 words. */
-export function incidentLead(i: Pick<IncidentSummary, 'receiver' | 'progress'>): string {
+/** How many of the incident's chains ended with a person: escalated, stopped or rejected, never verified. */
+export function chainsWithAPerson(i: Pick<IncidentSummary, 'progress'>): number {
+  const by = i.progress?.byState ?? {};
+  return (by.escalated ?? 0) + (by.stopped ?? 0) + (by.rejected ?? 0);
+}
+
+/** Under the number of closed incidents: closed says that the chains ended, not that the messages arrived. */
+export function closedCaption(items: Pick<IncidentSummary, 'state' | 'progress'>[]): string {
+  const n = items.filter((i) => i.state === 'closed' && chainsWithAPerson(i)).length;
+  return n ? `${n} of them handed to a person` : 'every chain has an outcome';
+}
+
+/**
+ * The page's lead, built from the cases it holds and its receiver (N21): 15 words. A closed incident of which no chain
+ * was verified released nothing that arrived, so it says who has its messages now.
+ */
+export function incidentLead(
+  i: Pick<IncidentSummary, 'receiver' | 'progress'> & Partial<Pick<IncidentSummary, 'state'>>,
+): string {
   const n = i.progress?.cases ?? 0;
   const failed = n ? plural(n, 'failed delivery', 'failed deliveries') : 'Failed deliveries';
+  if (i.state === 'closed' && chainsWithAPerson(i) && !(i.progress?.byState.resolved ?? 0))
+    return `${failed} to ${i.receiver}, handed to a person: no resend was verified here.`;
   return `${failed} to ${i.receiver}, grouped and released in order, one at a time.`;
 }
 
