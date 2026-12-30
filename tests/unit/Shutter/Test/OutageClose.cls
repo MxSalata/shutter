@@ -264,6 +264,47 @@ Method TestSortCountsWhatItDidNotList()
     Do $$$AssertEquals(s.settled.completed _ "/" _ s.settled.error _ "/" _ s.settled.suspended _ "/" _ s.queued, "12000/1500/2/4", "not all read: the engine's counts")
 }
 
+/// Completes the headers made for TestNoHeaderIsMissedWhileItCompletes one after another, in a job of its own, once told to.
+ClassMethod CompleteInTurn(item As %String)
+{
+    For i = 1:1:1000 { Quit:$DATA(^Shutter.Test.OutageClose("go"))  Hang 0.01 }
+    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT ID FROM Ens.MessageHeader WHERE TargetConfigName = ? AND Status = 1 ORDER BY ID", item), n = 0
+    While rs.%Next() { Set n = n + 1, id(n) = rs.%Get("ID") }
+    For i = 1:1:n {
+        Set sc = ##class(%SQL.Statement).%ExecDirect(, "UPDATE Ens.MessageHeader SET Status = 9 WHERE ID = ?", id(i))
+        Hang 0.002
+    }
+    Set ^Shutter.Test.OutageClose("done") = n
+}
+
+/// A close at a busy receiver: messages complete while it reads. Each is listed as it was or counted as Completed, never neither.
+Method TestNoHeaderIsMissedWhileItCompletes()
+{
+    Set item = ..Entry().watch.item, stamp = $ZDATETIME($ZTIMESTAMP, 3, 1, 3), all = 600
+    Set from = $TRANSLATE($EXTRACT(stamp, 1, 19), " ", "T") _ "Z"
+    Kill ^Shutter.Test.OutageClose
+    For i = 1:1:all {
+        Set h = ##class(Ens.MessageHeader).%New()
+        Set h.TargetConfigName = item, h.SourceConfigName = "Unit Close In", h.TimeCreated = stamp, h.Type = 1, h.Resent = 0, h.Status = 1
+        Do h.%Save()
+        Set made(h.%Id()) = ""
+    }
+    Job ..CompleteInTurn(item)
+    Set least = all, reads = 0, moving = 0, until = $ZHOROLOG + 30, ^Shutter.Test.OutageClose("go") = 1
+    For {
+        Set done = $DATA(^Shutter.Test.OutageClose("done"))
+        Set w = ##class(Shutter.Operation.OutageClose).WindowHeaders($NAMESPACE, item, from, from), reads = reads + 1
+        Set sum = w.rows.%Size() + w.completed
+        Set:sum<least least = sum
+        Set:(w.completed>0)&&(w.completed<all) moving = moving + 1
+        Quit:done||($ZHOROLOG>until)
+    }
+    Set id = "" For { Set id = $ORDER(made(id)) Quit:id=""  Do ##class(Ens.MessageHeader).%DeleteId(id) }
+    Kill ^Shutter.Test.OutageClose
+    Do $$$AssertTrue(moving > 3, reads _ " reads, " _ moving _ " of them while messages completed")
+    Do $$$AssertEquals(least, all, "no read lost one")
+}
+
 /// The limit itself: a thousand messages that did not complete are read whole, and one more goes to a person with its number.
 Method TestTheLimitOfOneClose()
 {

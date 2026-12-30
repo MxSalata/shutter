@@ -457,10 +457,6 @@ ClassMethod ReadWindow(ns As %String, item As %String, from As %String, to As %S
     Try {
         New $NAMESPACE
         Set $NAMESPACE = ns
-        Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Status, COUNT(*) AS N FROM Ens.MessageHeader WHERE TargetConfigName = ? AND TimeCreated >= ? AND TimeCreated <= ? GROUP BY Status", item, from, to)
-        If rs.%SQLCODE < 0 Set why = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message Quit
-        While rs.%Next() { Set counts("s" _ rs.%Get("Status")) = rs.%Get("N") }
-        If rs.%SQLCODE < 0 Set why = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message Quit
         Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT ID, Description FROM Ens.MessageHeader WHERE TargetConfigName = ? AND TimeCreated >= ? AND TimeCreated <= ? AND Status = ? AND SessionId IN (SELECT SessionId FROM Ens_Util.Log WHERE Type IN (2, 6) AND TimeLogged >= ?) ORDER BY ID", item, from, to, completed, from)
         If rs.%SQLCODE < 0 Set why = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message Quit
         While rs.%Next() { Do retried.%Push({"headerId": (rs.%Get("ID")), "description": (rs.%Get("Description"))}) }
@@ -489,6 +485,11 @@ ClassMethod ReadWindow(ns As %String, item As %String, from As %String, to As %S
             }
             Do rows.%Push(h)
         }
+        If rs.%SQLCODE < 0 Set why = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message Quit
+        // Counted after the list: a message the engine completes between the two is listed as it was, never missing from both.
+        Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Status, COUNT(*) AS N FROM Ens.MessageHeader WHERE TargetConfigName = ? AND TimeCreated >= ? AND TimeCreated <= ? GROUP BY Status", item, from, to)
+        If rs.%SQLCODE < 0 Set why = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message Quit
+        While rs.%Next() { Set counts("s" _ rs.%Get("Status")) = rs.%Get("N") }
         If rs.%SQLCODE < 0 Set why = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message Quit
         Set ok = 1
     } Catch ex {
