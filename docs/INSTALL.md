@@ -106,13 +106,15 @@ nothing sent.
 - **The package.** `iris-shutter` (the repository root, published on IPM) is the whole of Shutter for an InterSystems IRIS AI
   Hub build: the core, the demo receiver's classes, and the live agents with their tools, policies, schemas and knowledge
   bases. Its manifest requires IRIS 2026.3 or later with Interoperability (the organisers' line: the agents need the `%AI`
-  package, which the early access builds 2026.3.0AI.154.0 and 2027.1.0AI.109.0 have and 2026.2 has not), so
-  `zpm "install iris-shutter"` on either installs everything (the registry's latest published version, section 3.1) and an
-  earlier version refuses it.
-- **The core alone,** for a plain IRIS for Health Community 2026.2 that replays recorded agent runs, is the module
+  package, which the early access builds 2026.3.0AI.154.0 and 2027.1.0AI.109.0 have and the public 2026.2 and 2026.3 have not), so
+  `zpm "install iris-shutter"` on either early access build installs everything (the registry's latest published version, section 3.1) and an
+  earlier version of IRIS refuses it. The public 2026.3 passes the manifest's version and fails later: the load compiles for a while and
+  stops with "ERROR! Class '%AI.Agent', used by 'Shutter.Agent.Base:superclass', does not exist". Load the core there.
+- **The core alone,** for a plain IRIS for Health Community 2026.2 or later that replays recorded agent runs, is the module
   `iris-shutter-core` in the repository's `core/` folder: loaded by path (`zpm "load <repository>/core"`), never published;
   the image build loads one or the other by what the base image has (`WITH_AIHUB`). Without the agents the gate, the
-  catalogue and the policy path work, and the board replays recordings.
+  catalogue and the policy path work, and the board replays recordings. CI runs it on 2026.2; for 1.6.1 it was tried on the public 2026.3
+  too: installed with `zpm`, a scenario played and a namespace onboarded.
 - **What the manifests run.** Both run `Shutter.Setup.InstallStatus(root, demo, production)`, and the full package then
   `Shutter.Setup.InstallAIHubStatus(root)` (the provider configuration, the knowledge bases, the agent mode, the publisher's
   web application). A failed install stops the load.
@@ -381,12 +383,12 @@ Shape A:
 
 1. On the integration server, create the SHUTTER namespace with its data database on backed-up storage.
 2. On an AI Hub build, `zpm "install iris-shutter"` with `-Ddemo=0`, or `zpm "load <repository> -Ddemo=0"` by path (the provider
-   key in the environment); on a plain 2026.2, `zpm "load <repository>/core -Ddemo=0"`. IPM goes in that namespace first (3.1).
+   key in the environment); on a plain 2026.2 or 2026.3, `zpm "load <repository>/core -Ddemo=0"`. IPM goes in that namespace first (3.1).
    Check `/api/shutter/health`. That route says the production runs; its `mode` is the scenario run mode (`board` unless
    changed), not the recovery mode, so it stays `board` on a site install that is in shadow mode. To see the recovery mode, read
    the banner "Shadow mode." on any page of the web app, or `GET /api/shutter/recovery-control` signed in as an operator or approver (so from
    step 3 on), which answers `"mode":"shadow"`, or in `SHUTTER` run `Write ##class(Shutter.Util.RecoveryControl).Mode()`, which
-   answers `shadow`. These installs are checked on IRIS for Health only (Community 2026.2 for the core; AI Hub builds 154
+   answers `shadow`. These installs are checked on IRIS for Health only (Community 2026.2 and 2026.3 for the core; AI Hub builds 154
    and 109 for the whole package); plain InterSystems IRIS has not been tried. An IPM install builds no Second Parser jar: to
    have that item, run `pex/build.sh` on the server and then the install again (section 2).
 3. Map the trust's users to `Shutter_Operator` and `Shutter_Approver`; add the approvers to the Workflow role; create
@@ -633,8 +635,9 @@ read differently at once:
   many cases are open. The case stays open until a person closes it.
 - `GET /health` answers `credentials_ok` and `watched_ok` as Shutter's production reads them. A monitor that you told to ignore them,
   because they stood at false, can watch them again.
-- `receivers_ok` in the same answer is false for an hour after a case of any failed or refused delivery, orders, results and
-  appointments too, at a receiver that Shutter has nothing else to read of. A monitor on it can alarm more often than before.
+- `receivers_ok` in the same answer is false for an hour after a case of an order, a result or an appointment that failed or got no answer
+  too, at a receiver that Shutter has nothing else to read of; 1.6.0 left those three out. A refusal doesn't count, since the receiver
+  answered. A monitor on it can alarm more often than before.
 - With Docker, build the image again: the cure for a container that was killed is in its start command. A container you start with a
   command of your own does not have it.
 

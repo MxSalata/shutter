@@ -27,7 +27,7 @@ This is for an organisation on IRIS for Health with HL7 productions, an engineer
 Wait if:
 
 - **You need orders, results or documents recovered from a case.** A case never resends one. The one resend they can get is an outage's, through the engine and under its own approval. It takes any message type that failed while the receiver was down, a document included, and reads no document's status ([section 4](#4-receivers-their-kinds-and-tiers-and-the-site-profile)).
-- **You need a supported platform.** The live agents need an AI Hub early access build (2026.3.0AI.154.0 or 2027.1.0AI.109.0). On IRIS for Health Community 2026.2 the core loads without them, and no model is called.
+- **You need a supported platform.** The live agents need an AI Hub early access build (2026.3.0AI.154.0 or 2027.1.0AI.109.0). On the public IRIS for Health Community 2026.2 or 2026.3, which have no AI Hub, the core loads without them, and no model is called.
 - **You need a vendor.** Shutter is my MIT-licensed contest entry, with no warranty, and no supplier unless you arrange one.
 - **Your engine and Shutter can't share an instance.** The onboarding helpers read only their own instance ([INSTALL 9.7](../INSTALL.md#9-onboarding-several-namespaces)).
 
@@ -38,7 +38,7 @@ Wait if:
 **It needs:**
 
 - **One namespace of its own,** with its database on storage the trust backs up. This is shape A, the recommended one: your productions keep their processes and routes, and a forwarder in each hands Shutter a failed message over HTTP. Shape B, Shutter's items inside one of your productions, exists ([INSTALL 4](../INSTALL.md#4-shape-b-shutters-items-inside-an-existing-production)); the pilot pack asks for shape A.
-- **IRIS for Health with Interoperability:** 2026.3 or later with the `%AI` package for the whole package, or 2026.2 for the core alone.
+- **IRIS for Health with Interoperability:** 2026.3 or later with AI Hub (the `%AI` package) for the whole package, or 2026.2 or later without it for the core alone.
 - **A user who can reach `%SYS` and every namespace involved,** for the install and the onboarding. `%Admin_Manage` alone got Access Denied.
 - **IPM in that namespace;** the repository carries `vendor/ipm/zpm-0.10.10.xml`.
 

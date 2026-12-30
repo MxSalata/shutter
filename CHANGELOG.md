@@ -91,11 +91,12 @@ how to go back to 1.6.0. CONTRACTS 1.77.
   well, and not what is wrong there.
 - **Home and the navigation count the open groups.** A group's messages may have no case, so nothing but the foot of the
   Incidents page told of them.
-- The Health page says "1 case opened in the last hour for a failed or refused delivery", where it said that 1 delivery
-  had failed, and it counts orders, results, appointments and refusals too, at every receiver that Shutter has nothing
-  else to read of. One such case now makes `receivers_ok` false for an hour. A message the engine suspended is no longer
-  "not a delivery that failed", a closed incident whose chains went to a person says so, and a chain of messages with no
-  visit number, such as merges, says that they may be for several patients.
+- The Health page says "1 case opened in the last hour for a failed delivery", where it said that 1 delivery had failed,
+  and it counts orders, results and appointments that failed or got no answer too, at every receiver that Shutter has
+  nothing else to read of. One such case makes `receivers_ok` false for an hour. A refusal doesn't, since the receiver
+  answered. A message the engine suspended is no longer "not a delivery that failed", a closed incident whose chains
+  went to a person says so, and a chain of messages with no visit number, such as merges, says that they may be for
+  several patients.
 
 **The container, the documents and the online demo**
 
@@ -110,10 +111,11 @@ how to go back to 1.6.0. CONTRACTS 1.77.
 - The sign-in page of a demo install no longer names an account that only the online demo had, and a demo whose hospital
   plays by itself no longer says that it resets on the hour.
 - **The install guide put right:** how to make a file for a machine without internet (one that `zpm "package"` writes
-  does not install); the uninstall's name where only the core is loaded (`iris-shutter-core`); where a receiver that
-  takes messages and never answers opens no outage (`FailureTimeout` 0); which IRIS versions and which replies the
-  engine's lock on the HL7 schemas concerns, and after how many; what the event log says of a message too large to be
-  written out; and the installer's last lines name the page with the first steps.
+  does not install); which IRIS takes the whole package (the public 2026.3 has no AI Hub, as 2026.2 has none, so the
+  core edition is the one for both); the uninstall's name where only the core is loaded (`iris-shutter-core`); where a
+  receiver that takes messages and never answers opens no outage (`FailureTimeout` 0); which IRIS versions and which
+  replies the engine's lock on the HL7 schemas concerns, and after how many; what the event log says of a message too
+  large to be written out; and the installer's last lines name the page with the first steps.
 
 **Known limits**
 
@@ -141,6 +143,7 @@ how to go back to 1.6.0. CONTRACTS 1.77.
 - On a phone with its text at 150%, the last two buttons of the header are pushed off the edge.
 - A demo with `SHUTTER_LIVE=1` and a model key words its budget as one that starts again every hour. That was true of
   the online demo only: on an install of your own it counts by the UTC day.
+- On an IRIS 2026.3 without AI Hub two of Shutter's unit tests fail, in 1.6.0 too. The core edition works there.
 
 ## 1.6.0 (28 December 2026)
 
