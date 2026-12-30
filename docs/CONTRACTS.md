@@ -623,10 +623,11 @@ items, is what a receiver that refused the message said, as one line of at most 
 other failure, for an answer of codes only and for a document's case. It is free text, so it goes to no model and into no
 email. The case's first line gives it, and so does "What happened" in the list while the case waits for a person. The next step
 of `GET /cases/{id}/blocked-reason` says what the engine did with the message (`Shutter.Store.BlockReason.AfterFailure`):
-refused and set aside; failed for good (the evidence read its custody as `settled`, or the watched operation has
+refused and set aside (look first whether it has been sent again or the receiver holds it, only then send it); failed for good (the evidence read its custody as `settled`, or the watched operation has
 `FailureTimeout` 0); or, only where neither is known, that an operation that retries may still deliver it. At a receiver with
 no record Shutter can read it never says to collect the evidence again, at an orders and results receiver it never speaks of
-a schema or an analysis for a delivery that failed, and where no agent ran it names no analysis to read.
+a schema or an analysis for a delivery that failed, and where no agent ran it names no analysis to read. The drafted email of a
+message that Shutter does not model says that an operation may still deliver it only where that step does.
 
 **What the engine delivered after all** (v1.77). A case that waits for a person with a message Shutter does not resend from it
 (one it does not model, or anything to an orders and results receiver) is looked at again by the Case Releaser's sweep (8.1),

@@ -187,6 +187,12 @@ Method TestTheNextStepSaysWhatTheEngineDid()
     Set r = $CLASSMETHOD(br, "ForCase", "UNMAPPABLE", lab)
     If '$ISOBJECT(r) Do $$$AssertTrue(0, "the catalogue of reasons is loaded") Quit
     Do $$$AssertTrue((r.NextAction [ "will not go by itself") && '(r.NextAction [ "may still deliver"), "a refused order: " _ $EXTRACT(r.NextAction, 1, 120))
+    // Somebody may have sent it again by hand, or the answer may say that the receiver has it: looking comes before sending.
+    Set look = $FIND(r.NextAction, "gone since"), holds = $FIND(r.NextAction, "holds it already"), send = $FIND(r.NextAction, "send it again")
+    Do $$$AssertTrue(look && holds && (send > look) && (send > holds), "look whether it has gone or is held, then send: " _ look _ "/" _ holds _ "/" _ send)
+    Do $$$AssertTrue('(r.Text [ "why it did not take"), "and nothing says that the receiver has not got it: " _ r.Text)
+    Do $$$AssertStatusOK(##class(Shutter.Util.EscalationDraft).Build(lab, {"name": "Unit team"}, .subject, .body), "its email")
+    Do $$$AssertTrue('(body [ "delivers it by itself") && (body [ "Before anyone re-enters it, check the source's Message Viewer"), "the email does not say that it still goes by itself")
     Do $$$AssertEquals(##class(Shutter.Util.ReplyWords).OfCase(lab), "TEST CODE NOT IN DICTIONARY; BONE IS NOT IN THE TEST DICTIONARY", "and the receiver's words, for the case's first line")
     Do $$$AssertTrue('(r.NextAction _ r.Text [ "BONE"), "which the reason leaves out: the email to a team takes it")
     // A document's case never carries what its receiver said, which is free text about the document.

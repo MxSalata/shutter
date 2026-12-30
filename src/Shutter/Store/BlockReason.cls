@@ -77,8 +77,8 @@ ClassMethod ForCase(code As %String, case As Shutter.Store.Case) As Shutter.Stor
     Set r.Text = $SELECT(..IsOrder(case): "This is an order or a result. Shutter sends nothing for one such message on its own", order: "This receiver keeps orders and results, and Shutter sends it nothing on its own", 1: "This receiver has no record Shutter can read, so what it holds can't be compared, collecting the evidence again changes nothing, and Shutter sends it nothing on its own")
     If after = "refused" {
         Set r.Title = "The receiver refused this message"
-        Set r.NextAction = "The receiver refused it and the engine has set it aside: it will not go by itself. Read the receiver's answer and put right with its team what it names. Then send the message again from the source's Message Viewer or enter it at the receiver by hand, and mark the case handled; also when the answer says that the receiver holds it already."
-        Set r.Text = r.Text _ ". The receiver answered, and its answer says why it did not take the message."
+        Set r.NextAction = "The receiver refused it and the engine has set it aside: it will not go by itself. First look whether it has gone since (the source's Message Viewer shows a message sent again) and whether the receiver holds it already (its answer would say so): in either case only mark the case handled. Otherwise put right with the receiver's team what the answer names, then send it again from the Message Viewer or enter it at the receiver by hand, and mark the case handled."
+        Set r.Text = r.Text _ ". The receiver answered, and its answer says why."
         Quit r
     }
     If after = "finished" {

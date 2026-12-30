@@ -30,7 +30,8 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   row in the list start with the receiver's own words ("TEST CODE NOT IN DICTIONARY") in place of "alert". The next step no
   longer says that a message may still be delivered when the receiver refused it or the engine has given up on it, or to
   collect the evidence again at a receiver that has no record to read, or to import a schema for a message whose delivery
-  failed, or to read a board's analysis where no agent ran.
+  failed, or to read a board's analysis where no agent ran. For a refused message it says to look first whether somebody has sent
+  it again and whether the receiver holds it already, and the drafted email says the same.
 - **What the engine delivered after all is said on the case.** An order, a result or an appointment that waits for a person says
   "Delivered by the engine at HH:MM" once the source's engine has delivered it, so that nobody sends it or types it in a second
   time. The case stays open, and a person closes it. Where an earlier attempt had reached the receiver too, the sentence says that it may
