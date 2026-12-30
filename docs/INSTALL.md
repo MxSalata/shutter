@@ -129,7 +129,8 @@ nothing sent.
   rest itself: the `RECORDS` and `HOSPITAL` namespaces, the records system's web application and the hospital's production.
   It doesn't build the Second Parser's jar (below), so that item stays disabled and S25 is decided without its second
   opinion. `scripts/stock-install-check.sh` runs this path; CI runs it on 2026.2 with the core.
-- **`zpm "uninstall iris-shutter"` takes off everything the install and the onboarding added** (from 1.2.0), in every namespace, and
+- **`zpm "uninstall iris-shutter"` (`iris-shutter-core` where the core alone was loaded) takes off everything the install and
+  the onboarding added** (from 1.2.0), in every namespace, and
   stops no production of the site's: a site production Shutter went into is updated in place, keeps running, and its own
   alert item gets its name back. Every case, approval, incident and setting goes with it, so export what you must keep
   first. `SELECT Shutter_Util.Uninstall_Plan()` says what would go and changes nothing. It gives each watched namespace
@@ -1359,8 +1360,9 @@ is stored as unknown, never as healthy. The reading is one of `healthy`, `slow` 
 `GET /api/shutter/outages` answers every watched receiver's reading as `receivers` (CONTRACTS 17.3).
 
 **11.3 The outage.** One per receiver, opened when every poll across 30 seconds reads down, when the head message stays
-refused or unanswered across two polls, or, at an operation that finishes with messages by itself (`FailureTimeout` 0 or
-above), on one new Error header whose every attempt says the connection never opened. A queue's depth alone opens nothing.
+refused or unanswered across two polls while the operation tries it again, or, at an operation that finishes with messages
+by itself (`FailureTimeout` 0 or above), on one new Error header whose every attempt says the connection never opened. A
+queue's depth alone opens nothing.
 The states are CONTRACTS 17.2's:
 
 - `open` while the engine owns everything queued; `draining` once the adapter reads connected and `Status` OK at a
@@ -1423,6 +1425,9 @@ listeners on the loopback address of a test instance:
   namespace; one made elsewhere is not seen. Its cost, measured on build 154: a set of 50 candidates with 2,000 newer
   headers to the item and 5,000 ADT bodies in the namespace took 3.5 s, each body read once for the set; past 2,000 newer
   headers or 5,000 ADT bodies every candidate is held.
+- **A receiver that takes messages and never answers, at an operation that does not try again** (`FailureTimeout` 0) opens no
+  outage: each message fails after its response timeout and opens its own case, the next one waits its turn, and the
+  receiver reads `cant_tell` with its queue beside it. Watch that queue.
 - **No probe.** Shutter never opens a connection to a receiver to see whether it is up. Measured: a connect-and-close probe
   reads a busy healthy listener as down and a hung one as up, logs a warning at the receiver each time, and, badly timed,
   caused the very failure it was looking for. The engine's view is of its own connection, so a network, DNS or VPN fault

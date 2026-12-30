@@ -19,6 +19,9 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   1,000 as the number delivered. The engine now counts what arrived, whatever the number, and Shutter reads one by one only
   what did not: more than 1,000 of those still go to a person, now with their true number. The rules for what is offered are
   as they were.
+- **The documents put right:** the uninstall's name where only the core is loaded (`iris-shutter-core`); where a receiver that
+  takes messages and never answers opens no outage (`FailureTimeout` 0); which IRIS versions and which replies the engine's
+  lock on the HL7 schemas concerns, and after how many; and the installer's last lines name the page with the first steps.
 
 ## 1.6.0 (28 December 2026)
 
