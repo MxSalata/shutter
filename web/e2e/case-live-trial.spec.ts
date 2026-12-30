@@ -226,6 +226,9 @@ async function stubServer(page: Page) {
           summary: summaryOf(list),
           precedents: list,
         });
+      case '/groups':
+        // The navigation counts the open groups on every page; a v1.35 server has none
+        return json(route, { error: 'not_found', detail: 'No such route' }, 404);
       default:
         unknown.push(path);
         return json(route, { error: 'not_found', detail: 'Not on the stub' }, 404);

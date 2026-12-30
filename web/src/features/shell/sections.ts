@@ -13,7 +13,7 @@ import {
 } from '@tabler/icons-react';
 import { useCases, useFailedCount, useHealth } from '@/api/hooks';
 import { TRIAL } from '@/env/mode';
-import { useOpenGroupCount } from '@/features/incidents/group/hooks';
+import { useOpenGroupCount } from '@/features/incidents/group/open';
 import type { Hue } from '@/lib/hues';
 import { useTechnical } from '@/stores/appearance';
 

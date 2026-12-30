@@ -2,42 +2,17 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { createContext } from 'react';
 import { api, newIdempotencyKey, seg } from '@/api/client';
 import { isApiError } from '@/lib/errors';
-import type { AnswersView, GroupActAnswer, MessageGroupDetail, MessageGroupList } from './types';
+import { absent, KEY, openGroups } from './open';
+import type { AnswersView, GroupActAnswer, MessageGroupDetail } from './types';
 
 /*
  * The group routes' hooks, kept with the incidents page as the outages' are. A server or trial with no group routes (404, or
  * 501 not_in_trial) reads as "no groups, nothing turned on".
  */
 
-function absent(e: unknown): boolean {
-  const status = (e as { status?: number } | null)?.status;
-  return status === 404 || status === 501;
-}
-
-const KEY = ['groups'] as const;
-
-async function openGroups(): Promise<MessageGroupList | null> {
-  try {
-    return await api.get<MessageGroupList>('/groups?state=open');
-  } catch (e) {
-    if (absent(e)) return null;
-    throw e;
-  }
-}
-
 /** The open groups and the parts of Group Watch; null when this server has no group routes. */
 export function useGroups() {
   return useQuery({ queryKey: KEY, queryFn: openGroups, refetchInterval: 15_000 });
-}
-
-/** How many groups are open, for the navigation and Home: the same read as the Incidents page's, once a minute elsewhere. */
-export function useOpenGroupCount(): number | undefined {
-  return useQuery({
-    queryKey: KEY,
-    queryFn: openGroups,
-    refetchInterval: 60_000,
-    select: (l) => l?.items?.length ?? 0,
-  }).data;
 }
 
 /**
