@@ -560,6 +560,7 @@ export type CaseOutcomeKey =
   | 'closed-by-reset'
   | 'already-delivered'
   | 'delivered-by-engine'
+  | 'resent-by-shutter'
   | 'awaiting-approval'
   | 'escalated'
   | 'blocked'
@@ -656,6 +657,16 @@ export function caseOutcome(c: OutcomeCase, scenario?: ExpectedScenario | null):
         'Delivered by the engine',
         IconCircleCheck,
         'The engine delivered it by itself after the case opened; Shutter sent nothing',
+      );
+    // An outage's resend, approved by a person: the engine sent the stored message again, which is no write of Shutter's own
+    if ((c.headline ?? '').startsWith('Resent by Shutter') && !c.writes)
+      return o(
+        'resent-by-shutter',
+        'neutral',
+        'Sent again by Shutter, approved with the outage',
+        'Sent again, approved',
+        IconCircleCheck,
+        'A person approved it with the outage, and the engine sent the stored message again',
       );
     const expectation = expectationOf(c, scenario);
     if (expectation.kind === 'differs')

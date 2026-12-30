@@ -432,11 +432,11 @@ export function AttentionTile({
 /**
  * The closed outcomes the tiles count: a case that ended otherwise than its scenario expects (shown only when there is
  * one, as a tile of nought would say nothing), a delivery the verifier confirmed, one the engine got through by itself
- * (likewise only when there is one), a case with nothing to send (verified
- * or not, since both say the receiver needed nothing), and a case a person handled or gave up.
+ * and one Shutter sent again under an outage's approval (each likewise only when there is one), a case with nothing to
+ * send (verified or not, since both say the receiver needed nothing), and a case a person handled or gave up.
  */
 export const CLOSED_GROUPS: {
-  id: 'unexpected' | 'delivered' | 'engine' | 'nothing' | 'by-hand' | 'reset';
+  id: 'unexpected' | 'delivered' | 'engine' | 'resent' | 'nothing' | 'by-hand' | 'reset';
   label: string;
   tone: Tone;
   icon: TablerIcon;
@@ -462,6 +462,13 @@ export const CLOSED_GROUPS: {
     tone: 'neutral',
     icon: IconCircleCheck,
     keys: ['delivered-by-engine'],
+  },
+  {
+    id: 'resent',
+    label: 'Sent again, approved',
+    tone: 'neutral',
+    icon: IconCircleCheck,
+    keys: ['resent-by-shutter'],
   },
   {
     id: 'nothing',
@@ -507,6 +514,7 @@ export function closedCounts(
     unexpected: casesOfGroup(items, 'unexpected', scenarioOf).length,
     delivered: casesOfGroup(items, 'delivered', scenarioOf).length,
     engine: casesOfGroup(items, 'engine', scenarioOf).length,
+    resent: casesOfGroup(items, 'resent', scenarioOf).length,
     nothing: casesOfGroup(items, 'nothing', scenarioOf).length,
     'by-hand': casesOfGroup(items, 'by-hand', scenarioOf).length,
     reset: casesOfGroup(items, 'reset', scenarioOf).length,
@@ -650,9 +658,9 @@ export default function CasesPage() {
     [newestItems, scenarios.isPending, byId],
   );
   // A chosen tile stays, or the filter on show could not be turned off where it was turned on
-  // Not as expected, delivered by the engine and closed by a reset show only when they have cases
+  // Not as expected, delivered by the engine, sent again and closed by a reset show only when they have cases
   const closedShown = CLOSED_GROUPS.filter(
-    (g) => !['unexpected', 'engine', 'reset'].includes(g.id) || outcome === g.id || (counts?.[g.id] ?? 0) > 0,
+    (g) => !['unexpected', 'engine', 'resent', 'reset'].includes(g.id) || outcome === g.id || (counts?.[g.id] ?? 0) > 0,
   );
   // More cases than the read holds: the Closed tiles count the newest ones only, and say so
   const overBase = (newest.data?.total ?? 0) > NEWEST;

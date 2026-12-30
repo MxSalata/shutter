@@ -502,11 +502,20 @@ describe('the closed outcomes', () => {
         verification: '',
         headline: 'Delivered by the engine at 03:43 (header 633400); nothing was resent by Shutter.',
       },
+      {
+        ...base,
+        caseId: 'g',
+        disposition: 'escalate',
+        writes: 0,
+        verification: '',
+        headline: 'Resent by Shutter at 04:53 under approval R9-3 by appr1; new header 481 Completed.',
+      },
     ] as CaseSummary[];
     expect(closedCounts(items, () => undefined)).toEqual({
       unexpected: 0,
       delivered: 1,
       engine: 1,
+      resent: 1,
       nothing: 2,
       'by-hand': 2,
       reset: 1,
