@@ -287,7 +287,7 @@ ClassMethod Close(outage As Shutter.Store.Outage, entry As %DynamicObject, facts
     // Only a close that answers closed or needs_person judges the linked cases.
     Set linked = ..Linked(outage, now)
     Set fields.LinkedCases = linked.linked, fields.OpenCases = linked.open
-    Set w.openCases = linked.open.%Size() + linked.more
+    Set w.openCases = linked.open.%Size() + linked.more, w.casesUnread = linked.unread
     Set words = ..CloseWords(w)
     Set fields.Outcome = words.outcome
     // The same state and the same set: a recompute writes the fields and no event.
@@ -297,8 +297,8 @@ ClassMethod Close(outage As Shutter.Store.Outage, entry As %DynamicObject, facts
 
 /// The close's verdict and words, pure. w: why (a busy feed's reason, or empty), unread and unreadWhy (the headers could not be
 /// read), truncated, errors, openCases, completed, suspended, other, queued, moreThanOnce (header ids), drainedAt and
-/// recoveredAt (clock words, or empty). Answers { "to", "outcome" }: closed only with every header read, none Error and
-/// nothing queued; a header queued again at the close is a dirty read (open); otherwise needs_person, with what a person
+/// recoveredAt (clock words, or empty), casesUnread (why the linked cases could not all be read, or empty). Answers { "to",
+/// "outcome" }: closed only with every header and every linked case read, none Error and nothing queued; a header queued again at the close is a dirty read (open); otherwise needs_person, with what a person
 /// must do.
 ClassMethod CloseWords(w As %DynamicObject) As %DynamicObject
 {
@@ -307,6 +307,8 @@ ClassMethod CloseWords(w As %DynamicObject) As %DynamicObject
     Set closed = +w.%Get("closed"), errors = +w.errors - closed, open = +w.openCases
     Set:errors<0 errors = 0
     Set exceptions = $SELECT(open = 0: "", 1: " " _ open _ " delivery exception" _ $SELECT(open = 1: " still needs", 1: "s still need") _ " review.")
+    Set unread = (w.%Get("casesUnread") '= "")
+    If unread Set exceptions = exceptions _ " Shutter's cases of this outage could not all be read, so more may need review: a person looks on the Cases page."
     Set twice = ""
     Set iter = w.moreThanOnce.%GetIterator()
     While iter.%GetNext(.i, .id) {
@@ -331,6 +333,7 @@ ClassMethod CloseWords(w As %DynamicObject) As %DynamicObject
     If +w.other Set words = words _ "; " _ +w.other _ " set aside in the engine"
     Set words = words _ "." _ twice
     If closed Set words = words _ " Every message of the window was sent or closed: " _ closed _ " closed without a send of " _ $SELECT(closed = 1: "its", 1: "their") _ " own."
+    If unread Quit {"to": "needs_person", "outcome": ($ZSTRIP(exceptions, "<W") _ " " _ words)}
     If open Set words = "Transport outage closed." _ exceptions _ " " _ words
     Quit {"to": "closed", "outcome": (words)}
 }
@@ -557,11 +560,12 @@ ClassMethod AlertKind(text As %String) As %String
 /// The cases linked to the outage by receiver and time, each judged from its own delivery header: { "linked": [ { "caseId",
 /// "state", "headerId", "resolved" } ], "open": [ { "caseId", "reason", "owner" } ] }. A case resolved here took the shared
 /// sentence; every other one not finished is listed open with why. MAXCASES are judged; of the cases after them, the ones not
-/// finished are listed open too, as many again, and counted in "more" past that.
+/// finished are listed open too, as many again, and counted in "more" past that. "unread" says why the cases could not all be
+/// read, or is empty: what is listed is then not all of them.
 ClassMethod Linked(outage As Shutter.Store.Outage, now As %String) As %DynamicObject
 {
     Set out = {"linked": [], "open": []}, read = 0, last = 0, opened = $PIECE(outage.WindowFrom, ".", 1) _ $SELECT(outage.WindowFrom [ ".": "Z", 1: "")
-    Do out.%Set("more", 0, "number")
+    Do out.%Set("more", 0, "number"), out.%Set("unread", "")
     Set owner = ..Owner(outage)
     Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP " _ ..#MAXCASES _ " ID FROM Shutter_Store.""Case"" WHERE Receiver = ? AND OpenedAt >= ? AND OpenedAt <= ? ORDER BY ID", outage.Receiver, opened, now)
     While rs.%Next() {
@@ -575,6 +579,7 @@ ClassMethod Linked(outage As Shutter.Store.Outage, now As %String) As %DynamicOb
         If verdict.finished Continue
         Do out.open.%Push({"caseId": (case.CaseId), "reason": (verdict.reason), "owner": (owner)})
     }
+    If rs.%SQLCODE < 0 Set out.unread = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message
     If read < ..#MAXCASES Quit out
     // The rest are not judged, so none is closed; the ones that aren't finished still need somebody, and are said to.
     Set more = 0
@@ -583,6 +588,7 @@ ClassMethod Linked(outage As Shutter.Store.Outage, now As %String) As %DynamicOb
         If out.open.%Size() >= (2 * ..#MAXCASES) Set more = more + 1 Continue
         Do out.open.%Push({"caseId": (rs.%Get("CaseId")), "reason": ("one close judges " _ ..#MAXCASES _ " cases, and this one came after them: a person reads it"), "owner": (owner)})
     }
+    If rs.%SQLCODE < 0 Set out.unread = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message
     Do out.%Set("more", more, "number")
     Quit out
 }
@@ -608,7 +614,7 @@ ClassMethod Owner(outage As Shutter.Store.Outage) As %String [ Private ]
 ClassMethod Judge(case As Shutter.Store.Case, outage As Shutter.Store.Outage) As %DynamicObject [ Private ]
 {
     Set c = {"state": (case.State), "failureKind": (case.FailureKind), "failureReasonCode": (case.FailureReasonCode), "deliveryHeader": "", "deliveryCustody": "", "deliveryStatus": "", "effectiveAck": "", "words": ""}
-    Do c.%Set("identity", ..IdentityException(case), "boolean")
+    Do c.%Set("identity", ..IdentityException(case, .unread), "boolean"), c.%Set("identityUnread", unread, "boolean")
     Set stopped = ##class(Shutter.Catalogue.SiteEntry).StoppedCase(case)
     Set c.site = ..SiteOf(stopped)
     Set first = ..LinkVerdict(c)
@@ -660,20 +666,21 @@ ClassMethod Verdict(v As %DynamicObject, headerId As %String) As %DynamicObject 
     Quit {"finished": (''v.finished), "resolved": (''v.resolved), "reason": (v.reason), "headerId": (headerId)}
 }
 
-/// Whether the case's newest gate decision named an identity conflict.
-ClassMethod IdentityException(case As Shutter.Store.Case) As %Boolean [ Private ]
+/// Whether the case's newest gate decision named an identity conflict. unread is 1 when it could not be read.
+ClassMethod IdentityException(case As Shutter.Store.Case, Output unread As %Boolean) As %Boolean [ Private ]
 {
-    Set found = 0
+    Set found = 0, unread = 0
     Try {
         Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP 1 ChecksJSON FROM Shutter_Store.GateDecision WHERE ""Case"" = ? ORDER BY ID DESC", case.%Id())
         If rs.%Next() && (rs.%Get("ChecksJSON") [ "PATIENT_MISMATCH") Set found = 1
+        If rs.%SQLCODE < 0 Set unread = 1
     } Catch ex {
-        Set found = 0
+        Set found = 0, unread = 1
     }
     Quit found
 }
 
-/// A linked case's verdict, pure. c: state, failureKind, failureReasonCode, identity, and once read deliveryHeader,
+/// A linked case's verdict, pure. c: state, failureKind, failureReasonCode, identity, identityUnread, and once read deliveryHeader,
 /// deliveryCustody (EngineRead.Custody's answer for its own delivery header), deliveryStatus, effectiveAck, words. Answers {
 /// "decided" (known before the engine is read), "finished", "resolve", "resolved", "reason" }. Membership of the outage is no
 /// authority: only an engine delivery failure whose own header reads Completed, with an acknowledgement level established, is
@@ -688,6 +695,7 @@ ClassMethod LinkVerdict(c As %DynamicObject) As %DynamicObject
     If c.failureKind = "rejected" Quit ..Open("the receiver refused what it says: a person reads the refusal on its case", 1)
     If (c.failureKind '= "delivery_failed") && (c.failureKind '= "uncertain_outcome") Quit ..Open(..KindWords(c.failureKind), 1)
     If c.identity Quit ..Open("a question about the patient's identity is open on it: a person checks the patient first", 1)
+    If +c.%Get("identityUnread") Quit ..Open("whether a question about the patient's identity is open on it could not be read: a person looks at its case", 1)
     If c.%Get("deliveryCustody") = "" Quit {"decided": 0, "finished": 0, "resolve": 0, "resolved": 0, "reason": ""}
     If c.deliveryCustody '= "delivered" Quit ..Open("its own delivery header" _ $SELECT(c.deliveryHeader '= "": " (" _ c.deliveryHeader _ ")", 1: "") _ " reads " _ $SELECT(c.deliveryStatus '= "": c.deliveryStatus, 1: c.deliveryCustody) _ ", not Completed", 0)
     If (c.effectiveAck = "not_established") || (c.effectiveAck = "") Quit ..Open(c.words, 0)
@@ -714,7 +722,7 @@ ClassMethod KindWords(kind As %String) As %String [ Private ]
 ClassMethod OpenReason(case As Shutter.Store.Case, stored As %String) As %String
 {
     Set c = {"state": (case.State), "failureKind": (case.FailureKind), "failureReasonCode": (case.FailureReasonCode)}
-    Do c.%Set("identity", ..IdentityException(case), "boolean")
+    Do c.%Set("identity", ..IdentityException(case, .unread), "boolean"), c.%Set("identityUnread", unread, "boolean")
     Set v = ..LinkVerdict(c)
     If v.finished Quit ""
     If v.decided Quit v.reason

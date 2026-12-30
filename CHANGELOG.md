@@ -25,6 +25,11 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   resend reads up to 2,000 newer messages to the receiver. It left the outage's own out of that count, so with one of
   them among the newer ones it could stop reading at 2,001 without saying so, and offer a message whose correction came
   later. It now counts every message it reads, and past 2,000 the message is held for a person.
+- **A read that breaks off part way never passes for the whole list.** Before a resend, Shutter reads the newer messages to
+  the receiver, the ones typed in by hand, the merges and its own open cases. If the database failed in the middle of one
+  of these reads, what came before the break counted as all there was, so a message could be offered or sent with a newer
+  one behind it. Such a message is now held. In the same way an outage is not closed when its cases, or the rows of its
+  approved run, can't all be read: a person looks.
 - **While an outage is open, its card no longer tells you to send by hand what one approval will send.** At a receiver
   with `engine_resend` the card said "Shutter will not send these messages. Review them in the Message Viewer" until the
   outage was over, and the outage's `outcome` said it even beside the offered messages. In shadow mode, where nothing

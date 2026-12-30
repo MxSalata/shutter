@@ -126,7 +126,8 @@ ClassMethod Place(ns As %String, h As %DynamicObject, row As %DynamicObject) As 
     }
     // Rule 2: a ledger row that closed it without a send of its own, read before its copies (its refused clone would read
     // as Shutter's failed resend otherwise).
-    If ..Closed(ns, row.headerId, row) Quit "closed"
+    If ..Closed(ns, row.headerId, row, .unread) Quit "closed"
+    If unread Set row.reason = ..#LEDGERUNREAD Quit "refused"
     // Rules 5 and 6: copies of it in its session.
     Set sib = ##class(Shutter.Util.EngineRead).Siblings(ns, row.headerId)
     If sib.answer '= "ok" {
@@ -143,7 +144,8 @@ ClassMethod Place(ns As %String, h As %DynamicObject, row As %DynamicObject) As 
         Set row.sibling = {"headerId": (s.headerId), "status": (s.status), "at": (s.at)}
         If ##class(Shutter.Store.ResendRecord).IsOwnClone(ns, s.headerId) {
             // A never-opened clone of an earlier run, sent in the origin's place, closes the origin as its own row would.
-            If ..Closed(ns, s.headerId, row) Return "closed"
+            If ..Closed(ns, s.headerId, row, .unread) Return "closed"
+            If unread Set row.reason = ..#LEDGERUNREAD Return "refused"
             If (s.status = "Error") && (..AttemptsOf(ns, s.headerId) = "never_opened") {
                 Set:s.headerId>candidate candidate = s.headerId, note = "Shutter tried at " _ at _ "; the connection never opened"
                 Continue
@@ -189,12 +191,15 @@ ClassMethod Place(ns As %String, h As %DynamicObject, row As %DynamicObject) As 
     Quit "candidate"
 }
 
+/// The reason of a message whose ledger rows could not be read.
+Parameter LEDGERUNREAD = "Shutter's own record of what became of it could not be read, so it may have been entered at the receiver, or be held there, already";
+
 /// Whether a ledger row closed <var>headerId</var> without a send of its own (closed_as_present or handled_by_hand): the
 /// row's closure, closedBy, closedAt and reason are set from it. A person's record is under the message's first header
-/// (Shutter.Util.HandEntry), so it closes Shutter's copies of it too.
-ClassMethod Closed(ns As %String, headerId As %String, row As %DynamicObject) As %Boolean
+/// (Shutter.Util.HandEntry), so it closes Shutter's copies of it too. unread is 1 when the ledger could not be read.
+ClassMethod Closed(ns As %String, headerId As %String, row As %DynamicObject, Output unread As %Boolean) As %Boolean
 {
-    Set c = ##class(Shutter.Store.ResendRecord).ClosedFor(ns, headerId, $LISTBUILD(##class(Shutter.Util.HandEntry).First(ns, headerId)))
+    Set c = ##class(Shutter.Store.ResendRecord).ClosedFor(ns, headerId, $LISTBUILD(##class(Shutter.Util.HandEntry).First(ns, headerId)), .unread)
     Quit:'$ISOBJECT(c) 0
     Set row.closure = c.closure, row.closedBy = c.by, row.closedAt = c.at
     Set row.reason = ##class(Shutter.Util.Json).Str(c, "words")
@@ -214,6 +219,8 @@ ClassMethod Origins(ns As %String, item As %String, from As %String, to As %Stri
             Set why = "the engine's headers could not be read (" _ rs.%Message _ ")"
         } Else {
             While rs.%Next() { Do list.%Push({"id": (rs.%Get("ID")), "status": (rs.%Get("Status")), "timeCreated": (rs.%Get("TimeCreated")), "bodyId": (rs.%Get("MessageBodyId"))}) }
+            // A read that broke off part way is no list of the window: nothing is offered from it.
+            If rs.%SQLCODE < 0 Set why = "the engine's headers could not all be read (" _ rs.%Message _ ")"
         }
     } Catch err {
         Set why = "the engine's headers could not be read (" _ err.DisplayString() _ ")"

@@ -3270,7 +3270,8 @@ read. Durations are elapsed time, never a number of polls. This table is the one
 minus `window_minutes` (5) to the drain; its headers are those to the item with `TimeCreated` inside it. The Completed ones are
 counted, however many there are (v1.77: before, a window of more than 1,000 headers always went to a person, with 1,000 as the
 count); the others are read one by one, and more than 1,000 of those go to a person: "N messages of the window did not
-complete, more than one close reads (1000): a person reads the trace." Every change of
+complete, more than one close reads (1000): a person reads the trace." An outage whose linked cases can't all be read is not closed
+but goes to a person (v1.77), and so does a run whose rows can't all be read. Every change of
 state runs under `LOCK ^Shutter.Outage(id)` on the row's `Version`, and a stale copy changes nothing.
 
 ### 17.3 The routes
@@ -3483,6 +3484,10 @@ PID, or a key with a blank authority holds it. Its answer: `{ "hold", "scope": "
      or can't be read (`open_case`);
   5. a newer body or a case's copy can't be read (`unreadable`).
   A merge that never passes through the watched namespace is not seen, and the card says so.
+
+A read that fails, or breaks off part way, is never taken for a list (v1.77): of the newer headers, of the messages typed in
+by hand, of the ADT bodies or of Shutter's own cases, it holds the message as `unreadable`. In the same way a window whose
+headers can't all be read has no set (`not_computed`), and a message whose ledger rows can't be read is `refused`.
 
 Under either rule a newer message that a person recorded as typed in at the receiver (`handled_by_hand`, 21.9) counts as one that reached it, whatever its header
 reads and in `members` or not: "a newer message for identifier ... was typed in at the receiver by hand (control id ...)".
@@ -4093,6 +4098,7 @@ stored in that very second counts as later, so a change is read twice rather tha
   `do` once an outage at a receiver retried without limit is over at the engine; the one approval named from the opening on, and
   in `outcome`; `drainedAt` is the first close's time over one quiet. 17.2: a close judges 200 cases, and the open ones after
   them are listed and counted. 17.8: the patient check counts the set's own headers among the 2,000 newer ones it reads.
+  17.2, 17.8: a read that breaks off part way holds the message, lists nothing or goes to a person, where it passed for the whole.
 - v1.76, 28 Dec 2026: 21 (new): the groups, their tables, settings, item and routes; everything off until the site profile asks for
   it: refusals by cause (21.5), an application's later answers (21.6), notices to the site's own alert process (21.7) and the census by
   itself (21.8). In use at once: a message typed in at the receiver (21.9), a patient's number in a question (21.10), a suspended site
