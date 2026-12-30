@@ -512,3 +512,34 @@ describe("the case header's Technical facts", () => {
     expect(screen.queryByTestId('case-cost')).not.toBeInTheDocument();
   });
 });
+
+describe('the header of a case whose message has gone since', () => {
+  const RESENT = 'Resent by Shutter at 07:16 under approval R1-6 by approver; new header 215 Completed.';
+  const ENGINE = 'Delivered by the engine at 07:19 (header 214); nothing was resent by Shutter.';
+
+  it('starts with that sentence and proposes nothing, open and closed alike', () => {
+    for (const state of ['resolved', 'blocked', 'escalated'] as const)
+      for (const [headline, disposition] of [
+        [RESENT, 'escalate'],
+        [ENGINE, 'resend'],
+      ]) {
+        const { unmount } = renderHeader({
+          ...base,
+          state,
+          disposition,
+          headline,
+          failureKind: 'delivery_failed',
+        });
+        expect(screen.getByText(headline)).toBeInTheDocument();
+        expect(screen.queryByText(/^Proposed:/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/was not delivered/)).not.toBeInTheDocument();
+        unmount();
+      }
+  });
+
+  it('starts with what the person wrote on a case that a person closed', () => {
+    const headline = 'Handled by the team. RIS holds it once: checked with the RIS desk';
+    renderHeader({ ...base, disposition: 'handled_by_hand', headline, failureKind: 'uncertain_outcome' });
+    expect(screen.getByText(headline)).toBeInTheDocument();
+  });
+});

@@ -220,7 +220,7 @@ export function safetyReceipt({
       : sent.length
         ? 'Verification pending'
         : c.disposition === 'handled_by_hand'
-          ? 'Not verified by Shutter: the team corrected it by hand'
+          ? 'Not verified by Shutter: a person closed the case'
           : p && !writes
             ? 'Not applicable: no Shutter write'
             : STOPPED_STATES.includes(c.state)

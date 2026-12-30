@@ -12,14 +12,16 @@ import type {
 import { TRIAL } from '@/env/mode';
 import { displayZone, formatZoned, humanize } from '@/lib/format';
 import type { EvidenceRef } from '@/lib/evidenceRefs';
+import { clampHeadline } from '@/lib/headline';
 import { asArray, asObject } from '@/lib/json';
 import {
   APPROVALS,
   caseState,
-  engineDelivered,
   gateOutcome,
+  mayHoldTwice,
   PROVENANCE,
   ranOnIris,
+  wentOn,
   type OutcomeCase,
 } from '@/lib/status';
 import type { Status } from '@/lib/tone';
@@ -211,6 +213,19 @@ function stoppedWrites(f: CaseFacts, event: string): string {
 const theGate = (technical: boolean) => (technical ? 'the gate' : 'the safety checks (the gate)');
 
 /**
+ * Who closed a case by hand and what they typed, whole, from the outcome the server records (Case.CloseByHand: "Handled by
+ * hand, recorded by <who>: <reason>"); empty where it records neither.
+ */
+export function handClosure(c: Pick<CaseDetail, 'outcome'>): { who: string; reason: string } {
+  const m = /^Handled by hand, recorded by ([^:]+): (.+)$/s.exec(c.outcome ?? '');
+  return { who: m?.[1] ?? '', reason: m?.[2].trim() ?? '' };
+}
+
+/** Whether the case went to a team by email before it was closed: sent, or saved as a file to pass on. */
+const handedOver = (f: CaseFacts) =>
+  (f.escalations ?? []).some((e) => e.state === 'sent' || e.state === 'saved');
+
+/**
  * What Shutter did, leading with the action, since the outcome band above it says what came of it: "Sent the transfer
  * again, once, after a test run", "Asked a person to decide; sent nothing", "Sent nothing: a later event already moved
  * the patient on", "Sent the transfer again, once, and the answer was lost; a person decides". Built from the
@@ -226,7 +241,11 @@ export function actionHeadline(f: CaseFacts, technical = true): string {
   const sentAgain = isFhir(f)
     ? fhirUpdated(sent)
     : `Sent the ${event} again, ${times(sent)}${rehearsed(f) ? ', after a test run' : ''}`;
-  if (c.disposition === 'handled_by_hand') return 'Handed it to the team, who corrected it by hand';
+  // What the person did about it is theirs to say (the reason below): nobody need have corrected anything
+  if (c.disposition === 'handled_by_hand')
+    return handedOver(f)
+      ? 'Handed it to the team; a person closed the case'
+      : 'A person checked it and closed the case';
   // Closed by another run's reset, not given up by a person: what it had sent, as a failed case says it
   if (closedByReset(c)) {
     if (unknown) return `${CLOSED_BY_RESET}; what it sent is not read yet`;
@@ -241,6 +260,8 @@ export function actionHeadline(f: CaseFacts, technical = true): string {
   const resent = outageResend(c);
   if (resent?.closure === 'sent')
     return `Resent it through the engine with the outage, under approval ${resent.runId}`;
+  if (c.state === 'resolved' && !sent && wentOn(c)?.by === 'shutter')
+    return 'Resent it through the engine with the outage, under an approval';
   switch (c.state) {
     case 'resolved':
       if (unknown) return 'Closed the case; what it sent is not read yet';
@@ -300,8 +321,9 @@ export function outcomeReason(f: CaseFacts, technical = true): string {
   const approvals = f.approvals?.approvals ?? [];
   if (c.disposition === 'handled_by_hand') {
     const gate = lastGate(f.plan);
+    const { who, reason } = handClosure(c);
     return sentence([
-      'the team corrected the systems by hand and a person closed the case',
+      reason ? `closed by ${who || 'a person'}, who wrote: "${reason}"` : 'a person closed the case',
       approvals.some((a) => a.revoked)
         ? `an earlier approval was revoked${approvals.find((a) => a.revoked)?.revokedBy ? ` by ${approvals.find((a) => a.revoked)?.revokedBy}` : ''}`
         : '',
@@ -310,9 +332,7 @@ export function outcomeReason(f: CaseFacts, technical = true): string {
         : gate && gate.outcome !== 'pass'
           ? `the gate's result on the latest plan at ${gate.stage} was ${gateOutcome(gate.outcome, checksOf(gate)).label.toLowerCase()}`
           : '',
-      notCheckedAtReceiver(c, f.snapshot, f.attempts)
-        ? lowerFirst(NOT_CHECKED)
-        : 'Shutter did not verify the correction',
+      'Shutter did not check the receiver itself',
     ]);
   }
   switch (c.state) {
@@ -411,10 +431,29 @@ const DOING: Record<string, string> = {
 /** "collecting evidence", "checking the plan": what Shutter is doing in a state, for the next action and the header button. */
 export const shutterDoing = (state: string): string => DOING[state] ?? caseState(state).label.toLowerCase();
 
+/** The receiver the onboarding's own test case names (Shutter.Util.Onboard, TESTRECEIVER): no message failed. */
+export const isOnboardingTest = (c: Pick<CaseDetail, 'receiver'>) => c.receiver === 'Onboarding test';
+
+/**
+ * Whether an open case asks a person only to look and to close it, as its next step says: its message has gone since, or
+ * the onboarding made it. Its close is offered at once, with no email to a team first.
+ */
+export const closesAfterCheck = (c: Pick<CaseDetail, 'state' | 'headline' | 'receiver'>): boolean =>
+  (c.state === 'blocked' || c.state === 'escalated') && (!!wentOn(c) || isOnboardingTest(c));
+
 export function nextAction(f: CaseFacts): NextAction {
   const { c } = f;
   const none = { blocking: '', lookAgain: '', handoff: '', escalate: false };
-  if (c.state === 'resolved') return { kind: 'none', action: 'No pending action', role: '', ...none };
+  if (c.state === 'resolved')
+    return {
+      kind: 'none',
+      // Nothing is pending on the case, and somebody still has to look: only the receiver can say what it holds
+      action: mayHoldTwice(c)
+        ? 'Check at the receiver whether it holds this message twice'
+        : 'No pending action',
+      role: '',
+      ...none,
+    };
   // An abandoned case was given up on purpose: nothing is pending, and the card keeps Reinvestigate for when the cause
   // is fixed, in the neutral tone, as the action button at the top says no action is needed
   if (c.state === 'failed' && c.disposition === 'abandoned')
@@ -439,8 +478,9 @@ export function nextAction(f: CaseFacts): NextAction {
       blocking: b?.prerequisite || b?.text || unknown,
       lookAgain: b?.reevaluateWhen ?? '',
       handoff: handoff(f),
-      // An escalated case goes to the team; a blocked one only when its reason says to escalate
-      escalate: c.state === 'escalated' || /escalat/i.test(b?.nextAction ?? ''),
+      // An escalated case goes to the team; a blocked one only when its reason says to escalate; one that asks only for a
+      // look and a close, to nobody
+      escalate: !closesAfterCheck(c) && (c.state === 'escalated' || /escalat/i.test(b?.nextAction ?? '')),
     };
   }
   if (c.state === 'awaiting_approval')
@@ -517,9 +557,41 @@ export function failedSummary(c: CaseDetail, what = whatWasSent(c)): string {
 
 /** What failed in a few words, the event and how it failed: "Transfer was not delivered". */
 export function failedTitle(c: CaseDetail): string {
-  const how = failedHow(c);
+  return `${whatFailed(c)} ${failedHow(c)}`;
+}
+
+/** The message's kind, to begin a sentence with: "Order", "Transfer". */
+function whatFailed(c: CaseDetail): string {
   const kind = orderOrResult(c);
-  return `${kind ? `${kind.charAt(0).toUpperCase()}${kind.slice(1)}` : humanize(c.event) || 'The operation'} ${how}`;
+  return kind ? `${kind.charAt(0).toUpperCase()}${kind.slice(1)}` : humanize(c.event) || 'The operation';
+}
+
+/** What Shutter read at the time, on a case that has moved on since: no longer what is so. */
+const readThen = (snapshot: Snapshot | null | undefined, technical: boolean) =>
+  snapshot ? ` What Shutter read then: ${lowerFirst(evidenceSummary(snapshot, technical))}` : '';
+
+/**
+ * "What happened" on the case's front: what failed and what the evidence says; once the message has gone, or a person has
+ * closed the case, that first, with the failure and the evidence as what was so before.
+ */
+export function whatHappenedOf(
+  c: CaseDetail,
+  snapshot: Snapshot | null | undefined,
+  technical = true,
+): { title: string; text: string } {
+  const was = failedHow(c).replace(/^has /, 'had ');
+  const gone = wentOn(c);
+  if (gone)
+    return {
+      title: `${whatFailed(c)}: ${lowerFirst(gone.label)}`,
+      text: `At first it ${was}.${readThen(snapshot, technical)}`,
+    };
+  if (c.disposition === 'handled_by_hand')
+    return {
+      title: `${whatFailed(c)} ${was}`,
+      text: `A person has closed the case since.${readThen(snapshot, technical)}`,
+    };
+  return { title: failedTitle(c), text: evidenceSummary(snapshot, technical) };
 }
 
 /** The sending systems in words, for the failure map's list and a screen reader's sentence. */
@@ -534,9 +606,12 @@ export const SYSTEMS: Record<string, string> = {
  * in a `Term`, a click away, rather than spelling it out in the sentence.
  */
 export function headerSentence(c: CaseDetail): string {
-  // The engine has delivered it since: that, before what failed, which the first step of the story still tells
-  const delivered = engineDelivered(c);
-  if (delivered) return delivered;
+  // The message has gone since, or a person has closed the case and said why: that, before what failed, which the first
+  // step of the story still tells
+  const gone = wentOn(c);
+  if (gone) return gone.words;
+  if (c.disposition === 'handled_by_hand' && (c.headline ?? '').startsWith('Handled by'))
+    return clampHeadline(c.headline);
   const system = c.sourceSystem ? `${c.sourceSystem} ` : '';
   const summary = failedSummary(c, whatWasSent(c));
   // A system's name keeps its capitals; an event's first letter is lowered after "The"

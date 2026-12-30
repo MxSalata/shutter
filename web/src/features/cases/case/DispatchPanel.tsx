@@ -147,7 +147,7 @@ function VerificationCard({ v, fhir }: { v: Verification; fhir: boolean }) {
 }
 
 /**
- * Why a case has no write of Shutter's to verify: a plan that writes nothing, a correction the team made by hand, a
+ * Why a case has no write of Shutter's to verify: a plan that writes nothing, a case a person closed by hand, a
  * case that stopped before its write went out; or a write still to come, or no plan yet.
  */
 function NoWrite({
@@ -171,7 +171,7 @@ function NoWrite({
         <StatusBadge {...verification(byHand ? 'by_hand' : 'not_applicable')} w="fit-content" />
         <Text size="sm" c="dimmed">
           {byHand
-            ? 'The team corrected the systems by hand and a person closed the case; Shutter wrote nothing and did not check the correction.'
+            ? 'A person closed the case; Shutter wrote nothing and did not check the receiver itself.'
             : planned && !write
               ? "The plan writes nothing to the receiver, so there is no write of Shutter's to verify."
               : `The case was ${caseState(state).label.toLowerCase()} with nothing written, so there is no write of Shutter's to verify.`}

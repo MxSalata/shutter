@@ -29,6 +29,7 @@ import {
   recordedApprovalTime,
   releaseStatus,
   verifiedSummary,
+  whatHappenedOf,
   writtenSummary,
   type CaseFacts,
 } from './outcome';
@@ -241,16 +242,27 @@ describe('the outcome sentence', () => {
   it('reads a hand closure as closed with no Shutter write and the correction not verified by Shutter', () => {
     const recorded = factsOf('C-000053');
     const f = factsOf('C-000053', {
-      c: { ...recorded.c, state: 'resolved', disposition: 'handled_by_hand' },
+      c: {
+        ...recorded.c,
+        state: 'resolved',
+        disposition: 'handled_by_hand',
+        headline: 'Handled by the team. RIS holds it once: checked with the RIS desk',
+        outcome: 'Handled by hand, recorded by approver: RIS holds it once: checked with the RIS desk',
+      },
       approvals: {
         approvals: [{ ...recorded.approvals!.approvals[0], revoked: true, revokedBy: 'system' }],
         tasks: [],
       },
     });
     expect(outcomeOf(f).label).toBe('Handled by hand');
-    expect(actionHeadline(f)).toBe('Handed it to the team, who corrected it by hand');
+    // What the person typed is what is known of it: nobody need have corrected anything
+    expect(headerSentence(f.c)).toBe('Handled by the team. RIS holds it once: checked with the RIS desk');
+    expect(actionHeadline(f)).toBe('A person checked it and closed the case');
+    expect(actionHeadline({ ...f, escalations: [{ seq: 1, state: 'saved' } as Escalation] })).toBe(
+      'Handed it to the team; a person closed the case',
+    );
     expect(outcomeReason(f)).toBe(
-      'The team corrected the systems by hand and a person closed the case; an earlier approval was revoked by system; the latest plan was blocked by the gate at proposal; Shutter did not verify the correction.',
+      'Closed by approver, who wrote: "RIS holds it once: checked with the RIS desk"; an earlier approval was revoked by system; the latest plan was blocked by the gate at proposal; Shutter did not check the receiver itself.',
     );
     expect(nextAction(f).action).toBe('No pending action');
     // The revoked approval is plan v1's, not the latest plan's: it is history, not the release
@@ -590,5 +602,71 @@ describe('an order or a result, and a message resent with its outage', () => {
       resends: [{ runId: 'H8', position: 0, state: 'handled_by_hand', closure: 'handled_by_hand' }],
     });
     expect(writtenSummary(byHand)).not.toMatch(/Resent/);
+  });
+});
+
+describe('a case whose message has gone since', () => {
+  const lost = (change: Partial<CaseDetail>) => {
+    const { c } = factsOf('C-000003');
+    return factsOf('C-000003', {
+      c: { ...c, state: 'escalated', disposition: 'escalate', resends: [], ...change } as CaseDetail,
+      plan: null,
+      attempts: [],
+    });
+  };
+  const ENGINE =
+    'Delivered by the engine at 07:19 (header 214); accepted on the connection; nothing was resent by Shutter.';
+  const IRIS =
+    'IRIS marked this delivery Completed. Receiver acceptance has not been established. Header 214 at 07:19.';
+  const RESENT = 'Resent by Shutter at 07:16 under approval R1-6 by approver; new header 215 Completed.';
+
+  it('says so first in the headline and in "What happened", open and closed alike', () => {
+    for (const state of ['escalated', 'blocked', 'resolved'] as const)
+      for (const [headline, title] of [
+        [ENGINE, 'Transfer: delivered by the engine'],
+        [IRIS, 'Transfer: completed by the engine, acceptance not established'],
+        [RESENT, 'Transfer: sent again by Shutter, approved'],
+      ]) {
+        const f = lost({ state, headline });
+        expect(headerSentence(f.c)).toBe(headline);
+        const happened = whatHappenedOf(f.c, f.snapshot);
+        expect(happened.title).toBe(title);
+        // The failure and what was read then stay, as what was so before
+        expect(happened.text).toMatch(/^At first it had an unknown outcome\. What Shutter read then: /);
+      }
+    const before = lost({ headline: 'Escalated to a person.' });
+    expect(whatHappenedOf(before.c, before.snapshot)).toEqual({
+      title: failedTitle(before.c),
+      text: evidenceSummary(before.snapshot),
+    });
+  });
+
+  it('sends nobody to a team, and names the resend even where the ledger has no row of the case', () => {
+    expect(nextAction(lost({})).escalate).toBe(true);
+    expect(nextAction(lost({ headline: ENGINE })).escalate).toBe(false);
+    expect(nextAction(lost({ receiver: 'Onboarding test' })).escalate).toBe(false);
+    expect(actionHeadline(lost({ state: 'resolved', headline: RESENT }))).toBe(
+      'Resent it through the engine with the outage, under an approval',
+    );
+  });
+
+  it('asks for a look at the receiver that may hold it twice, on the closed case too', () => {
+    const twice = `${ENGINE} Another attempt reached the receiver too, so it may hold this message twice: check there.`;
+    expect(nextAction(lost({ state: 'resolved', headline: twice }))).toMatchObject({
+      kind: 'none',
+      action: 'Check at the receiver whether it holds this message twice',
+    });
+    expect(nextAction(lost({ state: 'resolved', headline: ENGINE })).action).toBe('No pending action');
+  });
+
+  it('reads "What happened" on a case a person closed as what was so before', () => {
+    const f = lost({
+      state: 'resolved',
+      disposition: 'handled_by_hand',
+      headline: 'Handled by the team. Seen.',
+    });
+    const happened = whatHappenedOf(f.c, f.snapshot);
+    expect(happened.title).toBe('Transfer had an unknown outcome');
+    expect(happened.text).toMatch(/^A person has closed the case since\. What Shutter read then: /);
   });
 });

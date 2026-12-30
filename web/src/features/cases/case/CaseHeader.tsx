@@ -25,13 +25,7 @@ import { displayZone, humanize } from '@/lib/format';
 import { asObject } from '@/lib/json';
 import { isSiteEntryId } from '@/lib/siteEntry';
 import { HINT_EVENTS } from '@/theme';
-import {
-  caseOutcome,
-  caseState,
-  engineDelivered,
-  type ExpectedScenario,
-  type OutcomeCase,
-} from '@/lib/status';
+import { caseOutcome, caseState, wentOn, type ExpectedScenario, type OutcomeCase } from '@/lib/status';
 import { toneText, type Status, type Tone } from '@/lib/tone';
 import { useDetail } from '@/stores/appearance';
 import { forwardedFrom, orderOrResult, outageResend, receiverKind } from './derive';
@@ -198,6 +192,7 @@ export function CaseHeader({
     mode: c.mode,
     writes: c.writes,
     verification: c.verification,
+    headline: c.headline,
   };
   const verdict = caseOutcome(oc, scenario);
   const state = caseState(c.state);
@@ -232,9 +227,9 @@ export function CaseHeader({
           {/* One verdict: the state only where it adds to the outcome (Resolved after Delivered, verified) */}
           {state.label !== verdict.short ? <StatusBadge {...state} size="xs" variant="outline" /> : null}
           {/* The state is shown once: an escalated case's proposal to escalate, or a case handled by hand or
-              abandoned, would only repeat it; and nothing is proposed for what the engine delivered itself */}
+              abandoned, would only repeat it; and nothing is proposed for a message that has gone since */}
           {(c.state === 'escalated' && c.disposition === 'escalate') ||
-          engineDelivered(c) ||
+          wentOn(c) ||
           ['handled_by_hand', 'abandoned'].includes(c.disposition) ? null : (
             <DispositionBadge disposition={c.disposition} proposed kind={receiverKind(snapshot)} />
           )}

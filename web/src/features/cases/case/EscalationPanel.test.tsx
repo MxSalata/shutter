@@ -234,7 +234,10 @@ describe('EscalationPanel', () => {
     // with no actions
     const top = await screen.findByRole('region', { name: 'Outcome' });
     await waitFor(() => expect(within(top).getByTestId('outcome-line')).toHaveTextContent('Handled by hand'));
-    expect(within(top).getByText('Handed it to the team, who corrected it by hand')).toBeInTheDocument();
+    expect(within(top).getByText('Handed it to the team; a person closed the case')).toBeInTheDocument();
+    expect(
+      within(top).getByText(/who wrote: "The bed manager placed the patient in WARD-C by hand"/),
+    ).toBeInTheDocument();
     expect(within(top).getByText('Not verified by Shutter')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Escalations' })).toBeNull());
     await userEvent.click(screen.getByRole('tab', { name: 'Audit trail' }));
@@ -568,5 +571,112 @@ describe('EscalationPanel', () => {
       expect(screen.getByTestId('outcome-line')).toHaveTextContent('Delivered: verified at the receiver'),
     );
     expect(screen.queryByRole('region', { name: 'Escalations' })).not.toBeInTheDocument();
+  });
+});
+
+describe('marking a case handled where its next step says so, with no email first', () => {
+  const ENGINE =
+    'Delivered by the engine at 07:19 (header 214); accepted on the connection; nothing was resent by Shutter.';
+  /** C-000008 with another headline, receiver or next step, still waiting for a person. */
+  const serve = (change: Record<string, unknown>, nextAction?: string) => {
+    const x = fixtures.cases['C-000008'];
+    server.use(
+      http.get('/api/shutter/cases/C-000008', () => HttpResponse.json({ ...x.detail, ...change })),
+      ...(nextAction
+        ? [
+            http.get('/api/shutter/cases/C-000008/blocked-reason', () =>
+              HttpResponse.json({
+                ...x.blockedReason,
+                catalogue: { ...x.blockedReason!.catalogue, nextAction },
+              }),
+            ),
+          ]
+        : []),
+    );
+  };
+  const panelOf = async () => {
+    renderCase('C-000008');
+    return screen.findByRole('region', { name: 'Escalations' });
+  };
+
+  it('offers it on a case whose message the engine has delivered since, and records what was checked', async () => {
+    const closes: Record<string, unknown>[] = [];
+    server.events.on('request:start', async ({ request }) => {
+      if (request.url.endsWith('/close'))
+        closes.push((await request.clone().json()) as Record<string, unknown>);
+    });
+    serve({ headline: ENGINE });
+    const panel = await panelOf();
+    const button = await within(panel).findByRole('button', { name: 'Mark as handled…' });
+    expect(panel).toHaveTextContent('When you have checked at the receiver that the message is there.');
+    expect(panel).not.toHaveTextContent(/corrected|Send it to the team/);
+    await waitFor(() =>
+      expect(screen.getByTestId('case-action')).toHaveAccessibleName(
+        'Needs you: check, then mark as handled',
+      ),
+    );
+    await userEvent.click(button);
+    const close = await screen.findByRole('dialog', { name: 'Mark C-000008 as handled' });
+    await userEvent.type(
+      within(close).getByRole('textbox', { name: /What was checked or done/ }),
+      'RIS holds it once',
+    );
+    await userEvent.click(within(close).getByRole('button', { name: 'Close the case' }));
+    await waitFor(() => expect(closes).toHaveLength(1));
+    expect(closes[0].reason).toBe('RIS holds it once');
+  });
+
+  it('asks whether the receiver took a message that is only marked Completed', async () => {
+    serve({
+      headline:
+        'IRIS marked this delivery Completed. Receiver acceptance has not been established. Header 214 at 07:19.',
+    });
+    const panel = await panelOf();
+    expect(await within(panel).findByRole('button', { name: 'Mark as handled…' })).toBeEnabled();
+    expect(panel).toHaveTextContent('When you have checked at the receiver that it took the message.');
+  });
+
+  it("offers it on the onboarding's own test, where no message failed", async () => {
+    serve({ receiver: 'Onboarding test' });
+    const panel = await panelOf();
+    expect(await within(panel).findByRole('button', { name: 'Mark as handled…' })).toBeEnabled();
+    expect(panel).toHaveTextContent('No message failed. Nothing is sent.');
+  });
+
+  it('offers it on a refused message whose next step ends in it, beside the escalation', async () => {
+    serve(
+      { failureKind: 'rejected' },
+      "Read the receiver's answer. If the message has gone since, only mark the case handled.",
+    );
+    const panel = await panelOf();
+    expect(await within(panel).findByRole('button', { name: 'Mark as handled…' })).toBeEnabled();
+    expect(within(panel).getByRole('button', { name: /^Escalate to /i })).toBeEnabled();
+    // The step that comes first keeps the button at the top
+    await waitFor(() =>
+      expect(screen.getByTestId('case-action')).toHaveAccessibleName('Needs you: notify a team'),
+    );
+  });
+
+  it('offers it to nobody whose close the server would refuse', async () => {
+    const view = recordedSiteProfile()!;
+    view.profile.approvers = { ...view.profile.approvers, close_needs_approver: true };
+    server.use(http.get('/api/shutter/site-profile', () => HttpResponse.json(view)));
+    resetMock('operator');
+    serve({ headline: ENGINE });
+    const panel = await panelOf();
+    expect(await within(panel).findByText(/ask an approver to mark it handled/)).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: /Mark as handled/ })).not.toBeInTheDocument();
+  });
+
+  it('offers it to no reader', async () => {
+    server.use(
+      http.get('/api/shutter/me', () =>
+        HttpResponse.json({ username: 'reader', operator: false, approver: false }),
+      ),
+    );
+    serve({ headline: ENGINE });
+    const panel = await panelOf();
+    expect(await within(panel).findByText(/need the operator role/)).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: /Mark as handled/ })).not.toBeInTheDocument();
   });
 });

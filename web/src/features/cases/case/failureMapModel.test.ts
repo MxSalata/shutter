@@ -234,3 +234,46 @@ describe("a product's own name and a result's path", () => {
     expect(mapOf('C-000002').steps.join(' ')).toMatch(/Receiver: the [a-z]/);
   });
 });
+
+describe('the map of a case whose message has gone since, or that a person closed', () => {
+  const lost = (change: Partial<CaseDetail>) => {
+    const c = { ...detail('C-000003'), disposition: 'escalate', outcome: '', ...change } as CaseDetail;
+    return failureMapOf(c, snapshot('C-000003'), caseOutcome({ ...c, writes: 0 }));
+  };
+
+  it('draws the hop as it stands, open and closed alike, and says the receiver was not checked', () => {
+    for (const state of ['escalated', 'resolved'] as const)
+      for (const [headline, label] of [
+        [
+          'Delivered by the engine at 07:19 (header 214); nothing was resent by Shutter.',
+          'Delivered by the engine',
+        ],
+        [
+          'IRIS marked this delivery Completed. Receiver acceptance has not been established.',
+          'Completed by the engine, acceptance not established',
+        ],
+        [
+          'Resent by Shutter at 07:16 under approval R1-6 by approver; new header 215 Completed.',
+          'Sent again by Shutter, approved',
+        ],
+      ]) {
+        const m = lost({ state, headline });
+        expect(m.hop).toEqual({ label, answer: '', code: '', tone: 'neutral', broken: false });
+        expect(m.receiver.now).toBe('Not checked at the receiver');
+        expect(m.sentence).not.toMatch(/answer lost/i);
+      }
+  });
+
+  it('reads the failure of a case a person closed as what was so at first', () => {
+    const m = lost({
+      state: 'resolved',
+      disposition: 'handled_by_hand',
+      headline: 'Handled by the team. RIS holds it once: checked with the RIS desk',
+    });
+    expect(m.hop).toMatchObject({
+      label: 'Answer lost: outcome unknown, at first',
+      tone: 'neutral',
+      broken: false,
+    });
+  });
+});

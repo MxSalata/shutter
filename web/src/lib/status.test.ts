@@ -12,9 +12,11 @@ import {
   expectationOf,
   gateOutcome,
   incidentOutcome,
+  mayHoldTwice,
   NOT_APPLICABLE_CODES,
   release,
   RELEASES,
+  wentOn,
   writes,
   type OutcomeCase,
 } from './status';
@@ -264,5 +266,58 @@ describe('the other vocabularies', () => {
     expect(byState({}, 'open')).toMatchObject({ tone: 'info', label: 'Taking cases' });
     for (const inc of Object.values(fixtures.incidents as unknown as Record<string, { summary: never }>))
       expect(incidentOutcome(inc.summary).label).not.toMatch(/\(s\)/);
+  });
+});
+
+describe('a message that has gone since the case opened', () => {
+  const ENGINE =
+    'Delivered by the engine at 07:19 (header 214); accepted on the connection; nothing was resent by Shutter.';
+  const TWICE = `${ENGINE} Another attempt reached the receiver too, so it may hold this message twice: check there.`;
+  const IRIS =
+    'IRIS marked this delivery Completed. Receiver acceptance has not been established. Header 214 at 07:19.';
+  const RESENT = 'Resent by Shutter at 07:16 under approval R1-6 by approver; new header 215 Completed.';
+
+  it('is known by the sentence at the head of the case, open and closed alike, and by no other', () => {
+    for (const state of ['escalated', 'blocked', 'resolved']) {
+      expect(wentOn({ state, headline: ENGINE })).toMatchObject({ by: 'engine', words: ENGINE });
+      expect(wentOn({ state, headline: IRIS })).toMatchObject({ by: 'completed', words: IRIS });
+      expect(wentOn({ state, headline: RESENT })).toMatchObject({ by: 'shutter', words: RESENT });
+    }
+    expect(wentOn({ state: 'failed', headline: ENGINE })).toBeUndefined();
+    expect(wentOn({ state: 'resolved', headline: 'Handled by the team. Seen there.' })).toBeUndefined();
+    expect(wentOn({ state: 'escalated' })).toBeUndefined();
+  });
+
+  it('says on the badge of an open case that it has gone and a person checks, and keeps the case counted as open', () => {
+    const open = (headline: string, state: 'escalated' | 'blocked' = 'escalated') =>
+      caseOutcome({ state, disposition: 'escalate', writes: 0, headline });
+    expect(open(ENGINE)).toMatchObject({
+      key: 'escalated',
+      tone: 'attention',
+      label: 'Delivered by the engine: a person checks',
+      short: 'Delivered, to check',
+    });
+    expect(open(ENGINE, 'blocked')).toMatchObject({ key: 'blocked', short: 'Delivered, to check' });
+    // Completed proves no acceptance, so it is never called delivered
+    expect(open(IRIS)).toMatchObject({
+      label: 'Completed by the engine: a person checks',
+      short: 'Completed, to check',
+    });
+    expect(open(RESENT).label).toBe('Sent again by Shutter: a person checks');
+    // A write of Shutter's own keeps the words it had
+    expect(
+      caseOutcome({ state: 'escalated', disposition: 'escalate', writes: 1, headline: ENGINE }).label,
+    ).toBe('Escalated: a person decides');
+  });
+
+  it('knows a message the receiver may hold twice, however the engine came to say so', () => {
+    expect(mayHoldTwice({ state: 'resolved', headline: TWICE })).toBe(true);
+    expect(
+      mayHoldTwice({
+        state: 'escalated',
+        headline: `${ENGINE} An earlier attempt may have reached the receiver too, so it may hold this message twice: check there.`,
+      }),
+    ).toBe(true);
+    expect(mayHoldTwice({ state: 'resolved', headline: ENGINE })).toBe(false);
   });
 });

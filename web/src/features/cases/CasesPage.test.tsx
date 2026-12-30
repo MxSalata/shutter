@@ -476,6 +476,41 @@ describe('what happened, once the engine has delivered it', () => {
     expect(`${said.first} ${said.rest}`).toContain('Delivered by the engine at 03:43');
     expect(said.first).not.toContain('refused it');
   });
+
+  it('gives the whole sentence in sight, the receiver that may hold it twice with it', () => {
+    const headline =
+      'Delivered by the engine at 07:19 (header 215); accepted on the connection; nothing was resent by Shutter. Another attempt reached the receiver too, so it may hold this message twice: check there.';
+    for (const state of ['resolved', 'escalated'] as const)
+      expect(whatHappened({ ...base, state, headline })).toEqual({ first: headline, rest: '' });
+  });
+
+  it('proposes nothing on its row, nor on the row of one Shutter sent again', () => {
+    const row = (state: string, headline: string, disposition: string) =>
+      ({
+        ...base,
+        state,
+        headline,
+        disposition,
+        scenario: '',
+        openedAt: '2026-12-30T07:16:00Z',
+      }) as CaseSummary;
+    const proposed = (c: CaseSummary) => {
+      const { container, unmount } = renderUi(<CasesTable items={[c]} />);
+      const text = container.querySelector('[data-label="Proposed action"]')!.textContent;
+      unmount();
+      return text;
+    };
+    const engine = 'Delivered by the engine at 07:19 (header 215); nothing was resent by Shutter.';
+    const resent = 'Resent by Shutter at 07:16 under approval R1-6 by approver; new header 215 Completed.';
+    expect(proposed(row('resolved', engine, 'resend'))).toBe('None: the engine has delivered it');
+    expect(proposed(row('escalated', engine, 'escalate'))).toBe(
+      'None: the engine has delivered itA person decides',
+    );
+    expect(proposed(row('blocked', engine, 'resend'))).toBe(
+      'None: the engine has delivered itA person decides',
+    );
+    expect(proposed(row('resolved', resent, 'escalate'))).toBe('None: Shutter has sent it again');
+  });
 });
 
 describe('the closed outcomes', () => {

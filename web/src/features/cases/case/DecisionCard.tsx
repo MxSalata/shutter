@@ -42,6 +42,7 @@ import {
   caseOutcome,
   fhirVerification,
   gateOutcome,
+  mayHoldTwice,
   verification,
   writes,
   type CaseOutcome,
@@ -70,13 +71,12 @@ import { bandKind, bandStartsOpen, rememberBand } from './outcomeBand';
 import {
   actionHead,
   actionHeadline,
-  evidenceSummary,
   evidenceSummaryRefs,
-  failedTitle,
   nextAction,
   outcomeCaseOf,
   outcomeReason,
   releaseStatus,
+  whatHappenedOf,
   type CaseFacts,
 } from './outcome';
 import { keepTogether } from './keepTogether';
@@ -297,7 +297,9 @@ export function DecisionCard({
   const NextIcon = notExpected
     ? OutcomeIcon
     : next.kind === 'none'
-      ? IconCircleCheck
+      ? mayHoldTwice(c)
+        ? IconUserQuestion
+        : IconCircleCheck
       : next.kind === 'shutter'
         ? IconProgress
         : c.state === 'blocked'
@@ -328,6 +330,7 @@ export function DecisionCard({
         : '';
   // The sections of the Evidence tab that "What happened" was read from
   const behind = evidenceSummaryRefs(facts.snapshot);
+  const happened = whatHappenedOf(c, facts.snapshot, technical);
   return (
     <Paper
       component="section"
@@ -396,8 +399,8 @@ export function DecisionCard({
               spacing="sm"
               style={{ alignItems: why ? 'start' : 'stretch' }}
             >
-              <StoryCard label="What happened" title={failedTitle(c)}>
-                <Text size="sm">{evidenceSummary(facts.snapshot, technical)}</Text>
+              <StoryCard label="What happened" title={happened.title}>
+                <Text size="sm">{happened.text}</Text>
                 {/* The evidence those facts were read from, each a link to its section of the Evidence tab */}
                 {behind.length ? (
                   <Group

@@ -1,6 +1,7 @@
 import { resolveCan } from '@/api/can';
-import type { CaseDetail, Escalation, Me } from '@/api/types';
-import { nextAction, shutterDoing, type CaseFacts } from './outcome';
+import type { BlockedReason, CaseDetail, Escalation, Me } from '@/api/types';
+import { mayHoldTwice, wentOn } from '@/lib/status';
+import { closesAfterCheck, nextAction, shutterDoing, type CaseFacts } from './outcome';
 import { decisionLabels } from './planAction';
 
 /**
@@ -67,6 +68,15 @@ const notExpected = (scenario: string, comparable: boolean): CaseAction =>
         differs: true,
       };
 
+/** A closed case whose receiver may hold the message twice: nothing is pending here, and it is not all clear. */
+const checkThere: CaseAction = {
+  needsYou: false,
+  label: 'Check at the receiver',
+  short: 'Check',
+  name: 'Check at the receiver: it may hold this message twice',
+  differs: true,
+};
+
 const notYours = (label: string, why = ''): CaseAction => ({
   needsYou: false,
   label,
@@ -74,14 +84,33 @@ const notYours = (label: string, why = ''): CaseAction => ({
   name: `No action for you: ${why || lowerFirst(label)}`,
 });
 
+/** A next step that ends in the close: "mark the case handled", "Mark this case handled", "mark it handled". */
+const SAYS_MARK_HANDLED = /\bmark (?:it|(?:the|this) case) (?:as )?handled\b/i;
+
 /**
- * Whether a stopped case can be marked handled by the team: once an escalation email was sent or saved as an email file
- * (a saved file may have been passed on by hand, and the close is a person's statement), or at once for a
- * withheld case (a merge or a cancel Shutter never sends), where reinvestigating could find nothing new. The
- * Escalations panel offers the button and the action button names it on this one rule.
+ * Whether marking the case handled is what it waits for: once an escalation email was sent or saved as an email file (a
+ * saved file may have been passed on by hand, and the close is a person's statement), or at once for a withheld case (a
+ * merge or a cancel Shutter never sends), where reinvestigating could find nothing new, and for a case that asks only for
+ * a look and a close (`closesAfterCheck`). The action button names the close on this rule.
  */
-export const closableByHand = (c: Pick<CaseDetail, 'failureKind'>, escalations: Escalation[]): boolean =>
-  c.failureKind === 'withheld' || escalations.some((e) => e.state === 'sent' || e.state === 'saved');
+export const closeIsNext = (
+  c: Pick<CaseDetail, 'failureKind' | 'state' | 'headline' | 'receiver'>,
+  escalations: Escalation[],
+): boolean =>
+  c.failureKind === 'withheld' ||
+  escalations.some((e) => e.state === 'sent' || e.state === 'saved') ||
+  closesAfterCheck(c);
+
+/**
+ * Whether a stopped case can be marked handled, which is where the Escalations panel offers the button: when the close is
+ * what it waits for, and wherever its next step says that the case can be marked as handled, as for a refused message
+ * that was sent again by hand and taken. The server takes the close of any blocked, escalated or failed case.
+ */
+export const closableByHand = (
+  c: Pick<CaseDetail, 'failureKind' | 'state' | 'headline' | 'receiver'>,
+  escalations: Escalation[],
+  blocked?: Pick<BlockedReason, 'nextAction'> | null,
+): boolean => closeIsNext(c, escalations) || SAYS_MARK_HANDLED.test(blocked?.nextAction ?? '');
 
 export interface ActionContext {
   /** The signed-in user, once read; undefined while not read. */
@@ -109,12 +138,14 @@ export interface ActionContext {
  *   "What needs you now" names; a user who cannot operate waits for an operator, and a site with the two-person rule
  *   leaves closing to an approver;
  * - closed other than its scenario expects: the way to see that;
+ * - closed by the engine's delivery where the receiver may hold the message twice: the look that takes;
  * - running, or closed: nothing is needed.
  */
 export function caseActionOf(f: CaseFacts, ctx: ActionContext): CaseAction {
   const { c } = f;
   const next = nextAction(f);
   if (ctx.notAsExpected && next.kind === 'none') return notExpected(c.scenario, !!ctx.comparable);
+  if (mayHoldTwice(c) && next.kind === 'none') return checkThere;
   if (c.disposition === 'abandoned' || c.disposition === 'handled_by_hand' || next.kind === 'none')
     return nothing();
   if (next.kind === 'shutter') return nothing(`Shutter is ${shutterDoing(c.state)}`);
@@ -125,11 +156,11 @@ export function caseActionOf(f: CaseFacts, ctx: ActionContext): CaseAction {
   }
   if (!can.operate) return notYours('Waiting for an operator');
   // Once the email to the team was sent or saved as a file (or at once for a withheld case) the team corrects the systems and the case
-  // is marked handled, as the escalations' panel offers it; a site with the two-person rule leaves that to an approver
-  if (closableByHand(c, f.escalations ?? [])) {
+  // is marked handled, as the escalations' panel offers it; one whose message has gone since, once somebody has looked; a site with the two-person rule leaves that to an approver
+  if (closeIsNext(c, f.escalations ?? [])) {
     const mayClose = !!ctx.me?.approver || ctx.closeNeedsApprover === false;
     return mayClose
-      ? yours('Mark as handled', 'escalations')
+      ? yours(wentOn(c) ? 'Check, then mark as handled' : 'Mark as handled', 'escalations')
       : notYours('Waiting for an approver', 'waiting for an approver to mark it handled');
   }
   if (next.escalate) return yours('Notify a team', 'escalations');

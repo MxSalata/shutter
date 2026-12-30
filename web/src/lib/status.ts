@@ -318,7 +318,12 @@ export const VERIFICATIONS: Record<string, Status> = {
   failed: s('blocking', 'Contradiction: a person must check', undefined, IconCircleX),
   pending: s('info', 'Verification pending', undefined, IconClock),
   not_applicable: s('neutral', 'Not applicable: no Shutter write', undefined, IconMinus),
-  by_hand: s('neutral', 'Not verified by Shutter', 'The team corrected the systems by hand', IconMinus),
+  by_hand: s(
+    'neutral',
+    'Not verified by Shutter',
+    'A person closed the case; Shutter did not check the receiver itself',
+    IconMinus,
+  ),
 };
 
 export const verification = (outcome: string): Status =>
@@ -596,6 +601,62 @@ export function engineDelivered(c: { state: string; headline?: string | null }):
   return /^(Delivered by the engine|IRIS marked (this|the) delivery Completed)/.test(words) ? words : '';
 }
 
+/** How a case's message went on by another way than a write of Shutter's own, in the words each part of a page needs. */
+export interface WentOn {
+  /** The sentence the server put at the head of the case, whole. */
+  words: string;
+  /** Who sent it on: the engine by itself, the engine with acceptance not established, or Shutter under an approval. */
+  by: 'engine' | 'completed' | 'shutter';
+  /** What became of it, for the hop on the map and beside what happened first: "Delivered by the engine". */
+  label: string;
+  /** The badge while the case is still open: a person has yet to look and close it. */
+  open: { label: string; short: string };
+  /** In place of a proposed action, which would tell a person to send a message again that has gone. */
+  nothingProposed: string;
+}
+
+/**
+ * A case whose message the engine delivered, or that Shutter sent again under an outage's approval, open or closed: the one
+ * place that says so for the case's headline, its map, "What happened", its badge and the list. Undefined on any other
+ * case, one that a person has closed among them, whose headline is what that person wrote.
+ */
+export function wentOn(c: { state: string; headline?: string | null }): WentOn | undefined {
+  const delivered = engineDelivered(c);
+  if (delivered)
+    return delivered.startsWith('IRIS')
+      ? {
+          words: delivered,
+          by: 'completed',
+          label: 'Completed by the engine, acceptance not established',
+          open: { label: 'Completed by the engine: a person checks', short: 'Completed, to check' },
+          nothingProposed: 'None: the engine has finished with it',
+        }
+      : {
+          words: delivered,
+          by: 'engine',
+          label: 'Delivered by the engine',
+          open: { label: 'Delivered by the engine: a person checks', short: 'Delivered, to check' },
+          nothingProposed: 'None: the engine has delivered it',
+        };
+  const words = c.headline ?? '';
+  if (['resolved', 'blocked', 'escalated'].includes(c.state) && words.startsWith('Resent by Shutter'))
+    return {
+      words,
+      by: 'shutter',
+      label: 'Sent again by Shutter, approved',
+      open: { label: 'Sent again by Shutter: a person checks', short: 'Sent again, to check' },
+      nothingProposed: 'None: Shutter has sent it again',
+    };
+  return undefined;
+}
+
+/**
+ * Whether the engine's sentence says that the receiver may hold the message twice (EngineCheck, CONTRACTS 5): somebody
+ * has to look there, closed case or not.
+ */
+export const mayHoldTwice = (c: { state: string; headline?: string | null }): boolean =>
+  /may hold this message twice/.test(engineDelivered(c));
+
 /**
  * What came of a case, coloured by its outcome rather than its workflow state: the first rule that matches wins. A
  * verification knows a write landed, not that it was right, so a delivery reads "Delivered: verified at the receiver",
@@ -631,6 +692,17 @@ export function caseOutcome(c: OutcomeCase, scenario?: ExpectedScenario | null):
       'Waiting for approval',
       IconUserQuestion,
     );
+  // Still open, and its message has gone: that before the state, which stays the case's own and counts as before
+  const gone = ['escalated', 'blocked'].includes(c.state) && !c.writes ? wentOn(c) : undefined;
+  if (gone)
+    return o(
+      c.state === 'escalated' ? 'escalated' : 'blocked',
+      'attention',
+      gone.open.label,
+      gone.open.short,
+      IconUserQuestion,
+      'The message has gone since the case opened; the case stays open until a person has checked and closes it',
+    );
   if (c.state === 'escalated')
     return o('escalated', 'attention', 'Escalated: a person decides', 'Escalated', IconUserQuestion);
   // "Nothing sent" only when the writes were read: a case reopened after a lost answer can be blocked with its write held
@@ -649,7 +721,8 @@ export function caseOutcome(c: OutcomeCase, scenario?: ExpectedScenario | null):
   }
   if (c.state === 'resolved') {
     // The engine got it through by itself: its record, not a verification
-    if (engineDelivered(c) && !c.writes)
+    const sent = c.writes ? undefined : wentOn(c);
+    if (sent && sent.by !== 'shutter')
       return o(
         'delivered-by-engine',
         'neutral',
@@ -659,7 +732,7 @@ export function caseOutcome(c: OutcomeCase, scenario?: ExpectedScenario | null):
         'The engine delivered it by itself after the case opened; Shutter sent nothing',
       );
     // An outage's resend, approved by a person: the engine sent the stored message again, which is no write of Shutter's own
-    if ((c.headline ?? '').startsWith('Resent by Shutter') && !c.writes)
+    if (sent)
       return o(
         'resent-by-shutter',
         'neutral',

@@ -1,11 +1,11 @@
 import type { CaseDetail, Snapshot } from '@/api/types';
 import { humanize } from '@/lib/format';
-import type { CaseOutcome } from '@/lib/status';
+import { wentOn, type CaseOutcome } from '@/lib/status';
 import type { Tone } from '@/lib/tone';
 import { notModelled, orderOrResult } from './derive';
 import { evidenceOf } from './message';
 import { SYSTEMS, reasonCode } from './outcome';
-import { deliveredByEngine, deliveredByEngineWords } from './receiver';
+import { deliveredByEngine, deliveredByEngineWords, NOT_CHECKED } from './receiver';
 
 const str = (v: unknown) => (v === undefined || v === null ? '' : String(v));
 
@@ -88,11 +88,21 @@ function answerOf(c: CaseDetail): string {
   return [c.failureHttpStatus ? `HTTP ${c.failureHttpStatus}` : '', reasonCode(c)].filter(Boolean).join(' ');
 }
 
-/** The hop to the receiver, by how the delivery failed. */
+/**
+ * The hop to the receiver as it stands: whatever first went wrong, a message that has gone since has got there; and once a
+ * person has closed the case, how it failed is what was so at first.
+ */
 function hopOf(c: CaseDetail): FailureMap['hop'] {
-  // Whatever first went wrong, the engine got it there in the end; what that shows is the outcome's and the receiver's
-  if (deliveredByEngine(c))
-    return { label: 'Delivered by the engine', answer: '', code: '', tone: 'neutral', broken: false };
+  const gone = wentOn(c)?.label ?? (deliveredByEngine(c) ? 'Delivered by the engine' : '');
+  if (gone) return { label: gone, answer: '', code: '', tone: 'neutral', broken: false };
+  const failed = failedHop(c);
+  return failed.broken && c.disposition === 'handled_by_hand'
+    ? { ...failed, label: `${failed.label}, at first`, tone: 'neutral', broken: false }
+    : failed;
+}
+
+/** The hop to the receiver, by how the delivery failed. */
+function failedHop(c: CaseDetail): FailureMap['hop'] {
   const answer = answerOf(c);
   const code = reasonCode(c);
   // An order, a result or a document: "Not sent" would be false when the receiver refused it or never answered
@@ -189,7 +199,8 @@ export function failureMapOf(
       ? `the ${lowerFirst(described.name)}`
       : described.name
     : item;
-  const engineWords = delivered ? '' : deliveredByEngineWords(c, snapshot);
+  // What the receiver holds is not known from the engine's word, on an open case as on a closed one
+  const engineWords = delivered ? '' : deliveredByEngineWords(c, snapshot) || (wentOn(c) ? NOT_CHECKED : '');
   const receiver = {
     name: described.name || item,
     item: described.name ? item : '',

@@ -50,6 +50,11 @@
   .cases-tile-groups[data-need='4'][data-closed='4'] {
     grid-template-columns: 1fr 1fr;
   }
+  /* Five closed outcomes or more: each group has a row of its own, or one tile would stand alone under the others and
+     stretch those that need a person to twice their height */
+  .cases-tile-groups:is([data-closed='5'], [data-closed='6'], [data-closed='7']) {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 35.99em) {

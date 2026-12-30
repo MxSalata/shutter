@@ -647,9 +647,13 @@ another attempt, of the same header or of a copy sent by hand, had written the m
 them were delivered, the sentence adds "Another attempt reached the receiver too, so it may hold this message twice: check
 there.", or "An earlier attempt may have reached the receiver too, ..." where the log says nothing known of one (the
 engine's own lock fault), unless the receiver's `duplicates` says that it refuses a second one. The web app shows a case
-whose headline is this sentence with it as its first line and with no proposed action, and counts the resolved ones as
-"Delivered by the engine"; the ones an outage's approved run sent (`headline` "Resent by Shutter ...") count as "Sent
-again, approved".
+whose headline is this sentence, or that of an outage's approved run ("Resent by Shutter ..."), open and closed alike, with
+it as its first line, whole in the list, and with no proposed action, and its map, "What happened" and badge say the same;
+a closed one whose receiver may hold the message twice asks for a look there in place of "No action needed". It counts the
+resolved ones as "Delivered by the engine" and "Sent again, approved". It offers the close (5, `POST /cases/{id}/close`) to
+whoever the route would let close it, with no email to a team first, on an open case whose message has gone, on the
+onboarding's own test and wherever the next step says to mark the case handled; and a case closed so reads as checked and
+closed by a person, with the reason typed, not as corrected by hand.
 
 **What a case cost** (v1.73). `GET /cases/{id}` carries `cost`, the sum of what the case's agent runs spent, read from
 the `AgentRun` rows of the case (`Shutter.Util.CaseCost`), the questions' runs (14.2) included: the figure `GET /costs`

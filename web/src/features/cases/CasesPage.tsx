@@ -57,8 +57,8 @@ import type { Hue } from '@/lib/hues';
 import {
   caseOutcome,
   caseState,
-  engineDelivered,
   verification,
+  wentOn,
   writes,
   type CaseOutcomeKey,
   type ExpectedScenario,
@@ -179,8 +179,11 @@ export function InvestigatedBy({ c }: { c: CaseSummary }) {
 }
 
 /** What the state means for the proposal beside it, where the two could read as a contradiction or a person is due. */
-export function proposalNote(c: Pick<CaseSummary, 'state' | 'disposition'>): string {
+export function proposalNote(
+  c: Pick<CaseSummary, 'state' | 'disposition'> & Partial<Pick<CaseSummary, 'headline'>>,
+): string {
   if (!c.disposition) return '';
+  if (c.state === 'blocked' && wentOn(c)) return 'A person decides';
   if (c.state === 'blocked') return 'Stopped: nothing more is sent';
   if (c.state === 'awaiting_approval') return 'Waiting for a person to release it';
   if (c.state === 'escalated') return 'A person decides';
@@ -194,7 +197,8 @@ const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
  * message." or "Escalated to a person.", takes the next one with it), and the rest for the "More about" disclosure.
  * Never cut with an ellipsis: an escalation the server cut stops at its catalogue entry's title, and the rest holds the
  * cut text. A case with no headline reads what the summary's own fields say. A case that waits for a person because its
- * receiver refused the message starts with what the receiver said: two causes are two different calls to make.
+ * receiver refused the message starts with what the receiver said: two causes are two different calls to make. A message
+ * that has gone since reads that sentence whole, the "check there" at its end in sight with the rest.
  */
 export function whatHappened(
   c: Pick<CaseSummary, 'headline' | 'event' | 'ward' | 'encounterId'> &
@@ -204,9 +208,10 @@ export function whatHappened(
   rest: string;
 } {
   const text = clampHeadline(c.headline).trim();
-  // The engine has delivered it since: that comes before what the receiver had answered
-  const delivered = engineDelivered({ state: c.state ?? '', headline: c.headline });
-  if (!delivered && c.receiverWords && (c.state === 'blocked' || c.state === 'escalated'))
+  // It has gone since: that comes before what the receiver had answered
+  const gone = wentOn({ state: c.state ?? '', headline: c.headline });
+  if (gone) return { first: gone.words, rest: '' };
+  if (c.receiverWords && (c.state === 'blocked' || c.state === 'escalated'))
     return { first: `${c.receiver || 'The receiver'} refused it: "${c.receiverWords}".`, rest: text };
   if (!text)
     return {
@@ -300,6 +305,7 @@ export function CasesTable({
           {items.map((c) => {
             const scenario = byId.get(c.scenario);
             const outcome = caseOutcome(c, scenario);
+            const gone = wentOn(c);
             return (
               <StackTable.Tr key={c.caseId} data-tone={outcome.tone} className="case-row">
                 <StackTable.Td>
@@ -323,11 +329,15 @@ export function CasesTable({
                   <OutcomeBadge c={c} scenario={scenario} focusable={false} />
                 </StackTable.Td>
                 <StackTable.Td data-label="Proposed action" data-label-hidden className="case-last">
-                  <DispositionBadge
-                    disposition={c.disposition}
-                    focusable={false}
-                    kind={c.receiver && fhirReceivers?.has(c.receiver) ? 'fhir_r4' : undefined}
-                  />
+                  {gone ? (
+                    <Text size="sm">{gone.nothingProposed}</Text>
+                  ) : (
+                    <DispositionBadge
+                      disposition={c.disposition}
+                      focusable={false}
+                      kind={c.receiver && fhirReceivers?.has(c.receiver) ? 'fhir_r4' : undefined}
+                    />
+                  )}
                   {proposalNote(c) ? (
                     <Text size="xs" c="dimmed" mt={2}>
                       {proposalNote(c)}
@@ -551,15 +561,29 @@ export function ClosedTile({
   );
 }
 
-/** A labelled group of tiles. */
-function TileGroup({ title, four, children }: { title: string; four?: boolean; children: ReactNode }) {
+/** A labelled group of tiles; more than four stand in one row where the page is wide (`wide`, their number). */
+function TileGroup({
+  title,
+  four,
+  wide = 4,
+  children,
+}: {
+  title: string;
+  four?: boolean;
+  wide?: number;
+  children: ReactNode;
+}) {
   const id = useId();
   return (
     <section aria-labelledby={id}>
       <Text id={id} className="overline" mb={6}>
         {title}
       </Text>
-      <SimpleGrid cols={four ? { base: 2, md: 4 } : 3} spacing="xs" className="cases-tiles">
+      <SimpleGrid
+        cols={four ? { base: 2, md: 4, lg: Math.max(4, wide) } : 3}
+        spacing="xs"
+        className="cases-tiles"
+      >
         {children}
       </SimpleGrid>
     </section>
@@ -737,7 +761,11 @@ export default function CasesPage() {
               />
             ) : null}
           </TileGroup>
-          <TileGroup title={overBase ? 'Closed, in the newest 100' : 'Closed'} four={closedShown.length > 3}>
+          <TileGroup
+            title={overBase ? 'Closed, in the newest 100' : 'Closed'}
+            four={closedShown.length > 3}
+            wide={closedShown.length}
+          >
             {closedShown.map((g) => (
               <ClosedTile
                 key={g.id}

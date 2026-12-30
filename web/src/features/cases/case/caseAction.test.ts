@@ -12,7 +12,7 @@ import type {
   Snapshot,
 } from '@/api/types';
 import fixtures from '@/mocks/fixtures.json';
-import { caseActionOf, closableByHand } from './caseAction';
+import { caseActionOf, closableByHand, closeIsNext } from './caseAction';
 import type { CaseFacts } from './outcome';
 import { safetyReceipt } from './receipt';
 
@@ -66,6 +66,7 @@ const ME: Record<string, Me> = {
 };
 
 const sent = { seq: 1, state: 'sent' } as Escalation;
+const unmodelled = { failureKind: 'unmodelled', state: 'escalated', headline: '' } as CaseDetail;
 
 describe("the case's action for its reader", () => {
   it('asks an approver, and the public demo, to decide on a resend waiting for approval; an operator waits', () => {
@@ -119,12 +120,8 @@ describe("the case's action for its reader", () => {
   it('asks to mark it handled once the email was saved as a file, as after a sent one, and not while only queued', () => {
     const saved = factsOf('C-000008', { escalations: [{ seq: 1, state: 'saved' } as Escalation] });
     expect(caseActionOf(saved, { me: ME.approver }).label).toBe('Mark as handled');
-    expect(closableByHand({ failureKind: 'unmodelled' }, [{ seq: 1, state: 'saved' } as Escalation])).toBe(
-      true,
-    );
-    expect(closableByHand({ failureKind: 'unmodelled' }, [{ seq: 1, state: 'queued' } as Escalation])).toBe(
-      false,
-    );
+    expect(closableByHand(unmodelled, [{ seq: 1, state: 'saved' } as Escalation])).toBe(true);
+    expect(closableByHand(unmodelled, [{ seq: 1, state: 'queued' } as Escalation])).toBe(false);
   });
 
   it('asks to mark a withheld case handled at once, and a case with a later draft after the sent email', () => {
@@ -223,5 +220,72 @@ describe("the case's action for its reader", () => {
     expect(other.goes).toBeUndefined();
     // Without the scenario's word the same case keeps the plain answer
     expect(caseActionOf(factsOf('C-000021'), { me: ME.approver }).label).toBe('No action needed');
+  });
+});
+
+describe('the close of a case that nobody has to correct', () => {
+  const ENGINE =
+    'Delivered by the engine at 07:19 (header 214); accepted on the connection; nothing was resent by Shutter.';
+  const IRIS =
+    'IRIS marked this delivery Completed. Receiver acceptance has not been established. Header 214 at 07:19.';
+  const opened = (change: Partial<CaseDetail>) => {
+    const f = factsOf('C-000008');
+    return { ...f, c: { ...f.c, ...change } };
+  };
+
+  it('is what a case asks for once its message has gone, with no email to a team first', () => {
+    for (const headline of [ENGINE, IRIS])
+      for (const state of ['escalated', 'blocked'] as const) {
+        const f = opened({ headline, state });
+        expect(caseActionOf(f, { me: ME.approver })).toEqual({
+          needsYou: true,
+          label: 'Check, then mark as handled',
+          short: 'Needs you',
+          name: 'Needs you: check, then mark as handled',
+          goes: 'escalations',
+        });
+        expect(closableByHand(f.c, [])).toBe(true);
+      }
+    expect(caseActionOf(opened({ receiver: 'Onboarding test' }), { me: ME.approver }).label).toBe(
+      'Mark as handled',
+    );
+  });
+
+  it('stays with those who may close a case: never a reader, and an approver where the site asks for one', () => {
+    const f = opened({ headline: ENGINE });
+    expect(caseActionOf(f, { me: ME.reader }).label).toBe('Waiting for an operator');
+    expect(caseActionOf(f, { me: ME.operator, closeNeedsApprover: true }).label).toBe(
+      'Waiting for an approver',
+    );
+    expect(caseActionOf(f, { me: ME.operator, closeNeedsApprover: false }).needsYou).toBe(true);
+  });
+
+  it('is offered wherever the next step says so, without taking the place of the step that comes first', () => {
+    const { c } = opened({});
+    for (const nextAction of [
+      'Read the answer, and in either case only mark the case handled.',
+      'Mark this case handled. It shows that a failure becomes a case here.',
+      'Send the case to the team, or mark it handled once it has been sent again.',
+    ])
+      expect(closableByHand(c, [], { nextAction })).toBe(true);
+    expect(closableByHand(c, [], { nextAction: 'Escalate to the bed manager with the conflict.' })).toBe(
+      false,
+    );
+    expect(closableByHand(c, [], null)).toBe(false);
+    expect(closeIsNext(c, [])).toBe(false);
+  });
+
+  it('leaves a closed case whose receiver may hold the message twice to a look there, never all clear', () => {
+    const twice = `${ENGINE} Another attempt reached the receiver too, so it may hold this message twice: check there.`;
+    expect(caseActionOf(opened({ state: 'resolved', headline: twice }), { me: ME.approver })).toEqual({
+      needsYou: false,
+      label: 'Check at the receiver',
+      short: 'Check',
+      name: 'Check at the receiver: it may hold this message twice',
+      differs: true,
+    });
+    expect(caseActionOf(opened({ state: 'resolved', headline: ENGINE }), { me: ME.approver }).label).toBe(
+      'No action needed',
+    );
   });
 });

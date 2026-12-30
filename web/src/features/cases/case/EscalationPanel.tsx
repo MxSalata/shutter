@@ -26,6 +26,7 @@ import {
 import { useState } from 'react';
 import { newIdempotencyKey } from '@/api/client';
 import {
+  useBlockedReason,
   useCloseCase,
   useDraftEscalation,
   useEditEscalation,
@@ -39,12 +40,14 @@ import { byEnv } from '@/env/copy';
 import { ErrorAlert } from '@/components/ErrorAlert';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Timestamp } from '@/components/Timestamp';
+import { wentOn } from '@/lib/status';
 import type { Tone } from '@/lib/tone';
 import { answerLost, describeError, isApiError } from '@/lib/errors';
 import { addressesProblem, closeNeedsApprover, controlProblem } from '../../site-profile/profile';
 import { formatZoned, humanize } from '@/lib/format';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { closableByHand } from './caseAction';
+import { closesAfterCheck, isOnboardingTest } from './outcome';
 import { TypedInTick } from './Closure';
 import { automaticTeam, mailOutcome, neverSent, sendConsequence, sentNotice } from './escalationWords';
 import { notModelled } from './derive';
@@ -295,12 +298,34 @@ function SendAgain({ c, e }: { c: CaseDetail; e: Escalation }) {
   );
 }
 
+/** What has to be so before the case is marked handled, beside the button that does it; `byTeam` as in MarkHandled. */
+function whenHandled(c: CaseDetail, byTeam: boolean): string {
+  const gone = wentOn(c);
+  if (gone?.by === 'completed')
+    return 'When you have checked at the receiver that it took the message. Nothing is sent.';
+  if (gone) return 'When you have checked at the receiver that the message is there. Nothing is sent.';
+  if (isOnboardingTest(c)) return 'No message failed. Nothing is sent.';
+  if (!byTeam)
+    return 'When the message has been sent again, entered by hand or found at the receiver. Nothing is sent.';
+  return notModelled(c)
+    ? "When the team has checked the source's Message Viewer, and re-entered the message only if it needed that. Nothing is sent."
+    : 'When the team has corrected the systems by hand. Nothing is sent.';
+}
+
+/** What the panel is for on a case nobody has to correct: its message has gone since, or the onboarding made the case. */
+function checkNote(c: CaseDetail): string {
+  if (isOnboardingTest(c)) return 'The onboarding made this case and no message failed: mark it as handled.';
+  return wentOn(c)?.by === 'completed'
+    ? 'The engine has finished with this message. Check at the receiver whether it took it: if so, mark the case as handled; if not, send the case to the team.'
+    : 'This message has gone since the case opened. Check at the receiver that it is there, then mark the case as handled; if it is not there, send the case to the team.';
+}
+
 /**
- * Closes a case the team corrected by hand: offered once an escalation is sent or saved as an email file, or at once for a withheld case (a merge
- * or a cancel Shutter never sends), where reinvestigating could find nothing new. The reason is recorded on the case,
- * and the case's version guards against closing one that changed meanwhile.
+ * Closes a case by hand, where `closableByHand` says so: the team corrected the systems, or somebody looked and nothing
+ * was left to correct. The reason is recorded on the case, and the case's version guards against closing one that changed
+ * meanwhile. `byTeam` says that a team had the case: with none told, nothing here says that one did anything.
  */
-function MarkHandled({ c }: { c: CaseDetail }) {
+function MarkHandled({ c, byTeam }: { c: CaseDetail; byTeam: boolean }) {
   const close = useCloseCase(c.caseId);
   const [opened, setOpened] = useState(false);
   const [reason, setReason] = useState('');
@@ -337,19 +362,21 @@ function MarkHandled({ c }: { c: CaseDetail }) {
   return (
     <>
       <Group gap="sm" wrap="wrap">
-        <Button variant="light" leftSection={<IconCircleCheck size={16} />} onClick={open}>
-          Mark as handled by the team…
+        <Button
+          variant={closesAfterCheck(c) ? 'filled' : 'light'}
+          leftSection={<IconCircleCheck size={16} />}
+          onClick={open}
+        >
+          {byTeam ? 'Mark as handled by the team…' : 'Mark as handled…'}
         </Button>
         <Text size="xs" c="dimmed">
-          {notModelled(c)
-            ? "When the team has checked the source's Message Viewer, and re-entered the message only if it needed that. Nothing is sent."
-            : 'When the team has corrected the systems by hand. Nothing is sent.'}
+          {whenHandled(c, byTeam)}
         </Text>
       </Group>
       <ConfirmModal opened={opened} onClose={() => setOpened(false)} title={`Mark ${c.caseId} as handled`}>
         <Stack gap="sm">
           <Textarea
-            label="What the team did"
+            label={byTeam ? 'What the team did' : 'What was checked or done'}
             description="Recorded on the case with your name"
             value={reason}
             onChange={(e) => setReason(e.currentTarget.value)}
@@ -394,6 +421,8 @@ export function EscalationPanel({
   const handled = c.state === 'resolved' && c.disposition === 'handled_by_hand';
   const me = useMe().data;
   const list = useEscalations(c.caseId, stopped || handled);
+  // The next step in the server's words, which the page's top has read already
+  const blocked = useBlockedReason(c.caseId, c.state === 'blocked' || c.state === 'escalated').data;
   const site = useSiteProfile();
   const profile = site.data?.profile;
   const draft = useDraftEscalation(c.caseId);
@@ -404,8 +433,12 @@ export function EscalationPanel({
   const escalations = list.data ?? [];
   if (!stopped && !(handled && escalations.length)) return null;
   const pending = escalations.find((e) => e.state === 'draft' || e.state === 'failed');
-  // The same rule as the action button at the top, so the button it names is here when it is pressed
-  const closable = stopped && closableByHand(c, escalations);
+  // Wherever the action button at the top names the close, or the next step says that the case can be marked as handled
+  const closable = stopped && closableByHand(c, escalations, blocked);
+  // A withheld case is a team's to correct from the start; any other is once an email went out
+  const byTeam =
+    !closesAfterCheck(c) &&
+    (c.failureKind === 'withheld' || escalations.some((e) => e.state === 'sent' || e.state === 'saved'));
   // Closing needs the operator resource first, as the server checks it; then the site's two-person rule: an operator
   // without the approver role closes only where the profile allows it, and the server decides when the profile could
   // not be read
@@ -422,10 +455,12 @@ export function EscalationPanel({
       title="Escalations"
       note={
         stopped
-          ? notModelled(c)
-            ? "Shutter has not resent this message. Send it to the team, who check the source's Message Viewer before anyone re-enters it."
-            : "Shutter can't recover this safely. Send it to the team."
-          : 'The emails sent or saved before the team corrected the systems by hand and the case was closed.'
+          ? closesAfterCheck(c)
+            ? checkNote(c)
+            : notModelled(c)
+              ? "Shutter has not resent this message. Send it to the team, who check the source's Message Viewer before anyone re-enters it."
+              : "Shutter can't recover this safely. Send it to the team."
+          : 'The emails sent or saved before a person closed the case.'
       }
     >
       {list.isError ? <ErrorAlert error={list.error} title="The escalations could not be read" /> : null}
@@ -557,11 +592,10 @@ export function EscalationPanel({
           Escalating and marking a case handled need the operator role.
         </Text>
       )}
-      {closable && mayClose ? <MarkHandled c={c} /> : null}
+      {closable && mayClose ? <MarkHandled c={c} byTeam={byTeam} /> : null}
       {closable && !mayClose && me?.operator && needsApprover ? (
         <Text size="sm" c="dimmed">
-          On this site closing a case by hand needs an approver (the site profile&apos;s two-person rule):
-          once the team has corrected the systems, ask an approver to mark it handled.
+          {`On this site closing a case by hand needs an approver (the site profile's two-person rule): ${byTeam ? 'once the team has corrected the systems, ask an approver to mark it handled.' : 'ask an approver to mark it handled.'}`}
         </Text>
       ) : null}
       {stopped && !teams.length ? (
