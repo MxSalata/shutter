@@ -194,12 +194,13 @@ ClassMethod OfOutage(outageId As %String) As %DynamicArray
     Quit out
 }
 
-/// Every row on one origin header of ns (or on Shutter's clone sent in its place), oldest first, as the routes give it.
-ClassMethod OfHeader(ns As %String, headerId As %String) As %DynamicArray
+/// Every row on one origin header of ns, oldest first, as the routes give it, and with caseId every other row of that case: a
+/// second run sends Shutter's own clone in the message's place, and its row is on that clone's header.
+ClassMethod OfHeader(ns As %String, headerId As %String, caseId As %String = "") As %DynamicArray
 {
     Set out = []
     Quit:(ns="")||(headerId="") out
-    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT ID FROM Shutter_Store.ResendRecord WHERE Namespace = ? AND OriginHeaderId = ? ORDER BY ID", ns, headerId)
+    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT ID FROM Shutter_Store.ResendRecord WHERE Namespace = ? AND (OriginHeaderId = ? OR CaseId = ?) ORDER BY ID", ns, headerId, $SELECT(caseId = "": $CHAR(0), 1: caseId))
     Quit:rs.%SQLCODE<0 out
     While rs.%Next() {
         Set row = ..%OpenId(rs.%Get("ID"))

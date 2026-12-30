@@ -645,8 +645,8 @@ ClassMethod CaseGet(caseId As %String) As %Status
     Set o.counts = counts
     // What the case cost (CONTRACTS 5): what its agent runs spent, unpriced when a run's model had no stored price.
     Set o.cost = ##class(Shutter.Util.CaseCost).ForCase(id)
-    // Shutter's resends of the case's message (v1.53, CONTRACTS 17.8): the ledger rows on its origin header.
-    Set o.resends = $SELECT(case.SourceNamespace '= "": ##class(Shutter.Store.ResendRecord).OfHeader(case.SourceNamespace, case.OriginHeaderId), 1: [])
+    // Shutter's resends of the case's message (v1.53, CONTRACTS 17.8): the ledger rows on its origin header, and the case's own.
+    Set o.resends = $SELECT(case.SourceNamespace '= "": ##class(Shutter.Store.ResendRecord).OfHeader(case.SourceNamespace, case.OriginHeaderId, case.CaseId), 1: [])
     // The groups the case is in, and whether its hand close may say that the data was typed in (CONTRACTS 21).
     Set o.groups = ##class(Shutter.API.Groups).OfCase(case.CaseId), o.handEntry = ##class(Shutter.Util.HandEntry).Offer(case)
     Do ..Technical(case, o)
