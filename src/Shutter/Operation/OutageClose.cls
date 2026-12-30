@@ -16,8 +16,12 @@ Parameter OVERDUEMINUTES = 60;
 /// Two quiet polls this far apart make the engine's finish with the window: the poll runs every 5 s.
 Parameter QUIETMILLIS = 4000;
 
-/// The most headers of the window one close reads; more are counted as not read, and the close goes to a person.
+/// The most headers of the window one close reads one by one: those that did not complete, whose lists and set a person
+/// decides on. More of them, and the close goes to a person. Completed ones are counted, however many there are.
 Parameter MAXHEADERS = 1000;
+
+/// The most headers the close names as perhaps received more than once; the rest are counted.
+Parameter MAXNAMED = 10;
 
 /// The most linked cases one close judges.
 Parameter MAXCASES = 200;
@@ -263,7 +267,7 @@ ClassMethod Close(outage As Shutter.Store.Outage, entry As %DynamicObject, facts
     Set fields.ListQueued = lists.queued, fields.ListOffered = lists.offered
     Set fields.ListReached = lists.reached, fields.ListRefused = lists.refused
     Set fields.ListClosed = $SELECT($ISOBJECT(lists.%Get("closed")): lists.closed, 1: [])
-    Set w = {"closed": (fields.ListClosed.%Size()), "why": (why), "unread": (read.answer '= "ok"), "unreadWhy": (read.why), "truncated": (sorted.truncated), "errors": (sorted.settled.error), "openCases": 0, "completed": (sorted.settled.completed), "suspended": (sorted.settled.suspended), "other": (sorted.settled.other), "queued": (sorted.lists.queued.%Size()), "moreThanOnce": (sorted.moreThanOnce), "drainedAt": ($SELECT(why = "": ..Clock(now), 1: "")), "recoveredAt": ($SELECT((why = "") && (outage.DrainStartedAt '= ""): ..Clock(outage.DrainStartedAt), 1: "")), "offered": ($SELECT(computed: lists.offered.%Size(), 1: 0))}
+    Set w = {"closed": (fields.ListClosed.%Size()), "why": (why), "unread": (read.answer '= "ok"), "unreadWhy": (read.why), "truncated": (sorted.truncated), "errors": (sorted.settled.error), "openCases": 0, "completed": (sorted.settled.completed), "suspended": (sorted.settled.suspended), "other": (sorted.settled.other), "queued": (sorted.queued), "moreThanOnce": (sorted.moreThanOnce), "drainedAt": ($SELECT(why = "": ..Clock(now), 1: "")), "recoveredAt": ($SELECT((why = "") && (outage.DrainStartedAt '= ""): ..Clock(outage.DrainStartedAt), 1: "")), "offered": ($SELECT(computed: lists.offered.%Size(), 1: 0))}
     // Whether the close goes back to open does not depend on the cases, so that is known before any case is judged.
     Set first = ..CloseWords(w)
     If first.to = "open" {
@@ -296,10 +300,11 @@ ClassMethod CloseWords(w As %DynamicObject) As %DynamicObject
     Set twice = ""
     Set iter = w.moreThanOnce.%GetIterator()
     While iter.%GetNext(.i, .id) {
+        If i >= ..#MAXNAMED Set twice = twice _ " So may " _ (w.moreThanOnce.%Size() - i) _ " more." Quit
         Set twice = twice _ " Header " _ id _ " may have reached the receiver more than once."
     }
     If w.unread Quit {"to": "needs_person", "outcome": ("The headers of the window could not be read (" _ $EXTRACT(w.unreadWhy, 1, 200) _ "): a person reads the trace." _ exceptions)}
-    If w.truncated Quit {"to": "needs_person", "outcome": ("The window holds more headers than one close reads (" _ ..#MAXHEADERS _ "): a person reads the trace." _ exceptions)}
+    If w.truncated Quit {"to": "needs_person", "outcome": ((+w.errors + w.suspended + w.other + w.queued) _ " messages of the window did not complete, more than one close reads (" _ ..#MAXHEADERS _ "): a person reads the trace." _ exceptions)}
     Set failed = $SELECT(errors = 0: "", 1: errors _ " message" _ $SELECT(errors = 1: " failed and was", 1: "s failed and were") _ " not offered; a person reads the trace.")
     If w.why '= "" Quit {"to": "needs_person", "outcome": (..Upper(w.why) _ "." _ $SELECT(failed = "": "", 1: " " _ failed) _ exceptions _ twice)}
     If +w.queued Quit {"to": "open", "outcome": (+w.queued _ " of the window queued again at the close: the quiet clock starts again")}
@@ -324,14 +329,18 @@ ClassMethod Upper(text As %String) As %String [ Private ]
 }
 
 /// Every header of the window sorted, pure. read: WindowHeaders' answer, each row with headerId, controlId, timeCreated, status
-/// (the word), attempts (for Error), moreThanOnce (for Completed), patient. Answers { "settled": { completed, suspended,
-/// error, other }, "lists": { queued, offered, reached, refused }, "moreThanOnce": [ ids ], "truncated" }. Every header is in
-/// exactly one place: Completed in the count, the others in a list with the count of what settled.
+/// (the word), attempts (for Error), moreThanOnce (for Completed), patient; the Completed ones may come as a count, with the
+/// ids of those that may have gone twice. Answers { "settled": { completed, suspended, error, other }, "lists": { queued,
+/// offered, reached, refused }, "moreThanOnce": [ ids ], "truncated", "queued" }. Every header is in exactly one place:
+/// Completed in the count, the others in a list with the count of what settled. Where the rows are not all of them, the
+/// counts are the engine's own and the lists hold what was read.
 ClassMethod Sort(read As %DynamicObject, setReason As %String = {..#NOSETGATE}) As %DynamicObject
 {
     Set out = {"settled": {"completed": 0, "suspended": 0, "error": 0, "other": 0}, "lists": {"queued": [], "offered": [], "reached": [], "refused": []}, "moreThanOnce": []}
-    Do out.%Set("truncated", ''read.truncated, "boolean")
+    Do out.%Set("truncated", ''read.truncated, "boolean"), out.%Set("queued", 0, "number")
     If read.answer '= "ok" Quit out
+    Set out.settled.completed = +read.%Get("completed")
+    If $ISOBJECT(read.%Get("moreThanOnce")) Set out.moreThanOnce = read.moreThanOnce
     Set iter = read.rows.%GetIterator()
     While iter.%GetNext(.i, .h) {
         Set d = ..Disposition(h.status, h.attempts, setReason)
@@ -341,6 +350,15 @@ ClassMethod Sort(read As %DynamicObject, setReason As %String = {..#NOSETGATE}) 
         Set row = {"headerId": (h.headerId), "controlId": (h.controlId), "timeCreated": (h.timeCreated), "status": (h.status), "attempts": (h.attempts), "reason": (d.reason), "patient": (h.patient)}
         Do row.%Set("sibling", "", "null")
         Do out.lists.%Get(d.list).%Push(row)
+    }
+    Set out.queued = out.lists.queued.%Size()
+    If out.truncated && $ISOBJECT(read.%Get("counts")) {
+        Set out.settled = {"completed": 0, "suspended": 0, "error": 0, "other": 0}, out.queued = 0
+        Set iter = read.counts.%GetIterator()
+        While iter.%GetNext(, .c) {
+            Set key = ..Disposition(c.status, "", setReason).count
+            If key = "" { Set out.queued = out.queued + c.n } Else { Do out.settled.%Set(key, out.settled.%Get(key) + c.n) }
+        }
     }
     Quit out
 }
@@ -376,16 +394,18 @@ ClassMethod MoreThanOnce(description As %String, rows As %DynamicArray) As %Bool
     Quit 0
 }
 
-/// The headers to the item created from from to to, read with their words: { "answer": "ok", "rows": [ { "headerId",
-/// "controlId", "timeCreated", "status", "description", "attempts", "moreThanOnce", "patient": { "id", "authority" } } ],
-/// "truncated" } or { "answer": "unknown", "why" }. Attempts is read for every Error header, the rows for every Completed one.
+/// The headers to the item created from from to to: { "answer": "ok", "counts": [ { "status", "n" } ], "completed",
+/// "moreThanOnce": [ ids ], "rows": [ { "headerId", "controlId", "timeCreated", "status", "description", "attempts",
+/// "moreThanOnce", "patient": { "id", "authority" } } ], "truncated" } or { "answer": "unknown", "why" }. The rows are those
+/// that did not complete, MAXHEADERS of them at most, with attempts read for every Error header. The Completed ones are
+/// counted by the engine, whatever their number, and the log is read for each whose session has an error or an alert.
 ClassMethod WindowHeaders(ns As %String, item As %String, from As %String, to As %String) As %DynamicObject
 {
     Set out = {"answer": "unknown", "why": ""}
     // The end of the window is a whole second: every header made within that second is the window's.
     Set to = ..EngineTime(to)
     If to '[ "." Set to = to _ ".999"
-    If '..ReadWindow(ns, item, ..EngineTime(from), to, .rows, .why) Set out.why = why Quit out
+    If '..ReadWindow(ns, item, ..EngineTime(from), to, .rows, .why, .counts, .retried) Set out.why = why Quit out
     Set truncated = (rows.%Size() > ..#MAXHEADERS)
     Set list = []
     Set iter = rows.%GetIterator()
@@ -394,27 +414,50 @@ ClassMethod WindowHeaders(ns As %String, item As %String, from As %String, to As
         Set h.status = ##class(Shutter.Util.EngineRead).StatusWord(h.status)
         Set h.attempts = ""
         Do h.%Set("moreThanOnce", 0, "boolean")
-        If (h.status = "Error") || (h.status = "Completed") {
+        If h.status = "Error" {
             Set log = ##class(Shutter.Util.EngineRead).LogRows(ns, h.headerId)
-            If h.status = "Error" Set h.attempts = $SELECT(log.answer = "ok": ##class(Shutter.Util.EngineWords).Attempts(log.rows), 1: "unknown")
-            If (h.status = "Completed") && (log.answer = "ok") Do h.%Set("moreThanOnce", ..MoreThanOnce(h.description, log.rows), "boolean")
+            Set h.attempts = $SELECT(log.answer = "ok": ##class(Shutter.Util.EngineWords).Attempts(log.rows), 1: "unknown")
         }
         Do list.%Push(h)
+    }
+    Set out.counts = [], out.completed = 0, out.moreThanOnce = []
+    Set status = ""
+    For {
+        Set status = $ORDER(counts(status), 1, n) Quit:status=""
+        Set word = ##class(Shutter.Util.EngineRead).StatusWord($EXTRACT(status, 2, *))
+        If word = "Completed" Set out.completed = n
+        Do out.counts.%Push({"status": (word), "n": (n)})
+    }
+    Set iter = retried.%GetIterator()
+    While iter.%GetNext(.i, .h) {
+        Set log = ##class(Shutter.Util.EngineRead).LogRows(ns, h.headerId)
+        If (log.answer = "ok") && ..MoreThanOnce(h.description, log.rows) Do out.moreThanOnce.%Push(h.headerId)
     }
     Set out.answer = "ok", out.rows = list
     Do out.%Set("truncated", truncated, "boolean")
     Quit out
 }
 
-/// The window's headers in the item's namespace, with each HL7 body's control id and first patient identifier. 0 with why on
-/// a failed read. Only stock classes while switched.
-ClassMethod ReadWindow(ns As %String, item As %String, from As %String, to As %String, Output rows As %DynamicArray, Output why As %String) As %Boolean [ Private ]
+/// The window's headers in the item's namespace: how many read each status (counts, by "s" and the stored status), those that
+/// did not complete with each HL7 body's control id and first patient identifier (rows), and the Completed ones whose
+/// session has an error or an alert in the log (retried). 0 with why on a failed read. Only stock classes while switched.
+ClassMethod ReadWindow(ns As %String, item As %String, from As %String, to As %String, Output rows As %DynamicArray, Output why As %String, Output counts, Output retried As %DynamicArray) As %Boolean [ Private ]
 {
-    Set rows = [], why = "", ok = 0, limit = ..#MAXHEADERS + 1
+    Kill counts
+    Set rows = [], retried = [], why = "", ok = 0, limit = ..#MAXHEADERS + 1, completed = ..StatusLogical("Completed")
+    If completed = "" Set why = "the engine's list of statuses names no Completed" Quit 0
     Try {
         New $NAMESPACE
         Set $NAMESPACE = ns
-        Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP " _ limit _ " ID, Status, TimeCreated, Description, MessageBodyClassName, MessageBodyId FROM Ens.MessageHeader WHERE TargetConfigName = ? AND TimeCreated >= ? AND TimeCreated <= ? ORDER BY ID", item, from, to)
+        Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Status, COUNT(*) AS N FROM Ens.MessageHeader WHERE TargetConfigName = ? AND TimeCreated >= ? AND TimeCreated <= ? GROUP BY Status", item, from, to)
+        If rs.%SQLCODE < 0 Set why = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message Quit
+        While rs.%Next() { Set counts("s" _ rs.%Get("Status")) = rs.%Get("N") }
+        If rs.%SQLCODE < 0 Set why = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message Quit
+        Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT ID, Description FROM Ens.MessageHeader WHERE TargetConfigName = ? AND TimeCreated >= ? AND TimeCreated <= ? AND Status = ? AND SessionId IN (SELECT SessionId FROM Ens_Util.Log WHERE Type IN (2, 6) AND TimeLogged >= ?) ORDER BY ID", item, from, to, completed, from)
+        If rs.%SQLCODE < 0 Set why = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message Quit
+        While rs.%Next() { Do retried.%Push({"headerId": (rs.%Get("ID")), "description": (rs.%Get("Description"))}) }
+        If rs.%SQLCODE < 0 Set why = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message Quit
+        Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP " _ limit _ " ID, Status, TimeCreated, Description, MessageBodyClassName, MessageBodyId FROM Ens.MessageHeader WHERE TargetConfigName = ? AND TimeCreated >= ? AND TimeCreated <= ? AND (Status <> ? OR Status IS NULL) ORDER BY ID", item, from, to, completed)
         If rs.%SQLCODE < 0 Set why = "SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message Quit
         While rs.%Next() {
             Set h = {"headerId": (rs.%Get("ID")), "status": (rs.%Get("Status")), "timeCreated": (rs.%Get("TimeCreated")), "description": (rs.%Get("Description")), "controlId": "", "patient": {"id": "", "authority": ""}}

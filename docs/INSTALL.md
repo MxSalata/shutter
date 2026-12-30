@@ -1367,7 +1367,8 @@ The states are CONTRACTS 17.2's:
   retrying operation; a dirty read returns it to `open`.
 - `closing` when the queue is 0, no head message is read and no header of the window is Queued or Delivered, on two polls
   5 seconds apart. Every header of the window (from the open less `window_minutes` to the drain) is then read and counted by
-  what happened to it, and the engine's own alerts for the item in the window are kept beside the record.
+  what happened to it, and the engine's own alerts for the item in the window are kept beside the record. More than 1,000
+  that did not complete are more than one close reads: the outage goes to a person, with their number.
 - `closed` when no header of the window ended in Error. With any, `needs_person`: "N messages failed and were not offered;
   a person reads the trace". Since 1.3.0 an outage with failed messages that never reached the receiver reads `offered`
   instead and lists them, and since 1.4.0, at a receiver whose entry says `engine_resend`, one approval has the engine

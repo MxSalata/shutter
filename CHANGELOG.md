@@ -14,6 +14,11 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
   false, to an outside monitor as well. Every caller now reads what Shutter's production read there within the last half
   minute, with the time; the list of watched namespaces in Settings too. A check that could not be made is no longer kept as
   one that failed.
+- **An outage at a busy receiver closes, or offers its messages, like any other.** With more than 1,000 messages around the
+  outage, those that arrived counted too, it always ended with a person and nothing could be approved, and its card gave
+  1,000 as the number delivered. The engine now counts what arrived, whatever the number, and Shutter reads one by one only
+  what did not: more than 1,000 of those still go to a person, now with their true number. The rules for what is offered are
+  as they were.
 
 ## 1.6.0 (28 December 2026)
 

@@ -241,6 +241,64 @@ Method TestCloseWords()
     Do $$$AssertEquals($CLASSMETHOD(c, "CloseWords", w).to, "needs_person", "headers not read: never closed")
     Set w = ..Words(), w.truncated = 1
     Do $$$AssertEquals($CLASSMETHOD(c, "CloseWords", w).to, "needs_person", "headers not all read: never closed")
+    Set w = ..Words(1700, 0), w.truncated = 1, w.suspended = 20, w.other = 3
+    Set r = $CLASSMETHOD(c, "CloseWords", w)
+    Do $$$AssertEquals(r.outcome, "1723 messages of the window did not complete, more than one close reads (1000): a person reads the trace.", "with how many there are")
+    Set w = ..Words()
+    For i = 1:1:300 { Do w.moreThanOnce.%Push(i) }
+    Set r = $CLASSMETHOD(c, "CloseWords", w)
+    Do $$$AssertTrue(r.outcome [ "Header 10 may have reached the receiver more than once. So may 290 more.", "ten named, the rest counted")
+    Do $$$AssertTrue($LENGTH(r.outcome) < 4000, "so the outcome fits its field: " _ $LENGTH(r.outcome))
+}
+
+/// Where the rows are not all of the window, the counts are the engine's own, never the number of rows read.
+Method TestSortCountsWhatItDidNotList()
+{
+    Set rows = [{"headerId": "1", "controlId": "", "timeCreated": "", "status": "Error", "attempts": "never_opened", "moreThanOnce": false, "patient": {"id": "", "authority": ""}}]
+    Set read = {"answer": "ok", "completed": 12000, "moreThanOnce": ["7"], "rows": (rows), "truncated": false, "counts": [{"status": "Completed", "n": 12000}, {"status": "Error", "n": 1500}, {"status": "Suspended", "n": 2}, {"status": "Queued", "n": 4}]}
+    Set s = $CLASSMETHOD(..Close(), "Sort", read)
+    Do $$$AssertEquals(s.settled.%ToJSON(), "{""completed"":12000,""suspended"":0,""error"":1,""other"":0}", "all read: the Completed counted, the rest by row")
+    Do $$$AssertEquals(s.moreThanOnce.%ToJSON(), "[""7""]", "with the one that may have gone twice")
+    Do read.%Set("truncated", 1, "boolean")
+    Set s = $CLASSMETHOD(..Close(), "Sort", read)
+    Do $$$AssertEquals(s.settled.completed _ "/" _ s.settled.error _ "/" _ s.settled.suspended _ "/" _ s.queued, "12000/1500/2/4", "not all read: the engine's counts")
+}
+
+/// A busy receiver's window: twelve thousand messages delivered around the three that never reached it. Every one is
+/// counted, the three are read, and the close is the one a quiet receiver gets.
+Method TestABusyWindowIsReadWhole()
+{
+    Set item = ..Entry().watch.item, stamp = $ZDATETIME($ZTIMESTAMP, 3, 1, 3)
+    For i = 1:1:12030 {
+        Set h = ##class(Ens.MessageHeader).%New()
+        Set h.TargetConfigName = item, h.SourceConfigName = "Unit Close In", h.TimeCreated = stamp, h.Type = 1, h.Resent = 0
+        Set h.Status = $SELECT(i # 4010: 9, 1: 8)
+        Do h.%Save()
+        Set h.SessionId = h.%Id()
+        Do h.%Save()
+        Set made(h.%Id()) = ""
+        If (h.Status = 8) || (i = 600) {
+            Set row = ##class(Ens.Util.Log).%New()
+            Set row.Type = 2, row.SessionId = h.%Id(), row.MessageId = h.%Id(), row.ConfigName = item, row.TimeLogged = stamp
+            Set row.Text = "ERROR <Ens>" _ $SELECT(i = 600: "ErrTCPTerminatedReadTimeoutExpired: TCP Read timeout (30) expired waiting for response message on 127.0.0.1:7202", 1: "ErrOutConnectExpired: TCP Connect timeout period (5) expired for 127.0.0.1:7202")
+            Do row.%Save()
+            Set logged(row.%Id()) = ""
+            If i = 600 Set twice = h.%Id()
+        }
+    }
+    Set from = $TRANSLATE($EXTRACT(stamp, 1, 19), " ", "T") _ "Z"
+    Set began = $ZHOROLOG
+    Set read = ##class(Shutter.Operation.OutageClose).WindowHeaders($NAMESPACE, item, from, from)
+    Set took = $ZHOROLOG - began
+    Set s = $CLASSMETHOD(..Close(), "Sort", read)
+    Set id = "" For { Set id = $ORDER(made(id)) Quit:id=""  Do ##class(Ens.MessageHeader).%DeleteId(id) }
+    Set id = "" For { Set id = $ORDER(logged(id)) Quit:id=""  Do ##class(Ens.Util.Log).%DeleteId(id) }
+    Do $$$AssertEquals(read.answer, "ok", "the window was read: " _ read.%Get("why"))
+    Do $$$AssertEquals(s.truncated, 0, "and all of it")
+    Do $$$AssertEquals(s.settled.completed _ "/" _ s.settled.error, "12027/3", "with the numbers the engine has, in " _ $FNUMBER(took, "", 2) _ " s")
+    Do $$$AssertEquals(s.moreThanOnce.%Size() _ "/" _ s.moreThanOnce.%Get(0), "1/" _ $GET(twice), "and the one Completed after an attempt that wrote")
+    Set w = ..Words(s.settled.error), w.completed = s.settled.completed, w.truncated = s.truncated, w.offered = 3
+    Do $$$AssertEquals($CLASSMETHOD(..Close(), "CloseWords", w).to, "offered", "so the three are listed for a person")
 }
 
 Method Link(state As %String, kind As %String, code As %String = "", custody As %String = "", ack As %String = "") As %DynamicObject [ Private ]

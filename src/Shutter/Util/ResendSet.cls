@@ -70,6 +70,9 @@ ClassMethod Lists(ns As %String, item As %String, from As %String, to As %String
     Set candidates = [], members = ""
     Set iter = headers.%GetIterator()
     While iter.%GetNext(, .h) {
+        // A Completed header is in none of the lists (Place): its body is not read for that, since a busy receiver's window
+        // holds thousands of them.
+        Continue:(##class(Shutter.Util.EngineRead).StatusWord(h.status)="Completed")
         Set row = ..Row(ns, h)
         Set list = ..Place(ns, h, row)
         Continue:list=""

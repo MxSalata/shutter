@@ -3233,7 +3233,10 @@ read. Durations are elapsed time, never a number of polls. This table is the one
 
 `kind` (`down`, `refusing`, `not_answering`, `cant_tell`) can change between polls. A dirty read during `draining` or
 `offered` returns the row to `open`; `closed` is reached only from `closing` or by a person. The window runs from the open
-minus `window_minutes` (5) to the drain; its headers are those to the item with `TimeCreated` inside it. Every change of
+minus `window_minutes` (5) to the drain; its headers are those to the item with `TimeCreated` inside it. The Completed ones are
+counted, however many there are (v1.77: before, a window of more than 1,000 headers always went to a person, with 1,000 as the
+count); the others are read one by one, and more than 1,000 of those go to a person: "N messages of the window did not
+complete, more than one close reads (1000): a person reads the trace." Every change of
 state runs under `LOCK ^Shutter.Outage(id)` on the row's `Version`, and a stale copy changes nothing.
 
 ### 17.3 The routes
@@ -4039,7 +4042,8 @@ stored in that very second counts as later, so a change is read twice rather tha
 - v1.77, 30 December 2026: 11.1, 12: `watched_namespaces`, `watched_ok` and `credentials` are the same for every caller. Where a
   watched namespace has a database resource of its own, a signed-in user and a signed-out caller read what Shutter's production
   last read there (`read_at`), and none of them keeps a check that failed for want of their own rights; `?refresh=1` from a
-  user who may not read a namespace is done by the next sweep.
+  user who may not read a namespace is done by the next sweep. 17.2: a close counts a window's Completed headers whatever their
+  number, and only more than 1,000 that did not complete go to a person for their number.
 - v1.76, 28 Dec 2026: 21 (new): the groups, their tables, settings, item and routes; everything off until the site profile asks for
   it: refusals by cause (21.5), an application's later answers (21.6), notices to the site's own alert process (21.7) and the census by
   itself (21.8). In use at once: a message typed in at the receiver (21.9), a patient's number in a question (21.10), a suspended site

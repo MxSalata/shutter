@@ -2,11 +2,14 @@
 """Shadow mode and Stop Shutter recovery hold an outage's resend (CONTRACTS 17.8 and 18), counted at a real receiver.
 
     python3 tests/e2e/outage_stop_check.py [--image IMAGE] [--port 52797] [--ctr outage-stop] [--keep] [--reuse] [--module core]
+                                          [--busy 1200]
 
 It builds the Pathology rig's instance (pathology_check.py's setup, a site install with no demo, which starts in shadow mode)
 and plays one receiver, "Quillon O6 Out", with five results that never reached it. What it reads is what the rig reads: the
 frames the fake receiver heard, and the routes' own answers.
 
+  B  a busy receiver: 1,200 results reach it just before the outage (--busy, 0 to leave it out), more than the 1,000 headers
+     one close reads one by one, so what follows is offered at such a receiver too, and the outage's card gives the count;
   S  shadow mode: the set is offered, the approval answers 409 recovery_shadow, nothing is recorded, and the receiver hears
      nothing for 30 s;
   P  recovery enabled and stopped: the approval answers 409 recovery_stopped, nothing is recorded, "already handled by hand"
@@ -111,8 +114,45 @@ def clear(reason):
         raise pc.RigBroken(f"the clear was not taken: {code} {str(r)[:300]}")
 
 
-def play():
+SEND_ALL = """
+import socket, sys
+port, path = int(sys.argv[1]), sys.argv[2]
+s = socket.create_connection(("127.0.0.1", port), 20)
+taken, buf = 0, b""
+for m in open(path, "rb").read().split(b"\\x1c\\r")[:-1]:
+    s.sendall(m + b"\\x1c\\r")
+    while b"\\x1c\\r" not in buf:
+        d = s.recv(65536)
+        if not d:
+            sys.exit(f"the service hung up after {taken}")
+        buf += d
+    answer, buf = buf.split(b"\\x1c\\r", 1)
+    taken += b"MSA|AA" in answer or b"MSA|CA" in answer
+print("taken", taken)
+"""
+
+
+def busy(n):
+    """Sends n results that the receiver takes, over one connection, and waits until it has heard them all."""
+    pc.rx_up(RX, {})
+    path = f"{pc.WORK}/busy.mllp"
+    data = b"".join(b"\x0b" + pc.result(f"B{pc.tag}{i}") + b"\x1c\r" for i in range(n))
+    pc.subprocess.run(["docker", "exec", "-i", pc.CTR, "sh", "-c", f"cat > {path}"], input=data, check=True)
+    r = pc.subprocess.run(["docker", "exec", pc.CTR, "python3", "-c", SEND_ALL, str(SVC), path], capture_output=True, text=True, timeout=400)
+    if f"taken {n}" not in r.stdout:
+        raise pc.RigBroken(f"the service did not take the {n}: {r.stdout[-300:]} {r.stderr[-300:]}")
+    pc.wait_until(lambda: len(pc.frames(RX)) >= n and pc.queue(pc.LAB, TARGET) == 0, 200, 3)
+    pc.rx_down(RX)
+    return len(pc.frames(RX))
+
+
+def play(n):
     ctl = [f"G{pc.tag}{i}" for i in range(1, 6)]
+
+    if n:
+        pc.step(f"B: {n} results reach the receiver just before the outage")
+        got = busy(n)
+        check("B.a the receiver took them all", got == n, got)
 
     pc.step("S: shadow mode, the set offered and the approval refused")
     declare("shadow")
@@ -121,6 +161,9 @@ def play():
         raise pc.RigBroken(f"the messages did not all fail: {st}")
     pc.rx_up(RX, {})
     check("S.a the five are offered in shadow mode", wait_offered(ctl), offered())
+    if n:
+        settled = (outage() or {}).get("settled") or {}
+        check("S.a2 with the true count of what arrived, more than one close reads one by one", settled.get("completed") == n and settled.get("error") == 5, settled)
     check("S.b the mode reads shadow", control().get("mode") == "shadow", control())
     code, r = approve()
     check("S.c the approval answers 409 recovery_shadow, in words a person reads", code == 409 and r.get("error") == "recovery_shadow" and "nothing was recorded" in r.get("detail", ""), (code, r))
@@ -191,6 +234,7 @@ def main():
     ap.add_argument("--port", type=int, default=52797)
     ap.add_argument("--ctr", default="outage-stop")
     ap.add_argument("--module", default="")
+    ap.add_argument("--busy", type=int, default=1200)
     ap.add_argument("--reuse", action="store_true")
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--repo", default=os.path.dirname(os.path.dirname(HERE)))
@@ -199,7 +243,7 @@ def main():
     code = 0
     try:
         pc.setup(args, args.repo)
-        play()
+        play(args.busy)
     except pc.RigBroken as e:
         print(f"\nTHE RIG FAILED, which says nothing about the product: {e}")
         code = 3
