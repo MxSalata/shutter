@@ -120,11 +120,13 @@ nothing sent.
   the demo, and an upgrade keeps the flag the instance holds (section 8). `zpm "load /path/to/module -Ddemo=0"` installs
   without the demo; `production` (empty by default) names a production of the site's own to install Shutter's items into
   instead (section 4), as in `zpm "load /path/to/module -Ddemo=0 -Dproduction=Your.Production"`.
-- **A packaged install** (an archive made by `zpm "package"`, the form the registry serves) carries the `knowledge/`,
-  `fixtures/` and `www/` folders the install reads; IPM keeps the extracted module in its module root (its ModuleRoot setting,
-  by default `<data directory>/ipm/iris-shutter/<version>/`), and `/shutter` serves `www/` from there. It needs IPM 0.10.4 or
-  later: 0.10.0 to 0.10.3 delete the extracted module when the install ends, so the install refuses them and says so; a load
-  from a folder works on any IPM.
+- **A packaged install,** for a machine without internet: pack the repository's folder as it is, with `module.xml` at the top of the
+  archive (`tar -C shutter -czf shutter.tgz .`), which is the form the registry serves, and load that file, `zpm "load /path/to/shutter.tgz"`. It
+  carries the `knowledge/`, `fixtures/` and `www/` folders the install reads; IPM keeps the extracted module in its module root (its
+  ModuleRoot setting, by default `<data directory>/ipm/iris-shutter/<version>/`), and `/shutter` serves `www/` from there. It needs IPM
+  0.10.4 or later: 0.10.0 to 0.10.3 delete the extracted module when the install ends, so the install refuses them and says so; a load
+  from a folder works on any IPM. An archive that `zpm "package"` writes of an installed module does not install: it holds the classes
+  under `src/cls/`, where the module's first step does not find them. The core is loaded from its folder only.
 - **On a plain instance** a load goes into the namespace you run it in (`USER` by default), and the demo install makes the
   rest itself: the `RECORDS` and `HOSPITAL` namespaces, the records system's web application and the hospital's production.
   It doesn't build the Second Parser's jar (below), so that item stays disabled and S25 is decided without its second
@@ -618,6 +620,40 @@ back as shipped: a pool size raised in the Production Configuration page (`Recei
   address, from Shutter's own configuration), the demo hospital's production, and an item of Shutter's that the site
   deleted, which comes back: switch it off instead. In shape B (section 4) the install never rebuilds the site's
   production, so there is nothing to keep.
+
+**Upgrading to 1.6.1.** Install as above, then stop and start the production Shutter's items run in (`Shutter.Production`, or your own in
+shape B): its long-lived jobs keep the old code until then, and nothing says so if you forget it. Nothing else is needed. There is no
+new item, table, index or setting, and the gate's policy and the catalogue are the same, so an approval already given stays good. These
+read differently at once:
+
+- An open outage at a busy receiver that stood with a person only because more than 1,000 messages had gone through may now offer its
+  messages for one approval, or close.
+- A message with more than 2,000 newer ones to the same receiver is now held for a person, where 1.6.0 could offer it.
+- An open case of an order, a result or an appointment that the engine has delivered since says so, some minutes after the start where
+  many cases are open. The case stays open until a person closes it.
+- `GET /health` answers `credentials_ok` and `watched_ok` as Shutter's production reads them. A monitor that you told to ignore them,
+  because they stood at false, can watch them again.
+- `receivers_ok` in the same answer is false for an hour after a case of any failed or refused delivery, orders, results and
+  appointments too, at a receiver that Shutter has nothing else to read of. A monitor on it can alarm more often than before.
+- With Docker, build the image again: the cure for a container that was killed is in its start command. A container you start with a
+  command of your own does not have it.
+
+**Before you load any upgrade,** true of the earlier ones as well:
+
+- Choose a moment when no receiver is down. A message that fails in the half minute of the load goes to a person for good, outside its
+  outage's set, so look afterwards at the cases opened during it.
+- An item that you switched off runs for a few seconds during the load (above). If it is `Engine Resend`, it sends what an approval has
+  released meanwhile. To hold it, press **Stop Shutter recovery** in Settings before the load, and don't rely on the item's switch: nothing
+  goes then, the approval ends, and after the upgrade and the clearing of the stop you read the set again and approve it again.
+- With Docker, finish the open outages first. The demo hospital's production starts again with the container, and what failed before a
+  start may have reached the receiver, so it goes to a person and is no longer offered.
+- With Docker, take the old container down with `docker compose stop` or `down`. After a kill or a power cut, what people did in the last
+  minute or so stands in the container and not yet on the volume: start the old container once and stop it that way before you change
+  the image, or a case that was closed by hand can be open again.
+
+**Going back from 1.6.1 to 1.6.0** takes only steps 3 and 4 below, with `"1.6.0"` as the version: both releases read the same site profile,
+items and tables. With Docker, start the older image on the same volume and run its install once. Finish the open outages first: 1.6.0's
+fault at a busy receiver is back with it. Tried by package and with Docker: every case and group was as it had been, and nothing was sent.
 
 **Upgrading to 1.6.0.** Install as above, then stop and start `Shutter.Production`. What is new watches nothing and tells nobody
 until the site profile turns it on. These differ at once:
