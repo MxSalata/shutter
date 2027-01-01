@@ -611,8 +611,9 @@ back as shipped: a pool size raised in the Production Configuration page (`Recei
   to be the site's, apart from comments, categories, the production's description and the values above that stay the
   install's. That holds while 1.4.9's `Shutter.Production` is 1.4.8's (unchanged since 1.4.7): a change to it in 1.4.9 would
   be kept at its earlier value on every instance upgraded from 1.4.8 or earlier. A later release installed straight over
-  1.4.8 or earlier would keep the earlier value of any setting that release changed, so upgrade to 1.4.9 first. With no
-  record nothing counts as taken out, and an added item of a Shutter class is left out (the line says so).
+  1.4.8 or earlier would keep the earlier value of any setting that release changed, so such a release needs 1.4.9 first. None
+  up to 1.6.2 has changed one: go straight to 1.6.2. With no record nothing counts as taken out, and an added item of a Shutter class
+  is left out (the line says so).
 - **Giving a value back to Shutter.** A value the site set stays the site's, even one set back to Shutter's own, so a
   later release's new value for it does not arrive. To hand an item of Shutter's back, remove its record in the SHUTTER
   namespace, `Kill ^Shutter.Config("siteItems", "site", "i", "Receiver Watch")` (or one property,
@@ -665,6 +666,7 @@ read differently at once:
   again; a case is investigated and approved again.
 - On a site without the Second Parser's jar, those seconds leave one or two errors of `Second Parser` in the event log
   (`ClassNotFoundException`). You can ignore them.
+- From 1.4.x, an outage's resend that is approved and not yet sent ends at the upgrade. Read its set again and approve it again.
 - With Docker, finish the open outages first. The demo hospital's production starts again with the container, and what failed before a
   start may have reached the receiver, so it goes to a person and is no longer offered.
 - With Docker, take the old container down with `docker compose stop` or `down`. After a kill or a power cut, what people did in the last
