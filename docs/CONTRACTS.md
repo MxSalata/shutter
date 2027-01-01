@@ -3472,9 +3472,11 @@ PID, or a key with a blank authority holds it. Its answer: `{ "hold", "scope": "
 
 - **The patient-wide rule** (`scope` `patient`): ADT and every other message, an order or result with no order number,
   and any message at a receiver whose category is not `orders_results`. It holds the message when a newer header to the
-  item (less this run's own clones; more than 2,000 rows, the set's own members counted, hold it as `cap`) is Queued, Delivered or Completed and its body shares a key, or
+  item (more than 2,000 rows, the set's own members counted, hold it as `cap`) is Queued, Delivered or Completed and its body shares a key, or
   when Shutter has an unresolved case (any state but `resolved`, less `exclude`) for a key at this receiver. Since v1.53 a
-  newer body that can't be read holds it too.
+  newer body that can't be read holds it too (`unreadable`), and so does one whose patient can't be told: no PID, unless its
+  type carries no patient by design (`PatientCheck.NOPATIENT`: ACK, MFN and the like), a PID with no identifier, or a key's
+  identifier with no authority. Another identifier with no authority holds nothing.
 - **The order rule** (`scope` `order`, v1.53): an ORM, OML, OMG, OMI, ORU or OUL at an `orders_results` receiver with an
   order number. Every ORC and OBR gives a placer (ORC-2, else OBR-2), a filler (ORC-3, else OBR-3) and its parents (ORC-8
   and OBR-29). Two numbers are the same when their identifiers are equal and their namespaces equal or either blank; a
@@ -3487,10 +3489,12 @@ PID, or a key with a blank authority holds it. Its answer: `{ "hold", "scope": "
      together";
   2. a newer header to the item, Queued, Delivered or Completed, shares a patient key and is not about other orders, or
      carries a replacement in ORC-1 (RP, RU, RO, RQ, RR, XO, XR, XX) (`same_patient`, `replacement`); a result of another
-     order for the same patient does not hold it;
+     order for the same patient does not hold it; one whose patient can't be told, as above, counts as the same patient's
+     (`unreadable`);
   3. a body of the namespace newer than the message's, to any item, is an ADT merge or identity change (A18, A24, A30, A34,
      A35, A36, A37, A39, A40, A41, A42, A44, A45, A46, A47, A48, A49, A50 or A51) naming a key in PID-3 or MRG-1, or one of
-     Shutter's cases on such an event naming a key was opened after the message was created (`identity`); more than 5,000
+     Shutter's cases on such an event naming a key was opened after the message was created (`identity`); such a body that
+     names a key's identifier with no authority holds it too (`unreadable`); more than 5,000
      ADT bodies read, or a failed read, holds every candidate (`cap`, `unreadable`);
   4. Shutter has an unresolved case at this receiver for a key, less `exclude`, whose stored copy is not about other orders
      or can't be read (`open_case`);
@@ -3501,8 +3505,14 @@ A read that fails, or breaks off part way, is never taken for a list (v1.77): of
 by hand, of the ADT bodies or of Shutter's own cases, it holds the message as `unreadable`. In the same way a window whose
 headers can't all be read has no set (`not_computed`), and a message whose ledger rows can't be read is `refused`.
 
+A message is as old as its first header, under either rule: a clone of Shutter's counts as newer when the message it was made
+from is the newer one, whichever run sent it, and a clone that stands in its message's place is as old as that message. A copy
+resent by hand counts by its own header.
+
 Under either rule a newer message that a person recorded as typed in at the receiver (`handled_by_hand`, 21.9) counts as one that reached it, whatever its header
 reads and in `members` or not: "a newer message for identifier ... was typed in at the receiver by hand (control id ...)".
+So does one that the receiver refused from Shutter because it already held it (`closed_as_present`): "... is one the receiver
+already has (control id ...)".
 
 **The approval.** `POST /outages/:id/approvals` (`Shutter_Approve`, the CSRF header, an `Idempotency-Key`) with `{
 "digest", "note", "version"?, "receiverChecked"? }`. 409 `wrong_state` unless the row is `offered` with `set.status`
