@@ -32,10 +32,10 @@ section 8, says what reads differently. CONTRACTS 1.78.
 
 **Large sites**
 
-- **A message with thousands of patient numbers no longer holds Shutter up.** Twenty thousand in one message took the patient check,
-  the evidence and the escalation email between eight seconds and some minutes; now it is well under a second. What they find is the
-  same: 48,000 made-up messages, read by 1.6.1 and by this release, gave no difference. A message with more than 500 still goes to a
-  person.
+- **A message with thousands of patient numbers no longer holds Shutter up.** With five thousand in one message the check before a
+  resend took 25 seconds and takes one now, most of it IRIS's own copy of the message; the evidence and the escalation email read twenty
+  thousand in less than a tenth of a second, where each took eight to ten seconds. What they find is the same: 48,000 made-up messages,
+  read by 1.6.1 and by this release, gave no difference. A message with more than 500 still goes to a person.
 - **The Incidents page and a case's page stay quick with very large groups.** With two groups of 100,000 messages the page took two
   seconds; now it takes less than a fifth of one. A group's counts are kept until the group changes, a very busy receiver's answers
   are counted once a minute, and a card says "more than 1,000" others were answered where the exact number does not matter.
