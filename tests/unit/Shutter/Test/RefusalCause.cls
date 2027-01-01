@@ -450,6 +450,9 @@ Method TestCodesOfADocument()
     Do ..Refused("P5", "MSA|AE|P5| ERR|||207^x", 61, {"Event": "T02", "PatientId": ""}), ..Refused("P6", "MSA|AE|P6| ERR|||SMITH^x", 62, {"DocumentJSON": "{}", "PatientId": ""})
     Do ..Refused("P7", "MSA|AE|P7| ERR|||4711^x", 63, {"Event": "T02", "PatientId": ""}), ..Poll(100)
     Do $$$AssertEquals($PIECE(..Members(..Group("")), ",", 4, 6), ..CaseIdOf("P5") _ "|207," _ ..CaseIdOf("P6") _ "|," _ ..CaseIdOf("P7") _ "|", "a short code is shown with no rule for it, a name and a longer number are not")
+    Set shown = ""
+    For code = "207", "E101", "ERR-17", "SMITH_JANE-7", "JONES.3", "4711", "ERR-", "K12/3" { Set shown = shown _ ##class(Shutter.Util.RefusalCause).IsShort(code) }
+    Do $$$AssertEquals(shown, "11100000", "at most three letters, one mark and three digits: a name with a digit behind it is no short code")
 }
 
 /// The case of a message of this test.

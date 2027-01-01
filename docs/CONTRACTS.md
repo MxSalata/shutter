@@ -3969,7 +3969,7 @@ message can have a case of its failed delivery and one of the refusal.
 
 **The code.** `code` is the rule's, else the first ERR-3 (or ERR-1's code) that can be shown, since that field is the receiver's text and could hold a number or a name. It is one word with a digit or an underscore
 in it, has fewer than six digits whatever marks stand between them, and neither holds one of the case's own ids nor has its five digits in one, compared without marks. For a document's case (one with
-a document block, or an MDM), whose ids are kept apart, it is a code that one of the receiver's rules names, or one with one to three digits, as HL7's own have (the findings of a restricted document show no more either).
+a document block, or an MDM), whose ids are kept apart, it is a code that one of the receiver's rules names, or a short one: one to three digits, as HL7's own have, with at most three letters and one mark before them (the findings of a restricted document show no more either).
 
 **What was sent before** (`Shutter.Util.PatientSeen`), for the open messages. For `patient_not_found`: the newest A28, A31, A01, A04, A05 or A08 with the same number and authority sent to the
 receiver's `adt_items`, or to its own item when none is named; an accepted one goes before a failed one. For `merge_failed` and `demographics_mismatch`: the newest message the receiver took
@@ -3993,8 +3993,8 @@ read whole. A message with `none`, `failed`, a queued registration or one of the
 not_placed, notes}], waiting}`.
 
 **Findings.** At a receiver with it on, a refused ADT or SIU and an MDM^T02 also have the `findings` item that orders and results have (v1.51), with no OBX part. The words of a refusal on a
-feed come from the answer. For a document whose TXA-18 is restricted, or whose message can't be read any more, the reply keeps only MSA-1, MSA-2 when it is the message's own control id, a code
-and a place with no number of more than three digits, and a table of HL7's; `custody.words` says why, and that the words are in the Message Viewer. A model is given none of it.
+feed come from the answer. For a document whose TXA-18 is restricted, or whose message can't be read any more, the reply keeps only MSA-1, MSA-2 when it is the message's own control id, a short
+code, a place with no number of more than three digits, and a table of HL7's; `custody.words` says why, and that the words are in the Message Viewer. A model is given none of it.
 
 ### 21.6 Answers
 
@@ -4115,10 +4115,10 @@ stored in that very second counts as later, so a change is read twice rather tha
 ## Changes
 
 - v1.78, 1 January 2027: 5: a sign-out that the server did not confirm holds for every tab of the browser, until a sign-in, a sign-out
-  that succeeds or a `GET /me` that answers 401. 21.4, 21.6: the counts of a group with more than 200 messages are kept until it changes,
+  that succeeds or a `GET /me` that answers 401 `unauthenticated`. 21.4, 21.6: the counts of a group with more than 200 messages are kept until it changes,
   a receiver with more than 20,000 answers is counted at most once a minute, and "others were answered" stops at 1,000. 21.5: an open case
-  of the last seven days joins its cause's group when its message is refused later or its delivery is found late; a document's code of
-  one to three digits is shown without a rule. Every answer's words, IRIS's own in them too, are in English whatever the browser asks for.
+  of the last seven days joins its cause's group when its message is refused later or its delivery is found late; a document's short code
+  (one to three digits, at most three letters before them) is shown without a rule, and a restricted document's findings show no longer one. Every answer's words, IRIS's own in them too, are in English whatever the browser asks for.
 - v1.77, 30 December 2026: 11.1, 12: `watched_ok` and `credentials` are the same for every caller. Where a watched
   namespace has a database resource of its own, they come from what Shutter's production last read there, and so do the rows of
   `watched_namespaces` (`read_at`): whole for a namespace onboarded here, and without its production or what is wrong there for

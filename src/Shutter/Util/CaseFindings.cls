@@ -153,8 +153,8 @@ ClassMethod FieldOf(msg As EnsLib.HL7.Message, name As %String, field As %Intege
 }
 
 /// A reply with its codes and places alone, for a restricted document: every field of it is the receiver's text and could hold a number or
-/// a name. Kept are MSA-2 when it is the message's own control id, a code and a place with no number in them of more than three digits,
-/// and a table of HL7's.
+/// a name. Kept are MSA-2 when it is the message's own control id, a short code (RefusalCause.IsShort), a place with no number in it of
+/// more than three digits, and a table of HL7's.
 ClassMethod CodesOnly(reply As %DynamicObject, control As %String) As %DynamicObject [ Private ]
 {
     Set out = {"source": (reply.source), "msa1": "", "msa2": "", "msa3": "", "errors": [], "kind": "no_words", "quote": ""}
@@ -162,8 +162,8 @@ ClassMethod CodesOnly(reply As %DynamicObject, control As %String) As %DynamicOb
     If control '= "", $ZSTRIP(reply.msa2, "<>W") = $ZSTRIP(control, "<>W") Set out.msa2 = reply.msa2
     Set iter = reply.errors.%GetIterator()
     While iter.%GetNext(, .e) {
-        Set code = ##class(Shutter.Util.RefusalCause).CodeIn(e), digits = $LENGTH($ZSTRIP(code, "*E'N"))
-        Set:'##class(Shutter.Util.RefusalCause).IsCode(code)||(digits=0)||(digits>3) code = ""
+        Set code = ##class(Shutter.Util.RefusalCause).CodeIn(e)
+        Set:'##class(Shutter.Util.RefusalCause).IsShort(code) code = ""
         Set place = $SELECT($MATCH(e.location, "[A-Z][A-Z0-9]{2}\^[0-9]{1,3}([\^&~][0-9]{0,3}){0,4}"): e.location, 1: "")
         Do out.errors.%Push({"location": (place), "code": (code), "code_text": "", "table": ($SELECT($MATCH(e.table, "HL7[0-9]{4}"): e.table, 1: "")), "diagnostic": "", "user_message": ""})
         Set one = $SELECT(code = "": "", 1: "code " _ code) _ $SELECT(place = "": "", 1: $SELECT(code = "": "", 1: "; ") _ "at " _ place)

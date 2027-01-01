@@ -1283,7 +1283,7 @@ receiver's entry in the site profile asks for it, beside the `watch` it needs:
 
 1. **Start with no rules.** Every refusal from then on joins one group, which counts the codes the receiver gave. They show which rules to write. What
    was refused before the switch stays as it is, one case each. A code is shown when it is one word with a digit or an underscore in it and fewer than six
-   digits. Anything else in that field could be a patient's number or name, so take it from the case. Of a document, only codes that your rules name are shown.
+   digits. Anything else in that field could be a patient's number or name, so take it from the case. Of a document, only short codes and those that your rules name are shown (below).
 2. **Then write the rules.** The first that fits wins. `code` is the receiver's ERR-3, whole, or the code in an ERR-1 as HL7 before 2.5 has it. `phrase` is
    how MSA-3, ERR-7 or ERR-8 begins, in the same letters, up to the end of a word. With both given, both must fit. Shutter never searches the middle of a
    text, so take the words from a case and leave out the part that changes. A refusal the receiver's `duplicates` entry describes needs no rule.
@@ -1311,7 +1311,7 @@ the engine, only codes and places are shown: the receiver's words are in the Mes
   the refusal, for as long as its case is open and no older than seven days.
 - **Some refusals join no group:** one whose delivery Shutter can't find in the engine. It looks again every minute while the case is open, for seven days, and the Doctor counts those it
   has not found.
-- **A document's code** is shown when there are one to three digits in it, as on the document's case, or when one of your rules names it. Any other could hold a number of the patient's, so the group counts the message without a code.
+- **A document's code** is shown when it has one to three digits and at most three letters before them, as on the document's case, or when one of your rules names it. Any other could hold a name or a number of the patient's, so the group counts the message without a code.
 - **What it reads:** while there are messages to look at, and every ten minutes at most, up to 5,000 headers of those items, for about ten seconds at most, and of each
   message MSH-9 and the first fifty numbers of PID-3 and MRG-1. While refusals keep coming it waits for the rest of them, two minutes at most. Once a minute it also
   reads the headers and the event log rows of the messages whose open case is in no group, fifty of them every ten seconds at most. It takes no lock and

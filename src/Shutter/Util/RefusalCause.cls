@@ -460,8 +460,8 @@ ClassMethod CodeIn(e As %DynamicObject) As %String
 
 /// The refusal's code for the group: the rule's own when it has one, else the first the receiver gave that can be shown. ERR-3 is the
 /// receiver's text and could hold a name or a number: it must look like a code and be none of the case's own numbers. A document's case has
-/// no number to compare with, since those are kept apart from it, so of a document only a code that one of the rules names is shown, or one
-/// with no more than three digits, which is no patient's number: the document's own case shows such a code too (CaseFindings).
+/// no number to compare with, since those are kept apart from it, so of a document only a code that one of the rules names is shown, or a
+/// short one, which is neither a patient's number nor a name: the document's own case shows such a code too (CaseFindings).
 ClassMethod CodeOf(reply As %DynamicObject, rule As %DynamicObject, case As Shutter.Store.Case, rules As %DynamicArray) As %String [ Private ]
 {
     If $ISOBJECT(rule), rule.%Get("code") '= "" Quit rule.%Get("code")
@@ -486,12 +486,11 @@ ClassMethod IsCode(text As %String) As %Boolean
     Quit $LENGTH($ZSTRIP(text, "*E'N")) < 6
 }
 
-/// Whether it looks like a code and has one to three digits, as HL7's own have.
+/// Whether it is a short code: one to three digits, as HL7's own have, with at most three letters and one mark before them (E101, ERR-17).
+/// More letters could be a name.
 ClassMethod IsShort(text As %String) As %Boolean
 {
-    Quit:'..IsCode(text) 0
-    Set digits = $LENGTH($ZSTRIP(text, "*E'N"))
-    Quit (digits > 0) && (digits < 4)
+    Quit $MATCH(text, "[A-Za-z]{0,3}[_.:/-]?[0-9]{1,3}")
 }
 
 /// Whether a code holds one of the case's own numbers, or its five digits stand in one, whichever marks either is written with.
