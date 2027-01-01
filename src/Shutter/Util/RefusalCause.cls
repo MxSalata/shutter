@@ -206,14 +206,14 @@ ClassMethod Missed(ByRef on, now As %String, until As %Numeric) As %Status
         Set below = 999999999999999, begun = now
     }
     Set most = ..#OPEN, n = 0, since = ##class(Shutter.Util.AnswerIndex).Ago(now, ..#BACKDAYS * 86400), walked = +$GET(^Shutter.Group("mark", "causes", "case"))
-    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP ? ID, CaseId, Receiver, FailureOutcome FROM Shutter_Store.""Case"" WHERE ID < ? AND State IN ('blocked', 'escalated', 'awaiting_approval', 'grouped', 'failed') AND (Disposition IS NULL OR Disposition <> 'abandoned') AND FailureOutcome IN ('error', 'uncertain', 'rejected') AND OpenedAt > ? ORDER BY ID DESC", most, below, since)
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP ? ID, CaseId, Receiver, FailureOutcome, SourceNamespace, OriginHeaderId FROM Shutter_Store.""Case"" WHERE ID < ? AND State IN ('blocked', 'escalated', 'awaiting_approval', 'grouped', 'failed') AND (Disposition IS NULL OR Disposition <> 'abandoned') AND FailureOutcome IN ('error', 'uncertain', 'rejected') AND OpenedAt > ? ORDER BY ID DESC", most, below, since)
     If rs.%SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "Shutter's open cases could not be read: SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message)
-    While rs.%Next() { Set n = n + 1, cases(n) = $LISTBUILD(rs.%Get("ID"), rs.%Get("CaseId"), rs.%Get("Receiver"), rs.%Get("FailureOutcome")) }
+    While rs.%Next() { Set n = n + 1, cases(n) = $LISTBUILD(rs.%Get("ID"), rs.%Get("CaseId"), rs.%Get("Receiver"), rs.%Get("FailureOutcome"), rs.%Get("SourceNamespace"), rs.%Get("OriginHeaderId")) }
     Kill rs
     Set (looks, passed) = 0
     For i = 1:1:n {
         Set id = $LIST(cases(i), 1), name = $LIST(cases(i), 3), refused = ($LIST(cases(i), 4) = "rejected")
-        If (name '= "") && $DATA(on(name)) && (id <= walked) && '$DATA(^Shutter.Group("mark", "causes", "wait", id)) && '..IsGrouped($LIST(cases(i), 2)) {
+        If (name '= "") && $DATA(on(name)) && (id <= walked) && '$DATA(^Shutter.Group("mark", "causes", "wait", id)) && '..IsGrouped($LIST(cases(i), 2)) && '..IsPlaced($LIST(cases(i), 5), $LIST(cases(i), 6)) {
             If 'refused {
                 Set looks = looks + 1, sc = ..One(.on, id, 0, , 1)
             } ElseIf $DATA(^Shutter.Group("mark", "causes", "unplaced", name, id)) {
@@ -235,6 +235,17 @@ ClassMethod Missed(ByRef on, now As %String, until As %Numeric) As %Status
 ClassMethod IsGrouped(caseId As %String) As %Boolean [ Private ]
 {
     &sql(SELECT TOP 1 m.ID INTO :member FROM Shutter_Store.GroupMember m JOIN Shutter_Store.ProblemGroup g ON g.ID = m.GroupId WHERE m.CaseId = :caseId AND g.Kind = 'cause')
+    If SQLCODE < 0 $$$ThrowStatus($$$ERROR($$$GeneralError, "The groups could not be read: SQLCODE " _ SQLCODE))
+    Quit SQLCODE = 0
+}
+
+/// Whether the message itself has its place in one already, by another case: a receiver that answers on a feed can have a case of the failed
+/// delivery and one of the refusal.
+ClassMethod IsPlaced(ns As %String, header As %String) As %Boolean [ Private ]
+{
+    Quit:header="" 0
+    Set space = $SELECT(ns = "": $NAMESPACE, 1: $ZCONVERT(ns, "U"))
+    &sql(SELECT TOP 1 m.ID INTO :member FROM Shutter_Store.GroupMember m JOIN Shutter_Store.ProblemGroup g ON g.ID = m.GroupId WHERE m.Namespace = :space AND m.HeaderId = :header AND g.Kind = 'cause')
     If SQLCODE < 0 $$$ThrowStatus($$$ERROR($$$GeneralError, "The groups could not be read: SQLCODE " _ SQLCODE))
     Quit SQLCODE = 0
 }
@@ -309,6 +320,7 @@ ClassMethod One(ByRef on, id As %String, last As %Boolean, Output again As %Bool
             If 'last { Set again = 1 } Else { Set ^Shutter.Group("mark", "causes", "unplaced", r.name, id) = "" }
             Quit
         }
+        If (later || $DATA(^Shutter.Group("mark", "causes", "unplaced", r.name, id))) && ..IsPlaced(ns, header) Kill ^Shutter.Group("mark", "causes", "unplaced", r.name, id) Quit
         If later {
             If '..RefusedSince(ns, header, .reply, .fed, .at) Quit
             If ##class(Shutter.Util.Time).MillisBetween($LISTGET(from, 2), at) '> 0 Quit

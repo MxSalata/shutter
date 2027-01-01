@@ -3964,7 +3964,8 @@ escalated, awaiting an approval, grouped or failed) and are in no `cause` group,
 - **Its outcome became `rejected` after the walk had passed it**, as where the site's own report replaces an alert's words. It is looked at like a new one.
 - **Its delivery wasn't found within two minutes.** It is looked for again while the case is open. The Doctor's `not_placed` counts the open ones only.
 
-A message whose group a person has closed is not put in another.
+A message that has its place in such a group, by this case or by another case of it, is not put in a second one, also once a person has closed the group: where a receiver answers on a feed, a
+message can have a case of its failed delivery and one of the refusal.
 
 **The code.** `code` is the rule's, else the first ERR-3 (or ERR-1's code) that can be shown, since that field is the receiver's text and could hold a number or a name. It is one word with a digit or an underscore
 in it, has fewer than six digits whatever marks stand between them, and neither holds one of the case's own ids nor has its five digits in one, compared without marks. For a document's case (one with

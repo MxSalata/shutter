@@ -322,6 +322,13 @@ Method TestRefusedLaterOnAFeed()
     Do $$$AssertEquals(..Members(..Group("lab-code")), "no group", "not answered yet")
     Do ..AnswerTo(c, "MSA|AE|F1" _ $CHAR(13) _ "ERR||OBR^1|103^Table value not found^HL70357|E", 100), ..Poll(121, profile)
     Do $$$AssertEquals(..Members(..Group("lab-code")), c.CaseId _ "|103", "its answer names the code")
+    // The refusal can have a case of its own beside that of the failure: the message has one place, and none again once its group is closed.
+    Set first = ..Unanswered("F3", 130), second = ..NewCase(first.OriginHeaderId, "F3", 131, {"FailureReasonCode": "ack_AE", "FailureText": "The receiver's acknowledgement feed answered AE to the message F3"})
+    Do ..Status(first.OriginHeaderId, 9), ..AnswerTo(first, "MSA|AE|F3" _ $CHAR(13) _ "ERR||OBR^1|103^Table value not found^HL70357|E", 131), ..Poll(140, profile), ..Poll(190, profile)
+    Do $$$AssertEquals(..Members(..Group("lab-code")), c.CaseId _ "|103," _ second.CaseId _ "|103", "the message is there once, by the case of its refusal")
+    Set g = ..Group("lab-code")
+    Do ##class(Shutter.Store.Group).Close(g.%Id(), g.Version, "table mended", "A. Smith"), ..Poll(260, profile), ..Poll(330, profile)
+    Do $$$AssertEquals(..Members(..Group("lab-code")), "no group", "and the case of the failure puts it in no second group")
 }
 
 /// A case whose outcome is put right after the walk has passed it: the site's own report of the failure replaces the alert's words.

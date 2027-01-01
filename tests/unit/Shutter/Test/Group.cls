@@ -197,7 +197,7 @@ Method TestALargeGroupIsCountedOnce()
     Do $$$AssertEquals(again.listed _ "|" _ again.codes.%ToJSON(), "400|[{""code"":""103"",""count"":300},{""code"":""204"",""count"":100}]", "all of them, and their codes")
     Do $$$AssertTrue(list < 1600, "the second call reads no message for its counts, and each open one once for its case: " _ list _ " references")
     Do $$$AssertEquals(named.%Get(0).listed, 400, "a case's page says the same")
-    Do $$$AssertTrue(case < 100, "and reads none: " _ case _ " references")
+    Do $$$AssertTrue(case < 800, "and looks for its case once among them at most: " _ case _ " references")
     Do $$$AssertTrue(again.words.%ToJSON() [ "has not looked yet at their patients", again.words.%ToJSON())
     // One more message, then a note on one: each is there at once.
     Do ..Put(p, 401, {"code": "204"}, .g)

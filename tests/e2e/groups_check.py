@@ -314,7 +314,7 @@ def play(rig, a):
         raise RigBroken("the two receivers did not go away")
     was = {item: {k: g["openCount"] for k, g in groups(item).items()} for item in unheard}
     rig.send(ADT, registration("A28", unheard["ADT to Lab"], "PATN94"), "unheard")
-    rig.send(FED, order(unheard["Fed Out"], "PATN95"), "unheard fed")
+    rig.send(FED, order(unheard["Fed Out"], "PATN95"), "unheard-fed")
     first = {}
     for item, control in unheard.items():
         check(f"{item}: it has the case of that failure", bool(case_of(control, "escalated").get("caseId")), cases().get(control))
@@ -332,7 +332,8 @@ def play(rig, a):
     for item, rule in (("ADT to Lab", ""), ("Fed Out", "lab-code")):
         check(f"{item}: its case joins the group", until(lambda: unheard[item] in members(groups(item)[rule]["id"]), 150, 1), (groups(item), cases().get(unheard[item])))
         m = members(groups(item)[rule]["id"]).get(unheard[item], {})
-        check("by the delivery's own header, with its case and code", (m.get("headerId"), m.get("caseId"), m.get("code")) == (first[item]["id"], cases()[unheard[item]]["caseId"], "207" if rule == "" else "103"), m)
+        own = [c["caseId"] for c in a.get("/cases?limit=500")[1]["items"] if c.get("sourceMessageId") == unheard[item]]
+        check("by the delivery's own header, with a case of its own and the code", (m.get("headerId"), m.get("code")) == (first[item]["id"], "207" if rule == "" else "103") and m.get("caseId") in own, (m, own))
     print(f"   in {time.time() - began:.0f} s")
 
     step("What it keeps and what it says")
