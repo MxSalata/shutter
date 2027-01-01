@@ -22140,6 +22140,7 @@
                 },
                 "types": {
                   "type": "array",
+                  "description": "Counted once a minute at most for a receiver with more than 20,000 messages followed.",
                   "items": {
                     "type": "object",
                     "properties": {

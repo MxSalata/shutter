@@ -135,14 +135,44 @@ Method Delivery(body As %String, status As %Integer, second As %Numeric, item As
     Quit h.%Id()
 }
 
-/// A row of the engine's log for a delivery, as the stock operation words a refusal.
-Method LogRow(headerId As %String, reply As %String)
+/// A row of the engine's log for a delivery, as the stock operation words a refusal. lead: the words before the reply, for another failure.
+Method LogRow(headerId As %String, reply As %String, second As %Numeric = 0, lead As %String = "ERROR <Ens>ErrGeneral: Received NACK response ")
 {
-    Set row = ##class(Ens.Util.Log).%New()
-    Set row.Type = 2, row.Text = "ERROR <Ens>ErrGeneral: Received NACK response " _ reply, row.SessionId = headerId, row.MessageId = headerId
-    Set row.ConfigName = ..Item(), row.TimeLogged = ..Engine(..At(0)), row.SourceClass = "EnsLib.HL7.Operation.TCPOperation", row.SourceMethod = "OnMessage"
+    Set row = ##class(Ens.Util.Log).%New(), header = ##class(Ens.MessageHeader).%OpenId(headerId)
+    Set row.Type = 2, row.Text = lead _ reply, row.SessionId = $SELECT($ISOBJECT(header): header.SessionId, 1: headerId), row.MessageId = headerId
+    Set row.ConfigName = ..Item(), row.TimeLogged = ..Engine(..At(second)), row.SourceClass = "EnsLib.HL7.Operation.TCPOperation", row.SourceMethod = "OnMessage"
     Do row.%Save()
     Set i%Made("Ens.Util.Log", row.%Id()) = ""
+}
+
+/// The same message sent to the item again, as the Message Viewer's Resend makes it: a header of its own in the same session.
+Method Again(headerId As %String, status As %Integer, second As %Numeric) As %String
+{
+    Set first = ##class(Ens.MessageHeader).%OpenId(headerId), id = ..Delivery(first.MessageBodyId, status, second)
+    Set h = ##class(Ens.MessageHeader).%OpenId(id)
+    Set h.SessionId = first.SessionId, h.Resent = 1, h.Description = "Resent " _ headerId
+    Do h.%Save()
+    Quit id
+}
+
+/// The engine's status of a delivery from now on.
+ClassMethod Status(headerId As %String, status As %Integer)
+{
+    Set h = ##class(Ens.MessageHeader).%OpenId(headerId)
+    Set h.Status = status
+    Do h.%Save()
+}
+
+/// A message whose first delivery met no answer: its case is of that failure. Its log says so at that second.
+Method Unanswered(control As %String, second As %Numeric = 0, over As %DynamicObject = {{}}) As Shutter.Store.Case
+{
+    Set header = ..Delivery(..Body("ORM^O01^ORM_O01", control), 8, second)
+    Do ..LogRow(header, "", second, "ERROR <Ens>ErrFailureTimeout: FailureTimeout of 15 seconds exceeded")
+    Set c = ..NewCase(header, control, second, {"FailureKind": "uncertain_outcome", "FailureOutcome": "uncertain", "FailureText": "FailureTimeout of 15 seconds exceeded"})
+    Set iter = over.%GetIterator()
+    While iter.%GetNext(.k, .v) { Set $PROPERTY(c, k) = v }
+    Do c.%Save()
+    Quit c
 }
 
 /// Shutter's case of a delivery. over's keys are properties of it.

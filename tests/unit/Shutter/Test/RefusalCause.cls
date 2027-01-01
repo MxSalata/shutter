@@ -184,7 +184,7 @@ Method TestNotRecognised()
     Set g = ..Group("")
     If '$$$AssertTrue($ISOBJECT(g), "one group for them all") Quit
     Do $$$AssertEquals(g.OpenCount _ "|" _ g.Cause _ "|" _ g.Label _ "|" _ g.CallLine, "5|||Lab duty desk", "with no cause, and the receiver's own call")
-    Do $$$AssertEquals(##class(Shutter.API.Groups).Codes(g.%Id()).%ToJSON(), "[{""code"":""207"",""count"":3},{""code"":null,""count"":1},{""code"":""101"",""count"":1}]", "its codes")
+    Do $$$AssertEquals(##class(Shutter.Store.Group).CodesOf(g.%Id()).%ToJSON(), "[{""code"":""207"",""count"":3},{""code"":null,""count"":1},{""code"":""101"",""count"":1}]", "its codes")
     Do $$$AssertTrue(..CardOf(g) [ (..Receiver _ " refused 5 messages, and no rule of the site's names the cause."), ..CardOf(g))
 }
 
@@ -214,14 +214,14 @@ Method TestRefusedOnAFeed()
 }
 
 /// The answer to a case's message, as the index keeps it.
-Method AnswerTo(c As Shutter.Store.Case, segments As %String)
+Method AnswerTo(c As Shutter.Store.Case, segments As %String, second As %Numeric = 5)
 {
     Set msg = ##class(EnsLib.HL7.Message).ImportFromString("MSH|^~\&|LAB|HOSP|OCS|HOSP|20261105000000||ACK|K1|P|2.5.1" _ $CHAR(13) _ segments _ $CHAR(13))
     Do msg.%Save()
     Set i%Made("EnsLib.HL7.Message", msg.%Id()) = ""
     Set s = ##class(Shutter.Store.SentMessage).%New()
     Set s.Receiver = ..Receiver, s.Namespace = $NAMESPACE, s.HeaderId = c.OriginHeaderId, s.ControlId = c.SourceMessageId, s.State = "refused"
-    Set s.AnswerHeaderId = ..Delivery(msg.%Id(), 9, 5, "UT Answers")
+    Set s.AnswerHeaderId = ..Delivery(msg.%Id(), 9, second, "UT Answers"), s.AnsweredAt = ..At(second)
     Do s.%Save()
 }
 
@@ -245,6 +245,115 @@ Method TestDeliveryNotFound()
     Do $$$AssertEquals(..Members(..Group("lab-code")), next.CaseId _ "|103", "only the one whose delivery is known")
     Set doctor = $CLASSMETHOD(..#CAUSES, "Doctor", ..Profile())
     Do $$$AssertTrue(doctor.%ToJSON() [ """not_placed"":1", "counted: " _ doctor.%ToJSON())
+}
+
+/// The delivery of a case that was given up is looked for again every minute while the case is open: the engine's namespace may be back.
+Method TestDeliveryFoundLater()
+{
+    Do ..Poll(0, , 1)
+    Set header = ..Delivery(..Body("ORM^O01^ORM_O01", "L1"), 8, 1)
+    Do ..LogRow(header, "MSA|AE|L1| ERR|||103^x")
+    Set late = ..NewCase("999999999", "L1", 1), never = ..NewCase("999999998", "L2", 2)
+    Do ..Poll(60), ..Poll(200), ..Poll(270)
+    Do $$$AssertEquals(..NotPlaced() _ "|" _ ..Members(..Group("lab-code")) _ "|" _ ..Members(..Group("")), "2|no group|no group", "neither is in a group, and both are counted")
+    Set late.OriginHeaderId = header
+    Do late.%Save(), ..Poll(331)
+    Do $$$AssertEquals(..Members(..Group("lab-code")) _ "|" _ ..NotPlaced(), late.CaseId _ "|103|1", "the one that is found joins its group")
+    Set never.State = "resolved"
+    Do never.%Save(), ..Poll(400)
+    Do $$$AssertEquals(..NotPlaced(), 0, "and one whose case is closed is counted no more")
+    // 1.6.1 kept a number where the cases stand now.
+    Set ^Shutter.Group("mark", "causes", "unplaced", ..Receiver) = 7
+    Do ..Poll(410)
+    Do $$$AssertEquals(..NotPlaced(), 0, "an old number says nothing")
+}
+
+/// How many refusals the Doctor says are in no group since their delivery wasn't found.
+Method NotPlaced() As %Integer
+{
+    Quit $CLASSMETHOD(..#CAUSES, "Doctor", ..Profile()).receivers.%Get(0)."not_placed"
+}
+
+/// A case opened for another failure joins its group once the receiver refuses the message: the same header sent again, or a copy of it.
+Method TestRefusedLater()
+{
+    Set old = ..Unanswered("R0", -600)
+    Do ..Poll(0, , 1)
+    Set same = ..Unanswered("R1", 1), copy = ..Unanswered("R2", 2), other = ..Unanswered("R3", 3, {"Event": "T02", "PatientId": ""})
+    Do ..Poll(60)
+    Do $$$AssertEquals(..Members(..Group("lab-code")), "no group", "no answer is no refusal")
+    Do ..LogRow(same.OriginHeaderId, "MSA|AE|R1| ERR|||103^x", 100), ..LogRow(..Again(copy.OriginHeaderId, 5, 101), "MSA|AR|R2| ERR|||103^x", 101)
+    Do ..LogRow(other.OriginHeaderId, "MSA|AE|R3| ERR|||207^x", 102), ..LogRow(old.OriginHeaderId, "MSA|AE|R0| ERR|||103^x", 103)
+    Do ..Poll(110)
+    Do $$$AssertEquals(..Members(..Group("lab-code")), "no group", "it looks once a minute")
+    Do ..Poll(121)
+    Do $$$AssertEquals(..Members(..Group("lab-code")), copy.CaseId _ "|103," _ same.CaseId _ "|103," _ old.CaseId _ "|103", "each is there, the one from before the switch too: it was refused after it")
+    Do $$$AssertEquals(..Members(..Group("")), other.CaseId _ "|207", "and a document that no rule names, with its code")
+    Set m = ..MemberOf(copy)
+    Do $$$AssertEquals(m.HeaderId _ "|" _ m.At, copy.OriginHeaderId _ "|" _ $EXTRACT(..At(101), 1, 19) _ "Z", "by the delivery's own header, at the time of the refusal")
+    // Once: not after a person has closed the group either.
+    Set g = ..Group("lab-code")
+    Do ##class(Shutter.Store.Group).Close(g.%Id(), g.Version, "table mended", "A. Smith"), ..Poll(190), ..Poll(260)
+    Do $$$AssertEquals(..Members(..Group("lab-code")), "no group", "and it is not put in a second one")
+}
+
+/// Where the last word on a message is no refusal, or can't be known, its case stays out.
+Method TestNotRefusedLater()
+{
+    Do ..Unanswered("N0", -600), ..LogRow(..Unanswered("N1", -600).OriginHeaderId, "MSA|AE|N1| ERR|||103^x", -500), ..Poll(0, , 1)
+    For i = 2:1:7 { Set c(i) = ..Unanswered("N" _ i, i), h = c(i).OriginHeaderId Do ..LogRow(h, "MSA|AE|N" _ i _ "| ERR|||103^x", 20) }
+    Do ..Again(c(2).OriginHeaderId, 9, 30), ..Again(c(3).OriginHeaderId, 1, 30), ..Status(c(4).OriginHeaderId, 9), ..Status(c(5).OriginHeaderId, 1)
+    Do ..LogRow(c(6).OriginHeaderId, "", 31, "ERROR <Ens>ErrFailureTimeout: FailureTimeout of 15 seconds exceeded")
+    Set c(7).State = "resolved"
+    Do c(7).%Save(), ..Poll(60), ..Poll(121)
+    Do $$$AssertEquals(..Members(..Group("lab-code")), "no group", "refused before the switch; a copy was taken; a copy waits; taken itself; sent again now; no answer since; its case is closed")
+    Do ..Status(c(5).OriginHeaderId, 8), ..Poll(182)
+    Do $$$AssertEquals(..Members(..Group("lab-code")), c(5).CaseId _ "|103", "the one that was sent again, once the engine has ended it")
+}
+
+/// On a feed of its own the answer refuses what the engine has completed. Such a message whose delivery had failed before has the case of
+/// that failure.
+Method TestRefusedLaterOnAFeed()
+{
+    Set profile = ..Profile({"app_ack": {"mode": "measure", "feed": "UT Answers"}})
+    Do ..Poll(0, profile, 1)
+    Set c = ..Unanswered("F1", 1), silent = ..Unanswered("F2", 2)
+    Do ..Status(c.OriginHeaderId, 9), ..Status(silent.OriginHeaderId, 9), ..Poll(60, profile)
+    Do $$$AssertEquals(..Members(..Group("lab-code")), "no group", "not answered yet")
+    Do ..AnswerTo(c, "MSA|AE|F1" _ $CHAR(13) _ "ERR||OBR^1|103^Table value not found^HL70357|E", 100), ..Poll(121, profile)
+    Do $$$AssertEquals(..Members(..Group("lab-code")), c.CaseId _ "|103", "its answer names the code")
+    // The refusal can have a case of its own beside that of the failure: the message has one place, and none again once its group is closed.
+    Set first = ..Unanswered("F3", 130), second = ..NewCase(first.OriginHeaderId, "F3", 131, {"FailureReasonCode": "ack_AE", "FailureText": "The receiver's acknowledgement feed answered AE to the message F3"})
+    Do ..Status(first.OriginHeaderId, 9), ..AnswerTo(first, "MSA|AE|F3" _ $CHAR(13) _ "ERR||OBR^1|103^Table value not found^HL70357|E", 131), ..Poll(140, profile), ..Poll(190, profile)
+    Do $$$AssertEquals(..Members(..Group("lab-code")), c.CaseId _ "|103," _ second.CaseId _ "|103", "the message is there once, by the case of its refusal")
+    Set g = ..Group("lab-code")
+    Do ##class(Shutter.Store.Group).Close(g.%Id(), g.Version, "table mended", "A. Smith"), ..Poll(260, profile), ..Poll(330, profile)
+    Do $$$AssertEquals(..Members(..Group("lab-code")), "no group", "and the case of the failure puts it in no second group")
+}
+
+/// A case whose outcome is put right after the walk has passed it: the site's own report of the failure replaces the alert's words.
+Method TestOutcomePutRight()
+{
+    Do ..Poll(0, , 1)
+    Set c = ..Refused("T1", "MSA|AE|T1| ERR|||103^x", 1, {"FailureOutcome": "error"})
+    Do ..Poll(60)
+    Set c.FailureOutcome = "rejected"
+    Do c.%Save(), ..Poll(121), ..Poll(131)
+    Do $$$AssertEquals(..Members(..Group("lab-code")), c.CaseId _ "|103", "it has its place")
+}
+
+/// A great many open cases are gone over in turn, so many a poll, and a round that is over waits for the next minute.
+Method TestManyOpenCases()
+{
+    Do ..Poll(0, , 1)
+    For i = 1:1:120 { Set c = ..Unanswered("G" _ i, 1) Do ..LogRow(c.OriginHeaderId, "MSA|AE|G" _ i _ "| ERR|||103^x", 2) }
+    For second = 60, 70, 80, 90 {
+        Do ..Poll(second)
+        Set g = ..Group("lab-code")
+        If $ISOBJECT(g) Do g.%Reload()
+        Set seen = $GET(seen) _ $SELECT($ISOBJECT(g): +g.OpenCount, 1: 0) _ " "
+    }
+    Do $$$AssertEquals(seen, "50 100 120 120 ", "fifty a poll, the newest first")
 }
 
 /// Design 5.2: after a close the next refusal with the cause opens a new group, which names the closed one.
@@ -303,7 +412,7 @@ Method TestOnlyCodesAreKept()
     Do ..Refused("K1", "MSA|AE|K1| ERR|||No patient UTNAME ALPHA^x", 1, over), ..Refused("K2", "MSA|AE|K2| ERR|||UT4711^x", 2, over)
     Do ..Refused("K3", "MSA|AE|K3| ERR|||9990000177^x", 3, over), ..Refused("K4", "MSA|AE|K4| ERR|||E-207.b^x", 4, over), ..Refused("K5", "MSA|AE|K5| ERR|||V00815^x", 5, over)
     Do ..Poll(60)
-    Do $$$AssertEquals(##class(Shutter.API.Groups).Codes($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":4},{""code"":""E-207.b"",""count"":1}]", "one code, and four that are none")
+    Do $$$AssertEquals(##class(Shutter.Store.Group).CodesOf($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":4},{""code"":""E-207.b"",""count"":1}]", "one code, and four that are none")
 }
 
 /// What only looks like a code: a number or a date with marks in it, and a name. A word is taken for one when it has a digit or an
@@ -325,19 +434,31 @@ Method TestOwnNumbersWithOtherMarks()
     For code = "UT4711", "ut.47.11", "X:UT-4711", "58123", "V00815", "v-00815" { Do ..Refused("O" _ $INCREMENT(n), "MSA|AE|O" _ n _ "| ERR|||" _ code _ "^x", n, over) }
     Do ..Refused("O7", "MSA|AE|O7| ERR|||581^x", 7, over)
     Do ..Poll(60)
-    Do $$$AssertEquals(##class(Shutter.API.Groups).Codes($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":6},{""code"":""581"",""count"":1}]", "one code, and six that are the patient's")
+    Do $$$AssertEquals(##class(Shutter.Store.Group).CodesOf($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":6},{""code"":""581"",""count"":1}]", "one code, and six that are the patient's")
 }
 
 /// A document's case has no number of its patient's to compare with, since those are kept apart for those who may see them: only a code
-/// that one of the receiver's rules names is kept.
+/// that one of the receiver's rules names is kept, or a short one, as HL7's own are, which its case shows too.
 Method TestCodesOfADocument()
 {
     Do ..Poll(0, , 1)
     Do ..Refused("P1", "MSA|AE|P1| ERR|||47110^x", 1, {"Event": "T02", "PatientId": ""}), ..Refused("P2", "MSA|AE|P2| ERR|||47110^x", 2, {"DocumentJSON": "{}", "PatientId": ""})
     Do ..Refused("P3", "MSA|AE|P3|Other words ERR|||47110^x ERR|||204^x", 3, {"Event": "T02", "PatientId": ""}), ..Refused("P4", "MSA|AE|P4| ERR|||103^x", 4, {"Event": "T02", "PatientId": ""})
     Do ..Poll(60)
-    Do $$$AssertEquals(##class(Shutter.API.Groups).Codes($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":2},{""code"":""204"",""count"":1}]", "a code in no rule is not kept, one in a rule that doesn't fit is")
+    Do $$$AssertEquals(##class(Shutter.Store.Group).CodesOf($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":2},{""code"":""204"",""count"":1}]", "a code in no rule is not kept, one in a rule that doesn't fit is")
     Do $$$AssertEquals($PIECE(..Members(..Group("lab-code")), "|", 2), "103", "and the code of the rule that fits")
+    Do ..Refused("P5", "MSA|AE|P5| ERR|||207^x", 61, {"Event": "T02", "PatientId": ""}), ..Refused("P6", "MSA|AE|P6| ERR|||SMITH^x", 62, {"DocumentJSON": "{}", "PatientId": ""})
+    Do ..Refused("P7", "MSA|AE|P7| ERR|||4711^x", 63, {"Event": "T02", "PatientId": ""}), ..Poll(100)
+    Do $$$AssertEquals($PIECE(..Members(..Group("")), ",", 4, 6), ..CaseIdOf("P5") _ "|207," _ ..CaseIdOf("P6") _ "|," _ ..CaseIdOf("P7") _ "|", "a short code is shown with no rule for it, a name and a longer number are not")
+}
+
+/// The case of a message of this test.
+ClassMethod CaseIdOf(control As %String) As %String
+{
+    Set like = "C-UTR-" _ $JOB _ "-%", id = ""
+    &sql(SELECT MAX(ID) INTO :row FROM Shutter_Store."Case" WHERE SourceMessageId = :control AND CaseId LIKE :like)
+    &sql(SELECT CaseId INTO :id FROM Shutter_Store."Case" WHERE ID = :row)
+    Quit id
 }
 
 /// Design 5.2 and 5.4: what the card says first, since when it counts, and the sentence on merges that wait at the receiver, which is

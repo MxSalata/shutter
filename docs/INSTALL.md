@@ -1281,10 +1281,14 @@ and what the engine holds, as orders and results do. A model is given none of th
 the engine, only codes and places are shown: the receiver's words are in the Message Viewer.
 
 - **On a feed of its own** (9.9) the receiver's words are in the answer, so `app_ack` must be at least `measure`. Else those refusals join the group with no cause.
-- **Some refusals join no group:** one on a case that was first opened for another failure, and one whose delivery Shutter could not find in the engine within
-  two minutes. The Doctor counts the second kind.
+- **A refusal that comes later joins too:** a message that got no answer or no connection at first, and is refused when it is sent again, joins its group within about a minute of
+  the refusal, for as long as its case is open and no older than seven days.
+- **Some refusals join no group:** one whose delivery Shutter can't find in the engine. It looks again every minute while the case is open, for seven days, and the Doctor counts those it
+  has not found.
+- **A document's code** is shown when it has three digits at most or one of your rules names it. Any other could hold a number of the patient's, so the group counts the message without a code.
 - **What it reads:** while there are messages to look at, and every ten minutes at most, up to 5,000 headers of those items, for about ten seconds at most, and of each
-  message MSH-9 and the first fifty numbers of PID-3 and MRG-1. While refusals keep coming it waits for the rest of them, two minutes at most. It takes no lock and
+  message MSH-9 and the first fifty numbers of PID-3 and MRG-1. While refusals keep coming it waits for the rest of them, two minutes at most. Once a minute it also
+  reads the headers and the event log rows of the messages whose open case is in no group, fifty of them every ten seconds at most. It takes no lock and
   writes nothing in your namespace. The numbers are compared and not kept: a group holds your rule's label, a code, header and case numbers, and times.
 
 ## 10. What a watched namespace does not get

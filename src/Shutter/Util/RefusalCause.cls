@@ -1,7 +1,8 @@
 /// One group for each cause of a receiver's refusals (CONTRACTS 21.5). A site names its causes in the receiver's refusal_causes: rules
 /// of a code, a phrase or both. Group Watch calls Poll every ten seconds while a receiver has it on. It walks Shutter's cases by
 /// row id from the newest one there was when the switch went on, reads the receiver's own words for each refusal, and puts the case
-/// in the open group of the first rule that fits, or in the receiver's one group for refusals no rule names. Then it has the messages'
+/// in the open group of the first rule that fits, or in the receiver's one group for refusals no rule names. Every minute it goes over the
+/// open cases that are in none of these groups, for a refusal that came after the walk had passed (Missed). Then it has the messages'
 /// patients looked at (Shutter.Util.PatientSeen).
 ///
 /// The receiver's words are compared with the site's, field by field, never searched, never run, and never kept: a group holds the
@@ -10,7 +11,8 @@
 ///
 /// Its marks are in ^Shutter.Group("mark", "causes"): "case", the last case walked; "receiver", name, its newest case when its switch
 /// went on, and when; "wait", a case whose delivery or answer isn't there yet; "unread", a group's refusals whose words were never
-/// found; "unplaced", a receiver's refusals whose delivery was never found; "seen" (PatientSeen).
+/// found; "unplaced", a receiver's refusals whose delivery wasn't found yet, by their case; "round", how far Missed is and when it began;
+/// "seen" (PatientSeen).
 Class Shutter.Util.RefusalCause [ Abstract ]
 {
 
@@ -24,6 +26,16 @@ Parameter LAG = 5;
 
 /// How long a case waits for its delivery to be found or its answer to be read.
 Parameter WAITSECONDS = 120;
+
+/// Missed: the seconds from the start of a round to the next one's, how many open cases a poll goes over and how many of them it looks
+/// up in the engine, and how many days after it was opened a case is looked at.
+Parameter ROUNDSECONDS = 60;
+
+Parameter OPEN = 1000;
+
+Parameter LOOKS = 50;
+
+Parameter BACKDAYS = 7;
 
 /// Seconds a poll takes at most, but for the case it is in; the waiting cases have half of them.
 Parameter BUDGET = 5;
@@ -60,6 +72,7 @@ ClassMethod Poll(profile As %DynamicObject = "", now As %String = "", fresh As %
     // Nothing can be written: the walk would only wait for the same lock.
     If $$$ISERR(sc) Quit sc
     Set sc = ..Walk(.on, now, begun + ..#BUDGET)
+    If $$$ISOK(sc) Set sc = ..Missed(.on, now, begun + ..#BUDGET)
     Set seen = ##class(Shutter.Util.PatientSeen).Poll(list, now)
     Quit $SELECT($$$ISERR(sc) && $$$ISERR(seen): $$$ADDSC(sc, seen), $$$ISERR(seen): seen, 1: sc)
 }
@@ -110,7 +123,9 @@ ClassMethod Begin(list As %DynamicArray, now As %String) As %Status
         Set name = ""
         For {
             Set name = $ORDER(^Shutter.Group("mark", "causes", kind, name)) Quit:name=""
-            Kill:'$DATA(on(name)) ^Shutter.Group("mark", "causes", kind, name)
+            If '$DATA(on(name)) Kill ^Shutter.Group("mark", "causes", kind, name) Continue
+            // 1.6.1 and before kept a number here and not the cases: Missed finds those that are still open.
+            If kind = "unplaced" ZKill ^Shutter.Group("mark", "causes", kind, name)
         }
     }
     // A group that was purged.
@@ -178,54 +193,171 @@ ClassMethod Waiting(ByRef on, now As %String, until As %Numeric) As %Status
     Quit sc
 }
 
+/// The open cases of the last BACKDAYS that are in no group of a cause, from the newest to the oldest and round again. The walk passes a case once,
+/// so it misses the one that was opened for another failure and whose message the receiver has refused since, the one whose outcome was
+/// put right to a refusal later, and the one whose delivery wasn't found in time. A case that still moves waits for a later round.
+ClassMethod Missed(ByRef on, now As %String, until As %Numeric) As %Status
+{
+    Set round = $GET(^Shutter.Group("mark", "causes", "round")), below = $LISTGET(round, 1), begun = $LISTGET(round, 2), sc = $$$OK
+    If below = "" {
+        Set age = ##class(Shutter.Util.Time).MillisBetween(begun, now)
+        If (age '= "") && (age >= 0) && (age < (..#ROUNDSECONDS * 1000)) Quit sc
+        Do ..DropFinished()
+        Set below = 999999999999999, begun = now
+    }
+    Set most = ..#OPEN, n = 0, since = ##class(Shutter.Util.AnswerIndex).Ago(now, ..#BACKDAYS * 86400), walked = +$GET(^Shutter.Group("mark", "causes", "case"))
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP ? ID, CaseId, Receiver, FailureOutcome, SourceNamespace, OriginHeaderId FROM Shutter_Store.""Case"" WHERE ID < ? AND State IN ('blocked', 'escalated', 'awaiting_approval', 'grouped', 'failed') AND (Disposition IS NULL OR Disposition <> 'abandoned') AND FailureOutcome IN ('error', 'uncertain', 'rejected') AND OpenedAt > ? ORDER BY ID DESC", most, below, since)
+    If rs.%SQLCODE < 0 Quit $$$ERROR($$$GeneralError, "Shutter's open cases could not be read: SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message)
+    While rs.%Next() { Set n = n + 1, cases(n) = $LISTBUILD(rs.%Get("ID"), rs.%Get("CaseId"), rs.%Get("Receiver"), rs.%Get("FailureOutcome"), rs.%Get("SourceNamespace"), rs.%Get("OriginHeaderId")) }
+    Kill rs
+    Set (looks, passed) = 0
+    For i = 1:1:n {
+        Set id = $LIST(cases(i), 1), name = $LIST(cases(i), 3), refused = ($LIST(cases(i), 4) = "rejected")
+        If (name '= "") && $DATA(on(name)) && (id <= walked) && '$DATA(^Shutter.Group("mark", "causes", "wait", id)) && '..IsGrouped($LIST(cases(i), 2)) && '..IsPlaced($LIST(cases(i), 5), $LIST(cases(i), 6)) {
+            If 'refused {
+                Set looks = looks + 1, sc = ..One(.on, id, 0, , 1)
+            } ElseIf $DATA(^Shutter.Group("mark", "causes", "unplaced", name, id)) {
+                Set looks = looks + 1, sc = ..One(.on, id, 1)
+            } ElseIf id > $LISTGET($GET(^Shutter.Group("mark", "causes", "receiver", name)), 1) {
+                Do ..Later(id, now)
+            }
+            Quit:$$$ISERR(sc)
+        }
+        Set below = id, passed = i
+        Quit:(looks'<..#LOOKS)||($ZHOROLOG>until)
+    }
+    Set:(passed=n)&&(n<most) below = ""
+    Set ^Shutter.Group("mark", "causes", "round") = $LISTBUILD(below, begun)
+    Quit sc
+}
+
+/// Whether a case has its place in a group of a cause already, open or closed.
+ClassMethod IsGrouped(caseId As %String) As %Boolean [ Private ]
+{
+    &sql(SELECT TOP 1 m.ID INTO :member FROM Shutter_Store.GroupMember m JOIN Shutter_Store.ProblemGroup g ON g.ID = m.GroupId WHERE m.CaseId = :caseId AND g.Kind = 'cause')
+    If SQLCODE < 0 $$$ThrowStatus($$$ERROR($$$GeneralError, "The groups could not be read: SQLCODE " _ SQLCODE))
+    Quit SQLCODE = 0
+}
+
+/// Whether the message itself has its place in one already, by another case: a receiver that answers on a feed can have a case of the failed
+/// delivery and one of the refusal.
+ClassMethod IsPlaced(ns As %String, header As %String) As %Boolean [ Private ]
+{
+    Quit:header="" 0
+    Set space = $SELECT(ns = "": $NAMESPACE, 1: $ZCONVERT(ns, "U"))
+    &sql(SELECT TOP 1 m.ID INTO :member FROM Shutter_Store.GroupMember m JOIN Shutter_Store.ProblemGroup g ON g.ID = m.GroupId WHERE m.Namespace = :space AND m.HeaderId = :header AND g.Kind = 'cause')
+    If SQLCODE < 0 $$$ThrowStatus($$$ERROR($$$GeneralError, "The groups could not be read: SQLCODE " _ SQLCODE))
+    Quit SQLCODE = 0
+}
+
+/// The refusals whose delivery wasn't found are kept for as long as their case is open.
+ClassMethod DropFinished() [ Private ]
+{
+    Set name = ""
+    For {
+        Set name = $ORDER(^Shutter.Group("mark", "causes", "unplaced", name)) Quit:name=""
+        Set id = ""
+        For {
+            Set id = $ORDER(^Shutter.Group("mark", "causes", "unplaced", name, id)) Quit:id=""
+            Set state = "", disposition = ""
+            &sql(SELECT State, Disposition INTO :state, :disposition FROM Shutter_Store."Case" WHERE ID = :id)
+            If (SQLCODE = 100) || (state = "resolved") || ((state = "failed") && (disposition = "abandoned")) Kill ^Shutter.Group("mark", "causes", "unplaced", name, id)
+        }
+    }
+}
+
+/// Whether the receiver has refused a message since Shutter opened its case for another failure: every delivery of it has ended, none was
+/// taken, and the last thing known of any is a refusal. at is when, fed whether it came on the receiver's acknowledgement feed, and reply
+/// its words, "" when they can't be read any more. Whatever can't be read, or is still under way, is no refusal.
+ClassMethod RefusedSince(ns As %String, header As %String, Output reply As %DynamicObject, Output fed As %Boolean, Output at As %String) As %Boolean
+{
+    Set (reply, at, text, answered) = "", fed = 0, space = $ZCONVERT(ns, "U")
+    Set deliveries = ##class(Shutter.Util.EngineRead).Deliveries(ns, header)
+    If deliveries.answer '= "ok" Quit 0
+    Set iter = deliveries.rows.%GetIterator()
+    While iter.%GetNext(.i, .d) {
+        If d.status = "Completed" {
+            Set id = d.headerId, (state, when) = ""
+            &sql(SELECT State, AnsweredAt INTO :state, :when FROM Shutter_Store.SentMessage WHERE Namespace = :space AND HeaderId = :id)
+            If (SQLCODE '= 0) || (state '= "refused") Return 0
+            If when ]] at Set at = when, answered = id
+            Continue
+        }
+        If (d.status '= "Error") && (d.status '= "Suspended") Return 0
+        Set log = ##class(Shutter.Util.EngineRead).LogRows(ns, d.headerId)
+        If log.answer '= "ok" Return 0
+        Set rows = log.rows.%GetIterator()
+        While rows.%GetNext(.k, .row) {
+            Set when = ##class(Shutter.Util.AnswerIndex).Iso(row.timeLogged)
+            If at ']] when Set at = when, answered = "", text = row.text
+        }
+    }
+    If at = "" Quit 0
+    If answered '= "" Set fed = 1, reply = ..Answer(ns, answered) Quit 1
+    If text '[ "MSA|" Quit 0
+    Set reply = ##class(Shutter.Util.ReplyWords).Read(text)
+    Quit $LISTFIND($LISTBUILD("AE", "AR", "CE", "CR"), $ZCONVERT($ZSTRIP(reply.msa1, "<>W"), "U")) > 0
+}
+
 /// One refused case into its group. again: its delivery or its answer isn't there yet, and last is 0. An error is a write that could
-/// not be made now; what is wrong with the case itself makes it wait like the others.
-ClassMethod One(ByRef on, id As %String, last As %Boolean, Output again As %Boolean) As %Status
+/// not be made now; what is wrong with the case itself makes it wait like the others. later 1: a case opened for another failure, which
+/// joins only when the receiver has refused its message after the switch went on.
+ClassMethod One(ByRef on, id As %String, last As %Boolean, Output again As %Boolean, later As %Boolean = 0) As %Status
 {
     Set again = 0, sc = $$$OK
     Try {
         Set case = ##class(Shutter.Store.Case).%OpenId(id, 0)
         // Purged, turned off meanwhile, or not refused after all.
         If '$ISOBJECT(case) Quit
-        If (case.Receiver = "") || ((case.State = "detected") && (case.FailureOutcome = "")), 'last Set again = 1 Quit
-        If (case.Receiver = "") || (case.FailureOutcome '= "rejected") Quit
-        If '$DATA(on(case.Receiver)) || (id '> $LISTGET($GET(^Shutter.Group("mark", "causes", "receiver", case.Receiver)), 1)) Quit
-        Set r = on(case.Receiver)
+        If (case.Receiver = "") || ((case.State = "detected") && (case.FailureOutcome = "")), 'last, 'later Set again = 1 Quit
+        If (case.Receiver = "") || ((case.FailureOutcome = "rejected") = later) Quit
+        Set from = $GET(^Shutter.Group("mark", "causes", "receiver", case.Receiver))
+        If '$DATA(on(case.Receiver)) || ('later && (id '> $LISTGET(from, 1))) Quit
+        Set r = on(case.Receiver), at = case.OpenedAt
         Set ns = $SELECT(case.SourceNamespace '= "": $ZCONVERT(case.SourceNamespace, "U"), 1: $NAMESPACE), header = ..HeaderOf(ns, case, r, .item)
         If header = "" {
             // No row without it: a message kept under another header would tell a resend, and a person, the wrong thing.
-            If 'last { Set again = 1 } Else { Set n = $INCREMENT(^Shutter.Group("mark", "causes", "unplaced", r.name)) }
+            If 'last { Set again = 1 } Else { Set ^Shutter.Group("mark", "causes", "unplaced", r.name, id) = "" }
             Quit
         }
-        Set reply = ..Reply(ns, header, case, .fed)
-        If fed && '$ISOBJECT(reply) && 'last && (r.mode '= "off") Set again = 1 Quit
+        If (later || $DATA(^Shutter.Group("mark", "causes", "unplaced", r.name, id))) && ..IsPlaced(ns, header) Kill ^Shutter.Group("mark", "causes", "unplaced", r.name, id) Quit
+        If later {
+            If '..RefusedSince(ns, header, .reply, .fed, .at) Quit
+            If ##class(Shutter.Util.Time).MillisBetween($LISTGET(from, 2), at) '> 0 Quit
+            Set at = $EXTRACT(at, 1, 19) _ "Z"
+        } Else {
+            Set reply = ..Reply(ns, header, case, .fed)
+            If fed && '$ISOBJECT(reply) && 'last && (r.mode '= "off") Set again = 1 Quit
+        }
         Set rule = ..Match(reply, r.rules, r.duplicates)
         Set problem = {"kind": "cause", "receiver": (r.name), "namespace": (ns), "item": (item), "ruleId": "", "cause": "", "label": "", "call": (r.call), "runbook": (r.runbook)}
         If $ISOBJECT(rule) {
             Set problem.ruleId = rule.%Get("id"), problem.cause = rule.%Get("cause"), problem.label = rule.%Get("label")
             Set:rule.%Get("call")'="" problem.call = rule.%Get("call")
         }
-        Set message = {"namespace": (ns), "headerId": (header), "controlId": (case.SourceMessageId), "caseId": (case.CaseId), "at": (case.OpenedAt), "code": (..CodeOf(reply, rule, case, r.rules))}
+        Set message = {"namespace": (ns), "headerId": (header), "controlId": (case.SourceMessageId), "caseId": (case.CaseId), "at": (at), "code": (..CodeOf(reply, rule, case, r.rules))}
         // The groups' own lock, taken here first, so that an error of Put's is the case's and not another write's.
         Lock +^Shutter.Group("write"):5
         If '$TEST Set sc = $$$ERROR($$$GeneralError, "Another write to the groups is still running: the refusals wait for the next poll") Quit
         Set put = ##class(Shutter.Store.Group).Put(problem, message, .group, .opened, .added)
         If $$$ISOK(put) && added && fed && '$ISOBJECT(reply) Set unread = $INCREMENT(^Shutter.Group("mark", "causes", "unread", group.%Id()))
         Lock -^Shutter.Group("write")
-        If $$$ISERR(put) Do ..Failed(case, $SYSTEM.Status.GetErrorCodes(put), last, .again)
+        If $$$ISERR(put) Do ..Failed(case, $SYSTEM.Status.GetErrorCodes(put), last, .again) Quit
+        Kill ^Shutter.Group("mark", "causes", "unplaced", r.name, id)
     } Catch ex {
         Do ..Failed($GET(case), ex.Name _ " at " _ ex.Location, last, .again)
     }
     Quit sc
 }
 
-/// A case that could not be put in a group: tried again, and after its time counted and logged. what is an error's code, or its name and
+/// A case that could not be put in a group: tried again, and after its time counted and logged, once. what is an error's code, or its name and
 /// place: its own data could hold the message's.
 ClassMethod Failed(case As Shutter.Store.Case, what As %String, last As %Boolean, Output again As %Boolean) [ Private ]
 {
     Set again = 'last
     Quit:again||'$ISOBJECT(case)
-    Set n = $INCREMENT(^Shutter.Group("mark", "causes", "unplaced", case.Receiver))
+    Quit:$DATA(^Shutter.Group("mark","causes","unplaced",case.Receiver,case.%Id()))
+    Set ^Shutter.Group("mark", "causes", "unplaced", case.Receiver, case.%Id()) = ""
     Do ##class(Ens.Util.Log).LogWarning("Shutter.Util.RefusalCause", "One", "The refused case " _ case.CaseId _ " could not be put in a group: " _ what)
 }
 
@@ -328,7 +460,8 @@ ClassMethod CodeIn(e As %DynamicObject) As %String
 
 /// The refusal's code for the group: the rule's own when it has one, else the first the receiver gave that can be shown. ERR-3 is the
 /// receiver's text and could hold a name or a number: it must look like a code and be none of the case's own numbers. A document's case has
-/// no number to compare with, since those are kept apart from it, so of a document only a code that one of the rules names is shown.
+/// no number to compare with, since those are kept apart from it, so of a document only a code that one of the rules names is shown, or one
+/// with no more than three digits, which is no patient's number: the document's own case shows such a code too (CaseFindings).
 ClassMethod CodeOf(reply As %DynamicObject, rule As %DynamicObject, case As Shutter.Store.Case, rules As %DynamicArray) As %String [ Private ]
 {
     If $ISOBJECT(rule), rule.%Get("code") '= "" Quit rule.%Get("code")
@@ -339,7 +472,7 @@ ClassMethod CodeOf(reply As %DynamicObject, rule As %DynamicObject, case As Shut
     While iter.%GetNext(.i, .e) {
         Set code = ..CodeIn(e)
         Continue:code=""
-        Return:$SELECT(document:$LISTFIND(named,code),1:..IsCode(code)&&'..IsOwn(code,case)) code
+        Return:$SELECT(document:$LISTFIND(named,code)||..IsShort(code),1:..IsCode(code)&&'..IsOwn(code,case)) code
     }
     Quit ""
 }
@@ -351,6 +484,14 @@ ClassMethod IsCode(text As %String) As %Boolean
     Quit:'$MATCH(text,"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,39}") 0
     Quit:'$MATCH(text,".*[0-9_].*") 0
     Quit $LENGTH($ZSTRIP(text, "*E'N")) < 6
+}
+
+/// Whether it looks like a code and has one to three digits, as HL7's own have.
+ClassMethod IsShort(text As %String) As %Boolean
+{
+    Quit:'..IsCode(text) 0
+    Set digits = $LENGTH($ZSTRIP(text, "*E'N"))
+    Quit (digits > 0) && (digits < 4)
 }
 
 /// Whether a code holds one of the case's own numbers, or its five digits stand in one, whichever marks either is written with.
@@ -378,9 +519,7 @@ ClassMethod GroupWords(group As Shutter.Store.Group, profile As %DynamicObject =
     If '$ISOBJECT(group) Quit words
     If group.Kind '= "cause" Quit words
     Set:now="" now = ##class(Shutter.Util.Time).NowUTCms()
-    Set id = group.%Id(), name = group.Receiver, count = 0
-    &sql(SELECT COUNT(*) INTO :count FROM Shutter_Store.GroupMember WHERE GroupId = :id)
-    Set count = +$GET(count), one = (count = 1)
+    Set name = group.Receiver, count = ##class(Shutter.Store.Group).Counts(group).listed, one = (count = 1)
     Set label = $SELECT(group.Label '= "": group.Label, 1: $REPLACE(group.Cause, "_", " "))
     Do words.%Push(name _ " refused " _ count _ " message" _ $SELECT(one: "", 1: "s") _ $SELECT(group.RuleId = "": ", and no rule of the site's names the cause.", 1: " for one cause: " _ label _ "."))
     // Since when: only while the switch is new, and only on the problem's first group since it went on.
@@ -428,7 +567,8 @@ ClassMethod Doctor(profile As %DynamicObject = "") As %DynamicObject
         Set (open, none) = 0, line = {"receiver": (r.name)}
         Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT RuleId, OpenCount FROM Shutter_Store.ProblemGroup WHERE Kind = 'cause' AND State = 'open' AND Receiver = ?", r.name)
         While rs.%Next() { Set open = open + rs.%Get("OpenCount") Set:rs.%Get("RuleId")="" none = none + rs.%Get("OpenCount") }
-        Set unplaced = +$GET(^Shutter.Group("mark", "causes", "unplaced", r.name)), rules = r.rules.%Size()
+        Set unplaced = 0, rules = r.rules.%Size(), id = ""
+        For { Set id = $ORDER(^Shutter.Group("mark", "causes", "unplaced", r.name, id)) Quit:id=""  Set unplaced = unplaced + 1 }
         Do line.%Set("rules", rules, "number"), line.%Set("open", open, "number"), line.%Set("no_rule_fits", none, "number"), line.%Set("not_placed", unplaced, "number")
         Set line.notes = []
         If rules = 0 {
@@ -436,7 +576,7 @@ ClassMethod Doctor(profile As %DynamicObject = "") As %DynamicObject
         } ElseIf (none > ..#MANY) && ((none * 2) > open) {
             Do line.notes.%Push("No rule fits " _ none _ " of " _ open _ " open refusals. The codes in their group show which rules to write.")
         }
-        If unplaced Do line.notes.%Push("The delivery of " _ unplaced _ " refused message" _ $SELECT(unplaced = 1: "", 1: "s") _ " could not be found in the engine, so " _ $SELECT(unplaced = 1: "it is", 1: "they are") _ " in no group. The case is there.")
+        If unplaced Do line.notes.%Push("The delivery of " _ unplaced _ " refused message" _ $SELECT(unplaced = 1: "", 1: "s") _ " could not be found in the engine, so " _ $SELECT(unplaced = 1: "it is", 1: "they are") _ " in no group. The case is there, and Shutter looks again every minute for " _ ..#BACKDAYS _ " days.")
         If r.mode = "off", ..FedCases(r.name) Do line.notes.%Push("Refusals came on its acknowledgement feed. Their words are read only when app_ack is measure or on.")
         Do lines.%Push(line)
     }

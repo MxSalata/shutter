@@ -3918,6 +3918,8 @@ Group: `{id, kind, state, version, receiver, namespace, item, cause, ruleId, lab
 call, runbook, closedBy, closedAt, reason, previous: {id, closedAt, closedBy, reason} | null, words: [sentence], acts: [act]}`. A member: `{namespace, headerId, controlId,
 caseId, at, code, state, by, stateAt, seen, acts}`. Every field is present, null where empty. `words` comes from the kind's class (`GroupWords(group)` of `RefusalCause`,
 `AnswerIndex` or `FailureCensus`) when that returns any, else from `Shutter.API.Groups`; an overflow's sentence is added to either.
+What is counted over the messages (`listed`, `codes` and what was seen of the patients, `Group.Counts`) is, for a group of more than 200, kept until the group's
+version moves or one of its messages gets a note, since every open Incidents page asks each 15 seconds.
 
 `acts` of a group: `close`, and `close_cases` while a linked case can be closed. `acts` of a member: `handled_by_hand`, while it and the group are open and
 the group has a namespace and an item.
@@ -3952,9 +3954,22 @@ duplicate (`duplicates` with `behaviour` `refuses`) is tried first and gives the
 answer message, by `SentMessage.AnswerHeaderId`. A case whose delivery or answer is not there yet waits, that case alone, for two minutes. Then one without an answer joins the group with no
 rule, and one without a delivery joins none: the Doctor counts it. A case still `detected` with no outcome waits the same way.
 
+**What the walk has passed** (`Missed`). Every minute, in parts of 1,000 cases and 50 looks into the engine a poll, it goes over the open cases of the last 7 days that wait for a person (blocked,
+escalated, awaiting an approval, grouped or failed) and are in no `cause` group, open or closed. Three kinds are put right:
+
+- **Opened for another failure and refused since** (`FailureOutcome` `error` or `uncertain`). It joins when every delivery of the message to the item (the session's headers with its body) has ended,
+  none was taken, and the last thing the engine's log or the feed's answer says of any of them is a refusal that came after the switch went on, also where the case is older. `at` is the time
+  of the refusal; the header is the delivery's own, also where a copy was refused. While one is queued, where one was taken, and where anything can't be read, it stays out. The case's own outcome
+  stays as it was opened with.
+- **Its outcome became `rejected` after the walk had passed it**, as where the site's own report replaces an alert's words. It is looked at like a new one.
+- **Its delivery wasn't found within two minutes.** It is looked for again while the case is open. The Doctor's `not_placed` counts the open ones only.
+
+A message that has its place in such a group, by this case or by another case of it, is not put in a second one, also once a person has closed the group: where a receiver answers on a feed, a
+message can have a case of its failed delivery and one of the refusal.
+
 **The code.** `code` is the rule's, else the first ERR-3 (or ERR-1's code) that can be shown, since that field is the receiver's text and could hold a number or a name. It is one word with a digit or an underscore
 in it, has fewer than six digits whatever marks stand between them, and neither holds one of the case's own ids nor has its five digits in one, compared without marks. For a document's case (one with
-a document block, or an MDM) it is only a code that one of the receiver's rules names.
+a document block, or an MDM), whose ids are kept apart, it is a code that one of the receiver's rules names, or one with one to three digits, as HL7's own have (the findings of a restricted document show no more either).
 
 **What was sent before** (`Shutter.Util.PatientSeen`), for the open messages. For `patient_not_found`: the newest A28, A31, A01, A04, A05 or A08 with the same number and authority sent to the
 receiver's `adt_items`, or to its own item when none is named; an accepted one goes before a failed one. For `merge_failed` and `demographics_mismatch`: the newest message the receiver took
@@ -3999,7 +4014,7 @@ by more than 60 s against IRIS's own seconds, for as long as it moved and five m
 The Doctor's `groups.answers`: `{receivers: [{receiver, mode, state, why, feed, service, ignore_inbound_ack, ack_mode, notes}], no_ack_level: [receiver]}`, the last being the watched
 receivers whose entry declares no `ack_level`.
 
-`GET /answers` (`Shutter_Operate`) -> `{receivers: [{receiver, namespace, item, feed, mode, limitMinutes, state: "measuring" | "judging" | "cant_judge" | "catching_up", why, since, types: [{type, listed, sent, answered, refused, unanswered, p50Seconds, p95Seconds, p99Seconds, maxSeconds, note}], unmatched, ambiguous, gone, unreadable, unmatchedHeaders: [header id, at most 10], suggestedLimitMinutes, secondAnswers: {count, lastAt, canTell}}]}`; numbers are null where nothing was measured. The figures are of the last 7 days; `answered` has the refused ones in it, and `unmatched` those with no MSA-2. `AnswerIndex.CantJudge()` -> `[{receiver, why}]`.
+`GET /answers` (`Shutter_Operate`) -> `{receivers: [{receiver, namespace, item, feed, mode, limitMinutes, state: "measuring" | "judging" | "cant_judge" | "catching_up", why, since, types: [{type, listed, sent, answered, refused, unanswered, p50Seconds, p95Seconds, p99Seconds, maxSeconds, note}], unmatched, ambiguous, gone, unreadable, unmatchedHeaders: [header id, at most 10], suggestedLimitMinutes, secondAnswers: {count, lastAt, canTell}}]}`; numbers are null where nothing was measured. The figures are of the last 7 days; `answered` has the refused ones in it, and `unmatched` those with no MSA-2. For a receiver with more than 20,000 rows `types` and `suggestedLimitMinutes` are counted once a minute at most, so they can be up to a minute older than the rest. The card of a `no_answer` group says "more than 1,000" of the other messages answered in that time, and counts no further. `AnswerIndex.CantJudge()` -> `[{receiver, why}]`.
 
 ### 21.7 Notices
 

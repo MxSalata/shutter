@@ -50,7 +50,8 @@ ClassMethod IdOf(groupId As %String, namespace As %String, headerId As %String) 
     Quit $SELECT(SQLCODE = 0: id, 1: "")
 }
 
-/// Records what was seen about the message's patient. It moves no count and no version.
+/// Records what was seen about the message's patient. It moves no count and no version; the number of notes on the group's messages says
+/// that what its card counted of them is out of date (Group.Counts).
 ClassMethod Note(memberId As %String, seen As %DynamicObject) As %Status
 {
     Set m = ..%OpenId(memberId)
@@ -58,7 +59,9 @@ ClassMethod Note(memberId As %String, seen As %DynamicObject) As %Status
     Set sc = m.%Reload()
     Quit:$$$ISERR(sc) sc
     Set m.Seen = $SELECT($ISOBJECT(seen): seen.%ToJSON(), 1: "")
-    Quit m.%Save()
+    Set sc = m.%Save()
+    If $$$ISOK(sc), $INCREMENT(^Shutter.Group("noted", m.GroupId))
+    Quit sc
 }
 
 Storage Default

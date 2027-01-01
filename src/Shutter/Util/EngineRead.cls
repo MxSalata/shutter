@@ -277,6 +277,30 @@ ClassMethod Siblings(ns As %String, headerId As %String) As %DynamicObject
     Quit {"answer": "ok", "rows": (kept)}
 }
 
+/// Every delivery of this header's message to its item, itself among them: the headers of its session with the same body and the same
+/// target, oldest first, each with its status word.
+/// { "answer": "ok", "rows": [ { "headerId", "status" } ] } or { "answer": "unknown", "why" } with no list.
+ClassMethod Deliveries(ns As %String, headerId As %String) As %DynamicObject
+{
+    Set out = {"answer": "unknown"}
+    If '..One(ns, "SELECT SessionId, TargetConfigName, MessageBodyId, MessageBodyClassName FROM Ens.MessageHeader WHERE ID = ?", "SessionId,TargetConfigName,MessageBodyId,MessageBodyClassName", .header, .why, headerId) {
+        Set out.why = why
+        Quit out
+    }
+    If header.SessionId = "" {
+        Set out.why = "header " _ headerId _ " has no session"
+        Quit out
+    }
+    If '..Query(ns, "SELECT ID, Status FROM Ens.MessageHeader WHERE SessionId = ? AND TargetConfigName = ? AND MessageBodyId = ? AND MessageBodyClassName = ? ORDER BY ID", "ID,Status", .rows, .why, header.SessionId, header.TargetConfigName, header.MessageBodyId, header.MessageBodyClassName) {
+        Set out.why = why
+        Quit out
+    }
+    Set kept = []
+    Set iter = rows.%GetIterator()
+    While iter.%GetNext(.i, .row) { Do kept.%Push({"headerId": (row.ID), "status": (..StatusWord(row.Status))}) }
+    Quit {"answer": "ok", "rows": (kept)}
+}
+
 /// Whether the event log reaches back past this header's creation: "yes" when the oldest surviving row in the namespace,
 /// of any type and any item, is older than the header. An age purge takes the oldest rows first, so this detects one. It
 /// does not prove the header's history complete: an old row elsewhere says nothing of this header's own rows. "no" also

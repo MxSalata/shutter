@@ -42,7 +42,7 @@ Method OnBeforeOneTest() As %Status
 
 Method OnAfterOneTest() As %Status
 {
-    Kill ^Shutter.Group("maxSent")
+    Kill ^Shutter.Group("maxSent"), ^Shutter.Group("keepFigures")
     Set like = "UT Lab " _ $JOB _ " %"
     For table = "GroupMember", "GroupEvent" {
         Do ##class(%SQL.Statement).%ExecDirectNoPriv(, "DELETE FROM Shutter_Store." _ table _ " WHERE GroupId IN (SELECT ID FROM Shutter_Store.ProblemGroup WHERE Receiver LIKE ?)", like)
@@ -477,7 +477,7 @@ Method TestARefusalWithNoCase()
     Do $$$AssertEquals(..Listed("no_case"), 2, "ten: the two nobody has")
     Do $$$AssertEquals(..Member(a) _ "," _ ..Member(b) _ "," _ ..Member(c) _ "," _ ..Member(d) _ "," _ ..Member(e), "none,none,open,open,none", "and not the ones with a case")
     Set g = ..Group("no_case")
-    If $ISOBJECT(g) Do $$$AssertEquals(##class(Shutter.API.Groups).Codes(g.%Id()).%Size(), 2, "with the codes they were refused with")
+    If $ISOBJECT(g) Do $$$AssertEquals(##class(Shutter.Store.Group).CodesOf(g.%Id()).%Size(), 2, "with the codes they were refused with")
     Do ..Poll(330 + 1300)
     Do $$$AssertEquals(..Listed("no_case"), 2, "once")
     Do $$$AssertEquals(..Listed(), "none", "a refused message is not an unanswered one")
@@ -709,6 +709,36 @@ Method TestMeasure()
     Do $$$AssertEquals(..CantJudge(profile), "", "and no notice")
 }
 
+/// The figures of a receiver with a great many rows are counted once a minute, whoever asks; those of any other each time.
+Method TestALargeReceiverIsCountedOnceAMinute()
+{
+    Do ..Begun(20)
+    Set ^Shutter.Group("keepFigures") = 20
+    Do $$$AssertEquals(..SentNow(600), 20, "twenty rows are no great many")
+    Do ..Sent("F1", 610, 611), ..Answer("AA", "F1", 612)
+    Do ..Poll(700)
+    Do $$$AssertEquals(..SentNow(700), 21, "one more, seen at once")
+    Do ..Sent("F2", 710, 711), ..Answer("AA", "F2", 712)
+    Do ..Poll(750)
+    Do $$$AssertEquals(..SentNow(750), 21, "the next one is not counted yet, 50 seconds later")
+    Do $$$AssertEquals(..SentNow(695), 21, "nor for one who asked first and had to wait")
+    Do $$$AssertEquals(..SentNow(761), 22, "it is after a minute")
+    Do ..Sent("F3", 762, 763), ..Answer("AA", "F3", 764)
+    Do ..Poll(770)
+    Set profile = ..Profile()
+    Set profile.receivers.%Get(0)."app_ack".types = ["ORM^O01"]
+    Do $$$AssertEquals(..SentNow(771, profile), 23, "and at once when the site lists other types")
+    Set ^Shutter.Group("mark", "answers", "receiver", ..Receiver, "figures") = $LISTBUILD(..At(9999), "", "", "[]")
+    Do $$$AssertEquals(..SentNow(780), 23, "what a clock wrote ahead of this one is not believed")
+}
+
+/// How many orders GET /answers says were sent, asked at a second of the test's clock.
+Method SentNow(second As %Integer, profile As %DynamicObject = "") As %Integer
+{
+    Set report = $CLASSMETHOD(..#INDEX, "Report", $SELECT($ISOBJECT(profile): profile, 1: ..Profile()), ..At(second))
+    Quit report.receivers.%Get(0).types.%Get(0).sent
+}
+
 /// What GET /answers holds for a receiver that was never read, and for one with nothing sent: every field, null where nothing
 /// was measured (CONTRACTS 21.6).
 Method TestEveryFieldIsThere()
@@ -764,6 +794,15 @@ Method TestTheWords()
     Do ..Poll(4020)
     Set text = ..Joined($CLASSMETHOD(..#INDEX, "GroupWords", ..Group(), ..Profile(), ..At(4020)))
     Do $$$AssertTrue((text [ "accepted 1 message and") && (text [ "has not answered it within"), "one left: " _ text)
+
+    // A busy receiver: no more are counted than the sentence needs.
+    Set name = ..Receiver, ns = $NAMESPACE, at = ..At(500)
+    For i = 1:1:1001 {
+        Set header = "UT-" _ $JOB _ "-" _ i
+        &sql(INSERT INTO Shutter_Store.SentMessage (Receiver, Namespace, HeaderId, State, SentAt) VALUES (:name, :ns, :header, 'confirmed', :at))
+    }
+    Set text = ..Joined($CLASSMETHOD(..#INDEX, "GroupWords", ..Group(), ..Profile(), ..At(4020)))
+    Do $$$AssertTrue(text [ "It answered more than 1,000 others in that time. It may not have been filed.", "a thousand and some: " _ text)
 
     // Nothing at all since before the oldest.
     Do ..OnAfterOneTest(), ..OnBeforeOneTest()
