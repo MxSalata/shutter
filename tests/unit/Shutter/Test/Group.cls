@@ -189,7 +189,8 @@ Method TestALargeGroupIsCountedOnce()
 {
     Set p = {"kind": "cause", "receiver": (..Receiver), "ruleId": "who", "cause": "patient_not_found"}, groups = "Shutter.API.Groups"
     For h = 1:1:400 { Do ..Put(p, h, {"code": ($SELECT(h # 4: "103", 1: "204")), "caseId": ("C-UT-NONE-" _ h)}, .g) }
-    Set first = $CLASSMETHOD(groups, "One", g), before = $SYSTEM.Process.GlobalReferences()
+    // Once each, so that no query is prepared in what is measured.
+    Set named = $CLASSMETHOD(groups, "OfCase", "C-UT-NONE-7"), first = $CLASSMETHOD(groups, "One", g), before = $SYSTEM.Process.GlobalReferences()
     Set again = $CLASSMETHOD(groups, "One", g), list = $SYSTEM.Process.GlobalReferences()
     Set named = $CLASSMETHOD(groups, "OfCase", "C-UT-NONE-7"), case = $SYSTEM.Process.GlobalReferences() - list, list = list - before
     Do $$$AssertEquals(again.%ToJSON(), first.%ToJSON(), "the same answer twice")
