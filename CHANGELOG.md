@@ -4,15 +4,31 @@ Versions follow `major.minor.patch`: a minor release for new features, a patch r
 updates. The version in both `module.xml` files (the one the package manager publishes) is always the version of the
 GitHub tag on the same commit; `scripts/check-versions.py` checks every place the version is written.
 
-## 1.6.2 (1 January 2027)
+## 1.6.2 (2 January 2027)
 
-**Nothing in 1.6.1 sends what it should not, so this upgrade can wait for a quiet moment.** It makes Shutter quick where it was slow
-(a message with thousands of patient numbers, a group with a hundred thousand messages), finds refusals that had no place in their
-cause's group, and closes the way back into a session whose sign-out the server had not confirmed.
+**After two outages at one receiver, an approved resend could send a patient's older message although Shutter had delivered a newer
+one.** Now such a message is held for a person. If a receiver of yours has `engine_resend` switched on, upgrade soon and read the first
+point below. The rest makes Shutter quick where it was slow (a message with thousands of patient numbers, a group with a hundred
+thousand messages), finds refusals that had no place in their cause's group, and closes the way back into a session whose sign-out the
+server had not confirmed.
 
 **On the upgrade:** install as for any release, then stop and start the production; nothing else. No new item, table, index or
 setting, the same gate and the same catalogue, so an approval already given stays good. "Upgrading to 1.6.2" in the install guide,
 section 8, says what reads differently. CONTRACTS 1.78.
+
+**What could do harm**
+
+- **A message is as old as its first delivery, whoever sent it again.** Before an outage's resend is offered, and again before each
+  message goes, Shutter looks for a newer message about the same patient or order. It did not count a newer one that Shutter itself had
+  resent. So when somebody resent the later of two outages first and then opened the earlier one, its list could still offer that
+  patient's older message, and the receiver would have ended with the old data. It took `engine_resend` switched on, two outages at one
+  receiver, the later one resent first, and a person's approval. It concerned admissions and other messages without an order number, and
+  an order's replacement under a new number; messages with the same order number were always held. Every release from 1.4.0 to 1.6.1 has
+  it. Until you upgrade, resend the earlier outage first.
+- **A newer message that the receiver refused because it already had it holds the older one,** too.
+- **A newer message that does not say which patient it is for holds the older one:** one with no patient segment, with no number in it, or
+  with the same number and no assigning authority. So does a merge that names the patient's number without its authority. An
+  acknowledgement, a master file or another type that carries no patient holds nothing.
 
 **Signing out**
 

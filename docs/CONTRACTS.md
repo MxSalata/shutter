@@ -1,6 +1,6 @@
 # Contracts between Shutter's parts
 
-Version 1.78, 1 January 2027. These are the interfaces the parts of Shutter are built against. Change the version and the date when something here changes, and say what changed at the end.
+Version 1.78, 2 January 2027. These are the interfaces the parts of Shutter are built against. Change the version and the date when something here changes, and say what changed at the end.
 
 ## 1. The downstream system's API
 
@@ -4124,7 +4124,8 @@ stored in that very second counts as later, so a change is read twice rather tha
 
 ## Changes
 
-- v1.78, 1 January 2027: 5: a sign-out that the server did not confirm holds for every tab of the browser, until a sign-in, a sign-out
+- v1.78, 2 January 2027: the check before an outage's resend: a clone of Shutter's is as old as the message it was made from, a message the
+  receiver already had counts as newer, and so does one whose patient can't be told. 5: a sign-out that the server did not confirm holds for every tab of the browser, until a sign-in, a sign-out
   that succeeds or a `GET /me` that answers 401 `unauthenticated`. 21.4, 21.6: the counts of a group with more than 200 messages are kept until it changes,
   a receiver with more than 20,000 answers is counted at most once a minute, and "others were answered" stops at 1,000. 21.5: an open case
   of the last seven days joins its cause's group when its message is refused later or its delivery is found late; a document's short code
