@@ -551,18 +551,31 @@ ClassMethod Why(why As %String) As %String [ Private ]
         : "")
 }
 
-/// The sentences of a group's card on what was seen of its messages, count of them: a single message's own, or how many of each.
-ClassMethod GroupWords(words As %DynamicArray, group As Shutter.Store.Group, count As %Integer)
+/// What was seen of a group's messages: how many with each word, "second" for another hospital number that was seen and "waits" for those not
+/// looked at, and "last", what is kept of the last one read. {} for a cause that asks nothing about the patient.
+ClassMethod Tally(group As Shutter.Store.Group) As %DynamicObject
 {
-    Set asks = ..Asks(group.Cause), id = group.%Id()
-    Quit:asks=""
-    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT Seen FROM Shutter_Store.GroupMember WHERE GroupId = ?", id), last = ""
-    For word = "failed", "accepted", "none", "not_read", "second", "waits" { Set n(word) = 0 }
+    Quit:..Asks(group.Cause)="" {}
+    Set out = {"last": ""}, last = ""
+    Set rs = ..Select("SELECT Seen FROM Shutter_Store.GroupMember WHERE GroupId = ?", group.%Id())
     While rs.%Next() {
         Set last = rs.%Get("Seen"), word = $SELECT(last = "": "waits", 1: $PIECE(last, """", 4))
         Set:word="second_number" word = $SELECT(last [ """secondHeaderId""": "second", last [ """since""": "none", 1: "not_read")
-        If word '= "", $DATA(n(word)) Set n(word) = n(word) + 1
+        Set:word'="" n(word) = $GET(n(word)) + 1
     }
+    Set word = ""
+    For { Set word = $ORDER(n(word), 1, many) Quit:word=""  Do out.%Set(word, many, "number") }
+    Set out.last = last
+    Quit out
+}
+
+/// The sentences of a group's card on what was seen of its messages, count of them: a single message's own, or how many of each.
+ClassMethod GroupWords(words As %DynamicArray, group As Shutter.Store.Group, count As %Integer)
+{
+    Set asks = ..Asks(group.Cause)
+    Quit:asks=""
+    Set seen = ##class(Shutter.Store.Group).Counts(group).seen, last = seen.last
+    For word = "failed", "accepted", "none", "not_read", "second", "waits" { Set n(word) = +seen.%Get(word) }
     If (count = 1) && (last '= "") {
         Set iter = ..Words({}.%FromJSON(last), group.Receiver).%GetIterator()
         While iter.%GetNext(.i, .sentence) { Do words.%Push(sentence) }

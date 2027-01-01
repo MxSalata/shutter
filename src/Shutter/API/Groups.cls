@@ -36,10 +36,9 @@ ClassMethod One(g As Shutter.Store.Group) As %DynamicObject
     For pair = "namespace:Namespace", "item:Item", "cause:Cause", "ruleId:RuleId", "label:Label", "firstAt:FirstAt", "lastAt:LastAt", "openedAt:OpenedAt", "call:CallLine", "runbook:Runbook", "closedBy:ClosedBy", "closedAt:ClosedAt", "reason:Reason" {
         Do ..Put(o, $PIECE(pair, ":", 1), $PROPERTY(g, $PIECE(pair, ":", 2)))
     }
-    Set id = g.%Id(), listed = 0
-    &sql(SELECT COUNT(*) INTO :listed FROM Shutter_Store.GroupMember WHERE GroupId = :id)
-    Do o.%Set("openCount", +g.OpenCount, "number"), o.%Set("listed", +listed, "number"), o.%Set("overflow", +g.Overflow, "number")
-    Set o.codes = ..Codes(id)
+    Set counts = ##class(Shutter.Store.Group).Counts(g), listed = counts.listed
+    Do o.%Set("openCount", +g.OpenCount, "number"), o.%Set("listed", listed, "number"), o.%Set("overflow", +g.Overflow, "number")
+    Set o.codes = counts.codes
     Do o.%Set("previous", "", "null")
     If g.PreviousId '= "" {
         Set p = ##class(Shutter.Store.Group).%OpenId(g.PreviousId)
@@ -48,7 +47,7 @@ ClassMethod One(g As Shutter.Store.Group) As %DynamicObject
             Do ..Put(o.previous, "closedAt", p.ClosedAt), ..Put(o.previous, "closedBy", p.ClosedBy), ..Put(o.previous, "reason", p.Reason)
         }
     }
-    Set o.words = ..Words(g, +listed), o.acts = ..Acts(g)
+    Set o.words = ..Words(g, listed), o.acts = ..Acts(g)
     Quit o
 }
 
@@ -94,26 +93,12 @@ ClassMethod OfCase(caseId As %String) As %DynamicArray
     While rs.%Next() {
         Set g = ##class(Shutter.Store.Group).%OpenId(rs.%Get("GroupId"))
         Continue:'$ISOBJECT(g)
-        Set full = ..One(g), o = {"id": (full.id), "kind": (full.kind), "state": (full.state), "receiver": (full.receiver)}
-        Do ..Put(o, "label", g.Label), ..Put(o, "cause", g.Cause), o.%Set("openCount", full.openCount, "number"), o.%Set("listed", full.listed, "number")
+        Set o = {"id": (g.%Id()), "kind": (g.Kind), "state": (g.State), "receiver": (g.Receiver)}
+        Do ..Put(o, "label", g.Label), ..Put(o, "cause", g.Cause), o.%Set("openCount", +g.OpenCount, "number"), o.%Set("listed", ##class(Shutter.Store.Group).Counts(g).listed, "number")
         Do o.%Set("seen", "", "null")
-        Set note = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP 1 Seen FROM Shutter_Store.GroupMember WHERE GroupId = ? AND CaseId = ? AND Seen IS NOT NULL ORDER BY ID DESC", full.id, caseId)
+        Set note = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP 1 Seen FROM Shutter_Store.GroupMember WHERE GroupId = ? AND CaseId = ? AND Seen IS NOT NULL ORDER BY ID DESC", g.%Id(), caseId)
         If note.%Next(), note.%Get("Seen") '= "" Set o.seen = {}.%FromJSON(note.%Get("Seen"))
         Do out.%Push(o)
-    }
-    Quit out
-}
-
-/// The refusal codes in a group, the most frequent first, at most 20: [{"code", "count"}]. A message with no code is counted
-/// under null.
-ClassMethod Codes(groupId As %String) As %DynamicArray
-{
-    Set out = []
-    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP 20 %EXACT(Code) AS C, COUNT(*) AS N FROM Shutter_Store.GroupMember WHERE GroupId = ? GROUP BY %EXACT(Code) ORDER BY 2 DESC, 1", groupId)
-    While rs.%Next() {
-        Set one = {}
-        Do ..Put(one, "code", rs.%Get("C")), one.%Set("count", +rs.%Get("N"), "number")
-        Do out.%Push(one)
     }
     Quit out
 }
@@ -141,7 +126,15 @@ ClassMethod Words(g As Shutter.Store.Group, listed As %Integer) As %DynamicArray
 ClassMethod Acts(g As Shutter.Store.Group) As %DynamicArray
 {
     Quit:g.State'="open" []
-    Quit $SELECT(..Linked(g.%Id(), 1, .left).%Size(): ["close", "close_cases"], 1: ["close"])
+    Quit $SELECT(..AnyToClose(g.%Id()): ["close", "close_cases"], 1: ["close"])
+}
+
+/// Whether a linked case can be closed. It stops at the first one: every open Incidents page asks, and a group can have a great many.
+ClassMethod AnyToClose(groupId As %String) As %Boolean [ Private ]
+{
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP 1 c.ID FROM %FIRSTTABLE m Shutter_Store.GroupMember m JOIN Shutter_Store.""Case"" c ON c.CaseId = m.CaseId WHERE c.State IN ('escalated', 'blocked', 'failed') AND (c.State <> 'failed' OR c.Disposition IS NULL OR c.Disposition <> 'abandoned') AND m.GroupId = ? AND m.State IN ('open', 'handled_by_hand')", groupId)
+    If rs.%SQLCODE < 0 $$$ThrowStatus($$$ERROR($$$GeneralError, "The group's cases could not be read: SQLCODE " _ rs.%SQLCODE _ " " _ rs.%Message))
+    Quit ''rs.%Next()
 }
 
 /// The group's linked cases that a person can close, oldest first and at most max: their row ids. left counts the other linked cases

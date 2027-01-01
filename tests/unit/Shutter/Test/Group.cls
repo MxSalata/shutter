@@ -183,6 +183,50 @@ Method TestOverflow()
     Do $$$AssertEquals(c.OpenCount _ "|" _ c.Overflow, "5|0", "a cause group has no cap")
 }
 
+/// What the list says of a large group is counted once and not at every call, and again as soon as the group or a note on one of its messages
+/// changes. A call is told by the global references it takes.
+Method TestALargeGroupIsCountedOnce()
+{
+    Set p = {"kind": "cause", "receiver": (..Receiver), "ruleId": "who", "cause": "patient_not_found"}, groups = "Shutter.API.Groups"
+    For h = 1:1:400 { Do ..Put(p, h, {"code": ($SELECT(h # 4: "103", 1: "204")), "caseId": ("C-UT-NONE-" _ h)}, .g) }
+    Set first = $CLASSMETHOD(groups, "One", g), before = $SYSTEM.Process.GlobalReferences()
+    Set again = $CLASSMETHOD(groups, "One", g), list = $SYSTEM.Process.GlobalReferences()
+    Set named = $CLASSMETHOD(groups, "OfCase", "C-UT-NONE-7"), case = $SYSTEM.Process.GlobalReferences() - list, list = list - before
+    Do $$$AssertEquals(again.%ToJSON(), first.%ToJSON(), "the same answer twice")
+    Do $$$AssertEquals(again.listed _ "|" _ again.codes.%ToJSON(), "400|[{""code"":""103"",""count"":300},{""code"":""204"",""count"":100}]", "all of them, and their codes")
+    Do $$$AssertTrue(list < 1600, "the second call reads no message for its counts, and each open one once for its case: " _ list _ " references")
+    Do $$$AssertEquals(named.%Get(0).listed, 400, "a case's page says the same")
+    Do $$$AssertTrue(case < 100, "and reads none: " _ case _ " references")
+    Do $$$AssertTrue(again.words.%ToJSON() [ "has not looked yet at their patients", again.words.%ToJSON())
+    // One more message, then a note on one: each is there at once.
+    Do ..Put(p, 401, {"code": "204"}, .g)
+    Set now = $CLASSMETHOD(groups, "One", g)
+    Do $$$AssertEquals(now.listed _ "|" _ now.codes.%Get(1).count, "401|101", "one more message")
+    Do ##class(Shutter.Store.GroupMember).Note(##class(Shutter.Store.GroupMember).IdOf(g.%Id(), "UNITNS", 401), {"word": "accepted", "headerId": "1"})
+    Set words = $CLASSMETHOD(groups, "One", g).words.%ToJSON()
+    Do $$$AssertTrue((words [ "For 1 of them one was accepted") && (words [ "the patients of 400 of them"), "one note: " _ words)
+    // What is kept goes with the group.
+    Set id = g.%Id()
+    Do $$$AssertTrue($DATA(^Shutter.Group("counts", id)) && $DATA(^Shutter.Group("noted", id)), "it is kept")
+    Do ##class(Shutter.Store.Group).Close(id, g.Version, "done", "unit"), g.%Reload()
+    Set g.ClosedAt = "2000-06-01T00:00:00Z"
+    Do g.%Save()
+    Set g = ""
+    Do ##class(Shutter.Store.Group).PurgeClosedBefore("2001-01-01T00:00:00Z")
+    Do $$$AssertNotTrue($DATA(^Shutter.Group("counts", id)) || $DATA(^Shutter.Group("noted", id)), "until the group is purged")
+}
+
+/// close_cases is offered as soon as one linked case can be closed, and not for cases that wait for an approval or are finished.
+Method TestWhenCasesCanBeClosed()
+{
+    Set p = {"kind": "cause", "receiver": (..Receiver)}
+    For state = "awaiting_approval", "resolved", "collecting" { Do ..Put(p, $INCREMENT(h), {"caseId": (..NewCase(state).CaseId)}, .g) }
+    Do ..Put(p, $INCREMENT(h), {"caseId": (..NewCase("failed", "abandoned").CaseId)}, .g), ..Put(p, $INCREMENT(h), , .g)
+    Do $$$AssertEquals(##class(Shutter.API.Groups).Acts(g).%ToJSON(), "[""close""]", "none of them can be closed")
+    Do ..Put(p, $INCREMENT(h), {"caseId": (..NewCase("failed").CaseId)}, .g)
+    Do $$$AssertEquals(##class(Shutter.API.Groups).Acts(g).%ToJSON(), "[""close"",""close_cases""]", "one that failed can")
+}
+
 /// Purging a case leaves its group whole; purging closed groups takes their rows and no open one's.
 Method TestPurges()
 {

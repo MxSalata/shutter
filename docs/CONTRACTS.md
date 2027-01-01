@@ -3918,6 +3918,8 @@ Group: `{id, kind, state, version, receiver, namespace, item, cause, ruleId, lab
 call, runbook, closedBy, closedAt, reason, previous: {id, closedAt, closedBy, reason} | null, words: [sentence], acts: [act]}`. A member: `{namespace, headerId, controlId,
 caseId, at, code, state, by, stateAt, seen, acts}`. Every field is present, null where empty. `words` comes from the kind's class (`GroupWords(group)` of `RefusalCause`,
 `AnswerIndex` or `FailureCensus`) when that returns any, else from `Shutter.API.Groups`; an overflow's sentence is added to either.
+What is counted over the messages (`listed`, `codes` and what was seen of the patients, `Group.Counts`) is, for a group of more than 200, kept until the group's
+version moves or one of its messages gets a note, since every open Incidents page asks each 15 seconds.
 
 `acts` of a group: `close`, and `close_cases` while a linked case can be closed. `acts` of a member: `handled_by_hand`, while it and the group are open and
 the group has a namespace and an item.
@@ -3999,7 +4001,7 @@ by more than 60 s against IRIS's own seconds, for as long as it moved and five m
 The Doctor's `groups.answers`: `{receivers: [{receiver, mode, state, why, feed, service, ignore_inbound_ack, ack_mode, notes}], no_ack_level: [receiver]}`, the last being the watched
 receivers whose entry declares no `ack_level`.
 
-`GET /answers` (`Shutter_Operate`) -> `{receivers: [{receiver, namespace, item, feed, mode, limitMinutes, state: "measuring" | "judging" | "cant_judge" | "catching_up", why, since, types: [{type, listed, sent, answered, refused, unanswered, p50Seconds, p95Seconds, p99Seconds, maxSeconds, note}], unmatched, ambiguous, gone, unreadable, unmatchedHeaders: [header id, at most 10], suggestedLimitMinutes, secondAnswers: {count, lastAt, canTell}}]}`; numbers are null where nothing was measured. The figures are of the last 7 days; `answered` has the refused ones in it, and `unmatched` those with no MSA-2. `AnswerIndex.CantJudge()` -> `[{receiver, why}]`.
+`GET /answers` (`Shutter_Operate`) -> `{receivers: [{receiver, namespace, item, feed, mode, limitMinutes, state: "measuring" | "judging" | "cant_judge" | "catching_up", why, since, types: [{type, listed, sent, answered, refused, unanswered, p50Seconds, p95Seconds, p99Seconds, maxSeconds, note}], unmatched, ambiguous, gone, unreadable, unmatchedHeaders: [header id, at most 10], suggestedLimitMinutes, secondAnswers: {count, lastAt, canTell}}]}`; numbers are null where nothing was measured. The figures are of the last 7 days; `answered` has the refused ones in it, and `unmatched` those with no MSA-2. For a receiver with more than 20,000 rows `types` and `suggestedLimitMinutes` are counted once a minute at most, so they can be up to a minute older than the rest. The card of a `no_answer` group says "more than 1,000" of the other messages answered in that time, and counts no further. `AnswerIndex.CantJudge()` -> `[{receiver, why}]`.
 
 ### 21.7 Notices
 

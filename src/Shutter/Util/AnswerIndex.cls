@@ -67,6 +67,14 @@ Parameter EVERYSECONDS = 600;
 /// A run that the engine completed began at most this long before, near enough: an earlier answer is to an earlier run.
 Parameter RUNSECONDS = 10;
 
+/// The figures of a receiver with more rows than this are counted once in KEEPSECONDS at most, however many pages ask (Figures).
+Parameter KEEPOVER = 20000;
+
+Parameter KEEPSECONDS = 60;
+
+/// The most other answers a no_answer group's card counts.
+Parameter OTHERS = 1000;
+
 /// Group Watch's part "answers". The arguments are for the tests: a profile, the time (UTC, with milliseconds), IRIS's running
 /// seconds and how many batches a walk may take.
 ClassMethod Poll(profile As %DynamicObject = "", now As %String = "", running As %Numeric = "", batches As %Integer = {..#BATCHES}) As %Status
@@ -783,7 +791,7 @@ ClassMethod Report(profile As %DynamicObject = "", now As %String = "") As %Dyna
         Do ..Number(one, "limitMinutes", $SELECT(r.limit: r.limit, 1: ""))
         Set one.state = $LIST(said, 1)
         Do ..Word(one, "why", $LIST(said, 2)), ..Word(one, "since", $GET(^Shutter.Group("mark", "answers", "receiver", r.name, "since")))
-        Set one.types = ..Types(r, now, .suggested)
+        Set one.types = ..Figures(r, now, .suggested)
         Do ..Sum("feed", r.ns, r.feed, week, .f), ..Sum("receiver", r.name, "", week, .n)
         // Nothing was counted for one that was never read, so its figures are null and not nought.
         Set read = $DATA(^Shutter.Group("mark", "answers", "receiver", r.name, "since"))
@@ -808,6 +816,40 @@ ClassMethod Said(r As %DynamicObject, now As %String) As %List [ Private ]
     If said = "" Quit $LISTBUILD("catching_up", "it has not been read yet", now, 0)
     If ..Ago(now, 600) ]] $LIST(said, 3) Quit $LISTBUILD("cant_judge", "nothing has been read since " _ ..Shown($LIST(said, 3), now) _ ": look at the item Group Watch", now, 1)
     Quit said
+}
+
+/// Types, as it was counted less than KEEPSECONDS ago for a receiver of more than KEEPOVER rows. One process counts while the others that
+/// ask wait for it. The listed types and the time it counts from are kept with it: after a change of either it is counted again.
+ClassMethod Figures(r As %DynamicObject, now As %String, Output suggested As %Integer) As %DynamicArray
+{
+    Set mark = $NAME(^Shutter.Group("mark", "answers", "receiver", r.name)), key = r.types.%ToJSON() _ $GET(@mark@("since"))
+    If $GET(@mark@("rows")) '> $GET(^Shutter.Group("keepFigures"), ..#KEEPOVER) Quit ..Types(r, now, .suggested)
+    Set kept = $GET(@mark@("figures"))
+    If '..IsKept(kept, key, now) {
+        Lock +^Shutter.Group("figures", r.name):10
+        Set locked = $TEST
+        Try {
+            Set kept = $GET(@mark@("figures"))
+            If '..IsKept(kept, key, now) {
+                Set types = ..Types(r, now, .suggested), kept = $LISTBUILD(now, key, suggested, types.%ToJSON())
+                Set @mark@("figures") = kept
+            }
+        } Catch ex {
+            Lock:locked -^Shutter.Group("figures", r.name)
+            Throw ex
+        }
+        Lock:locked -^Shutter.Group("figures", r.name)
+    }
+    Set suggested = $LIST(kept, 3)
+    Quit [].%FromJSON($LIST(kept, 4))
+}
+
+/// Whether kept figures are of this key and less than KEEPSECONDS old. They may be as much younger than now, since the caller may have waited
+/// while another process counted; any younger, and the clock was set back since.
+ClassMethod IsKept(kept As %List, key As %String, now As %String) As %Boolean [ Private ]
+{
+    Set at = $LISTGET(kept, 1)
+    Quit ($LISTGET(kept, 2) = key) && (at ]] ..Ago(now, ..#KEEPSECONDS)) && (..Ago(now, -..#KEEPSECONDS) ]] at)
 }
 
 /// The last seven days by message type, the listed ones first. suggested: twice the time in which 99 of 100 answers came, of the
@@ -899,8 +941,9 @@ ClassMethod GroupWords(group As Shutter.Store.Group, profile As %DynamicObject =
     Set n = n + group.Overflow, limit = "", feed = ""
     Set iter = ..Receivers(profile).%GetIterator()
     While iter.%GetNext(.i, .r) { If r.name = name Set limit = r.limit, feed = $NAME(^Shutter.Group("mark", "answers", "feed", r.ns, r.feed)) }
-    &sql(SELECT COUNT(*) INTO :others FROM Shutter_Store.SentMessage WHERE Receiver = :name AND State IN ('confirmed', 'refused') AND SentAt >= :first)
-    Set:SQLCODE'=0 others = 0
+    // No more than the sentence needs: a busy receiver has hundreds of thousands, and every open Incidents page asks.
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT COUNT(*) AS N FROM (SELECT TOP ? ID FROM Shutter_Store.SentMessage WHERE Receiver = ? AND State IN ('confirmed', 'refused') AND SentAt >= ?)", ..#OTHERS + 1, name, first), others = 0
+    If rs.%SQLCODE >= 0, rs.%Next() Set others = rs.%Get("N")
     Set last = $SELECT(feed = "": "", 1: $GET(@feed@("lastAt"))), it = $SELECT(n = 1: "it", 1: "them"), they = $SELECT(n = 1: "It", 1: "They")
     Set within = $SELECT(limit: "within " _ ..Long(limit), 1: "in time")
     If open && (others = 0) && (feed '= "") && (first ]] last) {
@@ -908,7 +951,7 @@ ClassMethod GroupWords(group As Shutter.Store.Group, profile As %DynamicObject =
         Do words.%Push(n _ " message" _ $SELECT(n = 1: " has", 1: "s have") _ " waited longer than " _ $SELECT(limit: ..Long(limit), 1: "the limit") _ " for an answer.")
     } Else {
         Do words.%Push(name _ " accepted " _ n _ " message" _ $SELECT(n = 1: "", 1: "s") _ " and its application " _ $SELECT(open: "has", 1: "had") _ " not answered " _ it _ " " _ within _ ".")
-        Do words.%Push("It answered " _ $SELECT(others = 0: "no other in that time, though its feed brought answers to others", others = 1: "1 other in that time", 1: others _ " others in that time") _ ". " _ they _ " may not have been filed.")
+        Do words.%Push("It answered " _ $SELECT(others = 0: "no other in that time, though its feed brought answers to others", others = 1: "1 other in that time", others > ..#OTHERS: "more than " _ $FNUMBER(..#OTHERS, ",") _ " others in that time", 1: others _ " others in that time") _ ". " _ they _ " may not have been filed.")
     }
     If open Do words.%Push("Do not send " _ it _ " again before the receiver has been checked: it may hold " _ it _ ".")
     Quit words

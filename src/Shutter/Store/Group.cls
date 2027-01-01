@@ -9,6 +9,9 @@ Class Shutter.Store.Group Extends %Persistent [ SqlTableName = ProblemGroup ]
 /// The most messages a no_answer or a no_case group lists; the rest are counted in Overflow. A cause group lists every case.
 Parameter MAXMEMBERS = 5000;
 
+/// A group that lists more messages than this has what its card counts over them kept (Counts), until it changes.
+Parameter KEEPOVER = 200;
+
 /// no_answer, cause or no_case.
 Property Kind As %String(MAXLEN = 16, VALUELIST = ",no_answer,cause,no_case") [ Required ];
 
@@ -175,6 +178,36 @@ Method Add(message As %DynamicObject) As %Status [ Private ]
 ClassMethod MaxMembers() As %Integer
 {
     Quit $GET(^Shutter.Group("maxMembers"), ..#MAXMEMBERS)
+}
+
+/// What a group's card counts over its messages: {"listed", "codes", "seen"}, how many it lists, their codes (CodesOf) and what was seen
+/// of their patients (Shutter.Util.PatientSeen.Tally). Every open Incidents page asks for it every 15 seconds, so what was counted for a
+/// group of more than KEEPOVER messages is kept in ^Shutter.Group("counts", id), with the group's version and the number of notes on its
+/// messages (GroupMember.Note). Both are read before the count: one that a change overtakes is kept under the old pair, and the next
+/// call counts again.
+ClassMethod Counts(g As Shutter.Store.Group) As %DynamicObject
+{
+    Set id = g.%Id(), key = +g.Version _ ":" _ $GET(^Shutter.Group("noted", id), 0), kept = $GET(^Shutter.Group("counts", id))
+    If $LISTGET(kept, 1) = key Quit {}.%FromJSON($LIST(kept, 2))
+    Set listed = 0
+    &sql(SELECT COUNT(*) INTO :listed FROM Shutter_Store.GroupMember WHERE GroupId = :id)
+    Set counts = {"codes": (..CodesOf(id)), "seen": (##class(Shutter.Util.PatientSeen).Tally(g))}
+    Do counts.%Set("listed", +listed, "number")
+    If listed > $GET(^Shutter.Group("keepOver"), ..#KEEPOVER) Set ^Shutter.Group("counts", id) = $LISTBUILD(key, counts.%ToJSON())
+    Quit counts
+}
+
+/// The refusal codes in a group, the most frequent first, at most 20: [{"code", "count"}]. A message with no code is counted under null.
+ClassMethod CodesOf(groupId As %String) As %DynamicArray
+{
+    Set out = []
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT TOP 20 %EXACT(Code) AS C, COUNT(*) AS N FROM Shutter_Store.GroupMember WHERE GroupId = ? GROUP BY %EXACT(Code) ORDER BY 2 DESC, 1", groupId)
+    While rs.%Next() {
+        Set one = {}, code = rs.%Get("C")
+        Do one.%Set("code", code, $SELECT(code = "": "null", 1: "string")), one.%Set("count", +rs.%Get("N"), "number")
+        Do out.%Push(one)
+    }
+    Quit out
 }
 
 /// One message of a group reaches an end: answered_late, refused_later, handled_by_hand or closed. caseId, when given, is
@@ -365,7 +398,13 @@ ClassMethod PurgeClosedBefore(cutoff As %String) As %Integer
             }
         }
         If $$$ISOK(sc) Set sc = ..%DeleteId(id)
-        If $$$ISOK(sc) { TCOMMIT  Set n = n + 1 } Else { TROLLBACK 1 }
+        If $$$ISOK(sc) {
+            TCOMMIT
+            Kill ^Shutter.Group("counts", id), ^Shutter.Group("noted", id)
+            Set n = n + 1
+        } Else {
+            TROLLBACK 1
+        }
     }
     Quit n
 }

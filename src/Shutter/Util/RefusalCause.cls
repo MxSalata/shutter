@@ -378,9 +378,7 @@ ClassMethod GroupWords(group As Shutter.Store.Group, profile As %DynamicObject =
     If '$ISOBJECT(group) Quit words
     If group.Kind '= "cause" Quit words
     Set:now="" now = ##class(Shutter.Util.Time).NowUTCms()
-    Set id = group.%Id(), name = group.Receiver, count = 0
-    &sql(SELECT COUNT(*) INTO :count FROM Shutter_Store.GroupMember WHERE GroupId = :id)
-    Set count = +$GET(count), one = (count = 1)
+    Set name = group.Receiver, count = ##class(Shutter.Store.Group).Counts(group).listed, one = (count = 1)
     Set label = $SELECT(group.Label '= "": group.Label, 1: $REPLACE(group.Cause, "_", " "))
     Do words.%Push(name _ " refused " _ count _ " message" _ $SELECT(one: "", 1: "s") _ $SELECT(group.RuleId = "": ", and no rule of the site's names the cause.", 1: " for one cause: " _ label _ "."))
     // Since when: only while the switch is new, and only on the problem's first group since it went on.

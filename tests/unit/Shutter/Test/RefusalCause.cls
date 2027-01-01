@@ -184,7 +184,7 @@ Method TestNotRecognised()
     Set g = ..Group("")
     If '$$$AssertTrue($ISOBJECT(g), "one group for them all") Quit
     Do $$$AssertEquals(g.OpenCount _ "|" _ g.Cause _ "|" _ g.Label _ "|" _ g.CallLine, "5|||Lab duty desk", "with no cause, and the receiver's own call")
-    Do $$$AssertEquals(##class(Shutter.API.Groups).Codes(g.%Id()).%ToJSON(), "[{""code"":""207"",""count"":3},{""code"":null,""count"":1},{""code"":""101"",""count"":1}]", "its codes")
+    Do $$$AssertEquals(##class(Shutter.Store.Group).CodesOf(g.%Id()).%ToJSON(), "[{""code"":""207"",""count"":3},{""code"":null,""count"":1},{""code"":""101"",""count"":1}]", "its codes")
     Do $$$AssertTrue(..CardOf(g) [ (..Receiver _ " refused 5 messages, and no rule of the site's names the cause."), ..CardOf(g))
 }
 
@@ -303,7 +303,7 @@ Method TestOnlyCodesAreKept()
     Do ..Refused("K1", "MSA|AE|K1| ERR|||No patient UTNAME ALPHA^x", 1, over), ..Refused("K2", "MSA|AE|K2| ERR|||UT4711^x", 2, over)
     Do ..Refused("K3", "MSA|AE|K3| ERR|||9990000177^x", 3, over), ..Refused("K4", "MSA|AE|K4| ERR|||E-207.b^x", 4, over), ..Refused("K5", "MSA|AE|K5| ERR|||V00815^x", 5, over)
     Do ..Poll(60)
-    Do $$$AssertEquals(##class(Shutter.API.Groups).Codes($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":4},{""code"":""E-207.b"",""count"":1}]", "one code, and four that are none")
+    Do $$$AssertEquals(##class(Shutter.Store.Group).CodesOf($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":4},{""code"":""E-207.b"",""count"":1}]", "one code, and four that are none")
 }
 
 /// What only looks like a code: a number or a date with marks in it, and a name. A word is taken for one when it has a digit or an
@@ -325,7 +325,7 @@ Method TestOwnNumbersWithOtherMarks()
     For code = "UT4711", "ut.47.11", "X:UT-4711", "58123", "V00815", "v-00815" { Do ..Refused("O" _ $INCREMENT(n), "MSA|AE|O" _ n _ "| ERR|||" _ code _ "^x", n, over) }
     Do ..Refused("O7", "MSA|AE|O7| ERR|||581^x", 7, over)
     Do ..Poll(60)
-    Do $$$AssertEquals(##class(Shutter.API.Groups).Codes($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":6},{""code"":""581"",""count"":1}]", "one code, and six that are the patient's")
+    Do $$$AssertEquals(##class(Shutter.Store.Group).CodesOf($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":6},{""code"":""581"",""count"":1}]", "one code, and six that are the patient's")
 }
 
 /// A document's case has no number of its patient's to compare with, since those are kept apart for those who may see them: only a code
@@ -336,7 +336,7 @@ Method TestCodesOfADocument()
     Do ..Refused("P1", "MSA|AE|P1| ERR|||47110^x", 1, {"Event": "T02", "PatientId": ""}), ..Refused("P2", "MSA|AE|P2| ERR|||47110^x", 2, {"DocumentJSON": "{}", "PatientId": ""})
     Do ..Refused("P3", "MSA|AE|P3|Other words ERR|||47110^x ERR|||204^x", 3, {"Event": "T02", "PatientId": ""}), ..Refused("P4", "MSA|AE|P4| ERR|||103^x", 4, {"Event": "T02", "PatientId": ""})
     Do ..Poll(60)
-    Do $$$AssertEquals(##class(Shutter.API.Groups).Codes($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":2},{""code"":""204"",""count"":1}]", "a code in no rule is not kept, one in a rule that doesn't fit is")
+    Do $$$AssertEquals(##class(Shutter.Store.Group).CodesOf($SELECT($ISOBJECT(..Group("")): ..Group("").%Id(), 1: 0)).%ToJSON(), "[{""code"":null,""count"":2},{""code"":""204"",""count"":1}]", "a code in no rule is not kept, one in a rule that doesn't fit is")
     Do $$$AssertEquals($PIECE(..Members(..Group("lab-code")), "|", 2), "103", "and the code of the rule that fits")
 }
 
