@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { takeEndedSession } from '@/api/endedSession';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SIGNED_OUT, takeEndedSession } from '@/api/endedSession';
 import { useUnconfirmedSignOuts } from '@/api/signOut';
 import { ApiError } from '@/lib/errors';
 import { forgetSessionOn401, queryClient } from './query';
@@ -39,6 +39,20 @@ describe("another tab's sign-out", () => {
     expect(useUnconfirmedSignOuts.getState().count).toBe(1);
     expect(queryClient.getQueryData(['me'])).toBeUndefined();
     expect(takeEndedSession()).toBe('approver');
+  });
+
+  it('takes with it what this tab held, so that whoever signs in there finds nothing of it here', () => {
+    const heard = vi.fn();
+    window.addEventListener(SIGNED_OUT, heard);
+    queryClient.setQueryData(['cases'], [{ id: 1 }]);
+    elsewhere(1);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(['cases'])).toBeUndefined();
+    // A second try there, and the sign-in after it, are no new sign-out
+    elsewhere(2);
+    elsewhere(0);
+    expect(heard).toHaveBeenCalledTimes(1);
+    window.removeEventListener(SIGNED_OUT, heard);
   });
 
   it('asks again who is signed in once it is over, so the page opens for nobody it knew before', () => {

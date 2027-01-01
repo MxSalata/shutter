@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { SIGNED_OUT } from '@/api/hooks';
+import { SIGNED_OUT } from '@/api/endedSession';
 import { resetAssistantForTests, useAssistant } from './store';
 
 afterEach(() => resetAssistantForTests());

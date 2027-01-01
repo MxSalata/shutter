@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { SIGNED_OUT } from '@/api/hooks';
+import { SIGNED_OUT } from '@/api/endedSession';
 
 /**
  * The Ask Shutter panel's state: whether it is open, remembered per tab (`sessionStorage`, so a reload keeps it and

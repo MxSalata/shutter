@@ -27,8 +27,8 @@ section 8, says what reads differently. CONTRACTS 1.78.
   Its case was opened for another failure, so the group never had it.
 - **A refusal whose delivery Shutter could not find at once is looked for again** every minute while its case is open, for seven days.
   It gave up after two minutes before, and only the Doctor counted it.
-- A refused document's group shows the receiver's code when it has three digits at most. A longer code, or a word, still needs a rule,
-  since it could be a patient's number or name.
+- A refused document's group shows the receiver's code when there are one to three digits in it, as the document's case does. Any other
+  still needs a rule, since it could be a patient's number or name.
 
 **Large sites**
 
@@ -37,7 +37,7 @@ section 8, says what reads differently. CONTRACTS 1.78.
   thousand in less than a tenth of a second, where each took eight to ten seconds. What they find is the same: 48,000 made-up messages,
   read by 1.6.1 and by this release, gave no difference. A message with more than 500 still goes to a person.
 - **The Incidents page and a case's page stay quick with very large groups.** With two groups of 100,000 messages the page took two
-  seconds; now it takes less than a fifth of one. A group's counts are kept until the group changes, a very busy receiver's answers
+  seconds; now it takes less than a fifth of one while nothing in them changes. A group's counts are kept until the group changes, a very busy receiver's answers
   are counted once a minute, and a card says "more than 1,000" others were answered where the exact number does not matter.
 
 **Docker**

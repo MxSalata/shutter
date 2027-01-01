@@ -1299,7 +1299,7 @@ the engine, only codes and places are shown: the receiver's words are in the Mes
   the refusal, for as long as its case is open and no older than seven days.
 - **Some refusals join no group:** one whose delivery Shutter can't find in the engine. It looks again every minute while the case is open, for seven days, and the Doctor counts those it
   has not found.
-- **A document's code** is shown when it has three digits at most or one of your rules names it. Any other could hold a number of the patient's, so the group counts the message without a code.
+- **A document's code** is shown when there are one to three digits in it, as on the document's case, or when one of your rules names it. Any other could hold a number of the patient's, so the group counts the message without a code.
 - **What it reads:** while there are messages to look at, and every ten minutes at most, up to 5,000 headers of those items, for about ten seconds at most, and of each
   message MSH-9 and the first fifty numbers of PID-3 and MRG-1. While refusals keep coming it waits for the rest of them, two minutes at most. Once a minute it also
   reads the headers and the event log rows of the messages whose open case is in no group, fifty of them every ten seconds at most. It takes no lock and

@@ -44,6 +44,19 @@ describe('the count of sign-outs that were not confirmed', () => {
     expect((await onPage(false)).getState().count).toBe(0);
   });
 
+  it('is right in this tab when the storage is full, so a confirmed sign-out is not shown as one that was not', async () => {
+    const mine = await onPage(false);
+    const { recordSignOut } = await import('./signOut');
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    recordSignOut(() => ({ asking: true }));
+    expect(mine.getState().asking).toBe(true);
+    recordSignOut(() => ({ count: 0, asking: false }));
+    expect(mine.getState()).toEqual({ count: 0, asking: false });
+    full.mockRestore();
+  });
+
   it('follows what another tab records, and nothing else that it stores', async () => {
     const mine = await onPage(false);
     const { followOtherTabs } = await import('./signOut');

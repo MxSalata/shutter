@@ -34,14 +34,28 @@ export const useUnconfirmedSignOuts = create<SignOuts>()(
 );
 
 /**
- * Takes over what another tab of this browser records here, then calls `changed`. Answers the way to stop. A tab that is
- * asking itself waits for its own answer: what is changed under it would take the page away that leads to the sign-in.
+ * Records a sign-out of this tab. A full storage refuses the write: this tab has the new state by then, and only the
+ * others don't hear of it, so the sign-out goes on.
  */
-export function followOtherTabs(changed: () => void): () => void {
+export function recordSignOut(change: (s: SignOuts) => Partial<SignOuts>): void {
+  try {
+    useUnconfirmedSignOuts.setState(change);
+  } catch {
+    // See above
+  }
+}
+
+/**
+ * Takes over what another tab of this browser records here, then calls `changed`, with true when somebody has just
+ * signed out there. Answers the way to stop. A tab that is asking itself waits for its own answer: what is changed under
+ * it would take the page away that leads to the sign-in.
+ */
+export function followOtherTabs(changed: (signedOut: boolean) => void): () => void {
   const stored = (e: StorageEvent) => {
     if (e.key !== KEY || useUnconfirmedSignOuts.getState().asking) return;
+    const before = useUnconfirmedSignOuts.getState().count;
     void useUnconfirmedSignOuts.persist.rehydrate();
-    changed();
+    changed(before === 0 && useUnconfirmedSignOuts.getState().count > 0);
   };
   window.addEventListener('storage', stored);
   return () => window.removeEventListener('storage', stored);

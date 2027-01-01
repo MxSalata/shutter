@@ -1,8 +1,8 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, newIdempotencyKey, seg } from './client';
 import { resolveCan } from './can';
-import { takeEndedSession } from './endedSession';
-import { useUnconfirmedSignOuts } from './signOut';
+import { SIGNED_OUT, takeEndedSession } from './endedSession';
+import { recordSignOut, useUnconfirmedSignOuts } from './signOut';
 import { isApiError } from '@/lib/errors';
 import {
   CLOSED_STATES,
@@ -142,9 +142,6 @@ export function useSignIn() {
   });
 }
 
-/** The window event a sign-out sends, for the parts of the page that keep state of their own (the guide). */
-export const SIGNED_OUT = 'shutter:signed-out';
-
 export function useSignOut() {
   const client = useQueryClient();
   return useMutation({
@@ -153,13 +150,7 @@ export function useSignOut() {
     // Without a network too: it fails then, where a paused one would leave the page open and say nothing
     networkMode: 'always',
     // Kept before the answer: a new tab, or a reload, doesn't open the app while the server has not confirmed it
-    onMutate: () => {
-      try {
-        useUnconfirmedSignOuts.setState({ asking: true });
-      } catch {
-        // A full storage keeps nothing for another tab, and doesn't stop the sign-out
-      }
-    },
+    onMutate: () => recordSignOut(() => ({ asking: true })),
     // Whatever the server answered, this browser forgets everything it showed. The guide (trial pages only) hears
     // SIGNED_OUT, closes and drops its copy in memory; the place stored on the device stays, like the appearance.
     onSettled: (_answer, error) => {
@@ -168,7 +159,7 @@ export function useSignOut() {
       client.setQueryData(keys.me, null);
       // A 401 confirms it as well: there is no session. After any other error there may still be one (LoginPage says so)
       const confirmed = !error || (isApiError(error) && error.isUnauthorized);
-      useUnconfirmedSignOuts.setState((s) => ({ count: confirmed ? 0 : s.count + 1, asking: false }));
+      recordSignOut((s) => ({ count: confirmed ? 0 : s.count + 1, asking: false }));
     },
   });
 }

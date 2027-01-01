@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { SIGNED_OUT } from '@/api/hooks';
+import { SIGNED_OUT } from '@/api/endedSession';
 import { useAppearance } from '@/stores/appearance';
 import { compactBanner } from '@/trial/visit';
 import * as guide from './controller';

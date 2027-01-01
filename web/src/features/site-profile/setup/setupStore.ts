@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { SIGNED_OUT } from '@/api/hooks';
+import { SIGNED_OUT } from '@/api/endedSession';
 import type { SetupTurnAsked, SetupTurnView, SiteProfile, SiteProfileView, SiteReceiver } from '@/api/types';
 import { diffProfiles } from '../profile';
 import {

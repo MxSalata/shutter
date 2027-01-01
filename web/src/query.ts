@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
-import { sessionEnded } from '@/api/endedSession';
+import { SIGNED_OUT, sessionEnded } from '@/api/endedSession';
 import { followOtherTabs } from '@/api/signOut';
 import { isApiError } from '@/lib/errors';
 
@@ -40,7 +40,12 @@ export const queryClient = new QueryClient({
  * Another tab signed out, or somebody signed in there after a sign-out the server did not confirm: the session is the
  * browser's, so this tab asks again who is signed in.
  */
-followOtherTabs(() => {
+followOtherTabs((signedOut) => {
   rememberWhoLeft();
+  if (signedOut) {
+    // As in the tab that signed out: the next person may open this one without a sign-in of their own here
+    window.dispatchEvent(new Event(SIGNED_OUT));
+    queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' });
+  }
   void queryClient.resetQueries({ queryKey: ['me'] });
 });

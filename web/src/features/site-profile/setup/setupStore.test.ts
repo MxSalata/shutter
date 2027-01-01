@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { SIGNED_OUT } from '@/api/hooks';
+import { SIGNED_OUT } from '@/api/endedSession';
 import type { SiteProfileView } from '@/api/types';
 import { recordedSiteProfile } from '@/mocks/profile';
 import { toPutBody, validateProfile } from '../profile';
