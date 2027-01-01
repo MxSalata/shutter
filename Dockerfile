@@ -46,6 +46,7 @@ RUN --mount=type=secret,id=shutter_demo_password,mode=0444 iris start IRIS \
 
 # A container that was killed (a power cut, docker kill) leaves the number of its web server's process behind, and at the
 # next start IRIS ends the process that has that number now, before it starts the web server. When that is its superserver,
-# no page opens until another restart. No web server runs before IRIS starts, so the number means nothing there. A container
-# started with arguments of its own takes those instead.
-CMD ["--before", "rm -f \"${ISC_DATA_DIRECTORY:-/usr/irissys}/httpd/logs/httpd.pid\""]
+# no page opens until another restart. No web server runs before IRIS starts, so the number means nothing there, and the
+# file goes first. This is the base image's own entry point with that one line in front: the shell becomes /iris-main, which
+# gets every argument the container is started with, so a container with arguments of its own has the line too.
+ENTRYPOINT ["/tini", "--", "/bin/sh", "-c", "rm -f \"${ISC_DATA_DIRECTORY:-/usr/irissys}/httpd/logs/httpd.pid\"; exec /iris-main \"$@\"", "/iris-main"]

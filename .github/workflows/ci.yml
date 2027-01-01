@@ -744,6 +744,19 @@ jobs:
           if docker image inspect "shutter:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" | grep -q -- "$SHUTTER_PASSWORD"; then echo "the image's configuration carries the demo password"; exit 1; fi
           echo "the password is in neither the build log, the image's history nor its configuration"
           rm -f build.log
+      # After a power cut the file names a process of the life before, and IRIS would end whatever has that number now (the
+      # Dockerfile's entry point). A container with an argument of its own, which ends at once: the file is gone by then
+      - name: A killed web server's number is gone before IRIS starts, whatever the container's arguments
+        run: |
+          echo 523 > httpd.pid
+          docker create --name "$CTR-pid" "shutter:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --version
+          docker cp httpd.pid "$CTR-pid:/usr/irissys/httpd/logs/httpd.pid"
+          docker start -a "$CTR-pid"
+          left=0
+          docker cp "$CTR-pid:/usr/irissys/httpd/logs/httpd.pid" httpd.left 2> /dev/null || left=$?
+          docker rm "$CTR-pid" > /dev/null
+          rm -f httpd.pid
+          if [ "$left" = 0 ]; then echo "the start left the number in place"; exit 1; fi
       - name: Start it
         # The startup alerts are cleared by the production's own start; no after-start script is needed. The container and
         # the image carry this run's id, and Docker picks the host port, so jobs that share one Docker never collide.
