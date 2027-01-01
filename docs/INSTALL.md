@@ -623,6 +623,20 @@ back as shipped: a pool size raised in the Production Configuration page (`Recei
   deleted, which comes back: switch it off instead. In shape B (section 4) the install never rebuilds the site's
   production, so there is nothing to keep.
 
+**Upgrading to 1.6.2.** Install as above, then stop and start the production Shutter's items run in (`Shutter.Production`, or your own in
+shape B): its long-lived jobs keep the old code until then, and nothing says so if you forget it. Nothing else is needed: no new item,
+table, index or setting, and the gate's policy and the catalogue are the same, so an approval already given stays good. Read "Before you
+load any upgrade" below first; coming from 1.6.0 or earlier, read the sections of the versions between as well. These read differently:
+
+- With groups of refusals by cause switched on, open cases of the last seven days may join a group in the first minutes: a message that was
+  refused only when it was sent again, or whose delivery was found late. Groups grow by them, and a group can appear.
+- Everybody whose sign-out is not confirmed has to sign in again, in every tab of that browser.
+- With Docker, build the image again: the cure for a killed container is in its entry point now, so a container you start with
+  arguments of your own has it as well. One with an `entrypoint` of its own does not.
+
+**Going back from 1.6.2 to 1.6.1** takes only steps 3 and 4 below, with `"1.6.1"` as the version: both releases read the same site profile,
+items and tables. With Docker, start the older image on the same volume and run its install once.
+
 **Upgrading to 1.6.1.** Install as above, then stop and start the production Shutter's items run in (`Shutter.Production`, or your own in
 shape B): its long-lived jobs keep the old code until then, and nothing says so if you forget it. Nothing else is needed. There is no
 new item, table, index or setting, and the gate's policy and the catalogue are the same, so an approval already given stays good. These

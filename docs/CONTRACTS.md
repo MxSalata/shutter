@@ -1,6 +1,6 @@
 # Contracts between Shutter's parts
 
-Version 1.77, 30 December 2026. These are the interfaces the parts of Shutter are built against. Change the version and the date when something here changes, and say what changed at the end.
+Version 1.78, 1 January 2027. These are the interfaces the parts of Shutter are built against. Change the version and the date when something here changes, and say what changed at the end.
 
 ## 1. The downstream system's API
 
@@ -4114,6 +4114,11 @@ stored in that very second counts as later, so a change is read twice rather tha
 
 ## Changes
 
+- v1.78, 1 January 2027: 5: a sign-out that the server did not confirm holds for every tab of the browser, until a sign-in, a sign-out
+  that succeeds or a `GET /me` that answers 401. 21.4, 21.6: the counts of a group with more than 200 messages are kept until it changes,
+  a receiver with more than 20,000 answers is counted at most once a minute, and "others were answered" stops at 1,000. 21.5: an open case
+  of the last seven days joins its cause's group when its message is refused later or its delivery is found late; a document's code of
+  one to three digits is shown without a rule. Every answer's words, IRIS's own in them too, are in English whatever the browser asks for.
 - v1.77, 30 December 2026: 11.1, 12: `watched_ok` and `credentials` are the same for every caller. Where a watched
   namespace has a database resource of its own, they come from what Shutter's production last read there, and so do the rows of
   `watched_namespaces` (`read_at`): whole for a namespace onboarded here, and without its production or what is wrong there for

@@ -4,6 +4,54 @@ Versions follow `major.minor.patch`: a minor release for new features, a patch r
 updates. The version in both `module.xml` files (the one the package manager publishes) is always the version of the
 GitHub tag on the same commit; `scripts/check-versions.py` checks every place the version is written.
 
+## 1.6.2 (1 January 2027)
+
+**Nothing in 1.6.1 sends what it should not, so this upgrade can wait for a quiet moment.** It makes Shutter quick where it was slow
+(a message with thousands of patient numbers, a group with a hundred thousand messages), finds refusals that had no place in their
+cause's group, and closes the way back into a session whose sign-out the server had not confirmed.
+
+**On the upgrade:** install as for any release, then stop and start the production; nothing else. No new item, table, index or
+setting, the same gate and the same catalogue, so an approval already given stays good. "Upgrading to 1.6.2" in the install guide,
+section 8, says what reads differently. CONTRACTS 1.78.
+
+**Signing out**
+
+- **If the server does not confirm a sign-out, no tab of that browser opens Shutter again before somebody signs in.** A new tab, or
+  one that was open already, went on in the same session until now. The sign-in page says that the session may still be open on the
+  server and what ends it. The other tabs leave at once after a confirmed sign-out, too.
+- Signing out without a network says that it did not work. It did nothing and said nothing before.
+
+**Groups of refusals**
+
+- **A message that got no answer at first and is refused when it is sent again joins the group of its cause,** within about a minute.
+  Its case was opened for another failure, so the group never had it.
+- **A refusal whose delivery Shutter could not find at once is looked for again** every minute while its case is open, for seven days.
+  It gave up after two minutes before, and only the Doctor counted it.
+- A refused document's group shows the receiver's code when it has three digits at most. A longer code, or a word, still needs a rule,
+  since it could be a patient's number or name.
+
+**Large sites**
+
+- **A message with thousands of patient numbers no longer holds Shutter up.** Twenty thousand in one message took the patient check,
+  the evidence and the escalation email between eight seconds and some minutes; now it is well under a second. What they find is the
+  same: 48,000 made-up messages, read by 1.6.1 and by this release, gave no difference. A message with more than 500 still goes to a
+  person.
+- **The Incidents page and a case's page stay quick with very large groups.** With two groups of 100,000 messages the page took two
+  seconds; now it takes less than a fifth of one. A group's counts are kept until the group changes, a very busy receiver's answers
+  are counted once a minute, and a card says "more than 1,000" others were answered where the exact number does not matter.
+
+**Docker**
+
+- **A container you start with arguments of your own is safe after a power cut, too.** The image removes the old web server's number
+  before IRIS starts, whatever the arguments. Build the image again to get it. An `entrypoint` of your own still goes without it.
+
+**Smaller things**
+
+- An error of IRIS's own inside one of Shutter's answers is in English for every browser. With a browser set to German, Japanese or
+  another of IRIS's languages it came in that language, in the middle of an English sentence.
+- The limits page says what a site sees when IRIS keeps its lock on the HL7 schemas, which versions do it, how to look and what to do.
+  InterSystems tracks the fault as HSHC-5652.
+
 ## 1.6.1 (30 December 2026)
 
 **In 1.6.0, after an outage at a very busy receiver, an approved resend could send an order that a later message had
