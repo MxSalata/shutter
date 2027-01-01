@@ -110,6 +110,49 @@ Method TestNewerTypedInHolds()
     Do $$$AssertNotTrue(##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, newer, "Results Out").hold, "the older one does not hold the newer")
 }
 
+/// A newer message that reached the receiver and may be this patient's holds the older one, with the reason in words: it has no
+/// PID, a PID without an identifier, or the same identifier with no authority. What is not this patient's holds nothing: another
+/// identifier with no authority (a feed that never sends one), a type that carries no patient by design, a message that did not
+/// get through. Under the order rule one about another order holds nothing either, and a replacement does.
+Method TestANewerOneThatMayBeThePatients()
+{
+    Do ..OrdersReceiver()
+    Set cr = $CHAR(13), pid = "9990000112^^^NHS^NH", adt = ..ADT("A08", pid, ""), none = "has no PID", empty = "has a PID with no identifier", same = "names identifier 9990000112 with no assigning authority"
+    Set noPid = $PIECE(adt, cr, 1, 2) _ cr _ $PIECE(adt, cr, 4), result = ..Order("ORU^R01", "9990000112", "ORD2", "", {}), noOrder = ..Order("ORU^R01", "9990000112", "", "", {})
+    Set ack = $REPLACE($PIECE(adt, cr), "ADT^A08", "ACK") _ cr _ "MSA|AA|1", mfn = $REPLACE($PIECE(adt, cr), "ADT^A08", "MFN^M02") _ cr _ "MFI|PRA||UPD|||NE"
+    // What the newer one is, its text, its status, and why it holds an ADT and an order or result ("" when it does not).
+    Set rows = $LISTBUILD(
+        $LISTBUILD("an ADT with no PID", noPid, 9, none, none),
+        $LISTBUILD("an ADT with an empty PID-3", ..ADT("A08", "", ""), 9, empty, empty),
+        $LISTBUILD("an ADT with the same identifier and no authority", ..ADT("A08", "9990000112", ""), 9, same, same),
+        $LISTBUILD("the same, among other identifiers", ..ADT("A08", "MRN7^^^HOSP^MR~9990000112", ""), 9, same, same),
+        $LISTBUILD("the same, still queued", ..ADT("A08", "9990000112", ""), 2, same, same),
+        $LISTBUILD("the same, in Error", ..ADT("A08", "9990000112", ""), 8, "", ""),
+        $LISTBUILD("an ADT with another identifier and no authority", ..ADT("A08", "9990000113", ""), 9, "", ""),
+        $LISTBUILD("an acknowledgement", ack, 9, "", ""),
+        $LISTBUILD("a master file", mfn, 9, "", ""),
+        $LISTBUILD("a result of another order, no authority", result, 9, same, ""),
+        $LISTBUILD("a result without an order number, no authority", noOrder, 9, same, same),
+        $LISTBUILD("a replacement, no authority", ..Order("ORM^O01", "9990000112", "ORD3", "", {"orc1": "RP"}), 9, same, same))
+    For i = 1:1:$LISTLENGTH(rows) {
+        Set row = $LIST(rows, i)
+        For rule = "patient", "order" {
+            Set ..Item = ..Item _ "x", why = $LIST(row, $SELECT(rule = "patient": 4, 1: 5)), what = $LIST(row, 1) _ ", the " _ rule _ " rule: "
+            Set origin = ..Header($SELECT(rule = "patient": adt, 1: ..Order("ORU^R01", pid, "ORD1", "", {})), 8), newer = ..Header($LIST(row, 2), $LIST(row, 3))
+            Set r = ..Check(origin)
+            Do $$$AssertEquals(r.scope, rule, what _ "the rule that is asked")
+            If why = "" Do $$$AssertNotTrue(r.hold, what _ "holds nothing: " _ r.why) Continue
+            Do $$$AssertTrue(r.hold && (r.why [ why) && (r.why [ "so it can't be shown to be for another patient"), what _ "holds: " _ r.why)
+            Do $$$AssertEquals(r.patients.%Get(0).newer."header", newer, what _ "and is named")
+        }
+    }
+    // Inside a pass the second check takes what the first one kept.
+    Do ##class(Shutter.Util.PatientCheck).Pass(1)
+    Set ..Item = ..Item _ "x", origin = ..Header(adt, 8)
+    Do ..Header(noPid, 9)
+    For i = 1, 2 { Do $$$AssertTrue(..Check(origin).hold, "held in a pass, check " _ i) }
+}
+
 /// This run's own clone (a ledger row names it) is not a hit; a hand resend's clone (no row) is.
 Method TestOwnCloneAndHandResend()
 {

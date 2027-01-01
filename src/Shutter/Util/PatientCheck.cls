@@ -14,6 +14,11 @@
 /// unresolved cases for the patient at this receiver: every state but resolved, since blocked, escalated and failed still need
 /// a person; the candidate's own case and the cases of the same approved set are left out.
 ///
+/// A newer message that may be this patient's holds as one that is: it has no PID though its type is about a patient
+/// (NOPATIENT), a PID without an identifier, or the same identifier with no authority (Doubt). Another identifier with no
+/// authority holds nothing, or a feed that never sends one would hold every message. An order or result proven to be about
+/// other orders passes, as one of the same patient does.
+///
 /// The order rule (scope order) is for an ORM, OML, OMG, OMI, ORU or OUL at an orders_results receiver with an order number
 /// (Orders): a newer message on the same or a linked order holds it, whatever its patient and its status (N1); a newer
 /// message for the same patient that can't be shown to be about other orders, or that replaces an order, holds it (N2); a
@@ -40,6 +45,10 @@ Parameter ORDERTYPES = ",ORM,OML,OMG,OMI,ORU,OUL,";
 
 /// The ADT events that merge or change a patient's identifiers (MSH-9.2).
 Parameter IDENTITYEVENTS = ",A18,A24,A30,A34,A35,A36,A37,A39,A40,A41,A42,A44,A45,A46,A47,A48,A49,A50,A51,";
+
+/// The message types (MSH-9.1) that carry no patient by design: acknowledgements, master files, staff, stock and the network's,
+/// equipment's and inventory's own messages. One of these without a PID holds nothing.
+Parameter NOPATIENT = ",ACK,MCF,MFN,MFK,MFD,MFQ,MFR,PMU,OMS,ORS,OMN,ORN,NMQ,NMD,NMR,EAC,EAN,EAR,ESU,ESR,INU,INR,LSU,LSR,SSU,SSR,TCU,TCR,";
 
 /// The order control codes (ORC-1) of a replacement, which may carry new order numbers.
 Parameter REPLACEMENTS = ",RP,RU,RO,RQ,RR,XO,XR,XX,";
@@ -116,7 +125,7 @@ ClassMethod Check(ns As %String, item As %String, originHeaderId As %String, rec
 /// Completed) whose body can't be read or shares a key holds it; then Shutter's unresolved cases at the receiver.
 ClassMethod PatientWide(p As %DynamicObject, ByRef info, receiver As %String, exclude As %List)
 {
-    Do ..Places(p.keys, .places)
+    Do ..Places(p.keys, .places), ..Ids(p.keys, .ids)
     For i = 1:1:+$GET(info) {
         Continue:'..Reached(info(i, "status"))
         If info(i, "unreadable") {
@@ -126,6 +135,11 @@ ClassMethod PatientWide(p As %DynamicObject, ByRef info, receiver As %String, ex
         If ..Shares(p.keys, .places, info(i, "keys"), .key) {
             Do ..Held(p, "same_patient", "a newer message for " _ ..KeyWords(key) _ ..Arrived(info(i, "status"), info(i, "time")) _ " (control id " _ info(i, "control") _ ")")
             Set p.newer = {"header": (info(i, "id")), "time": (info(i, "time")), "control": (info(i, "control")), "key": (key)}
+            Quit
+        }
+        Set doubt = ..Doubt(.ids, info(i, "keys"), info(i, "noPatient"))
+        If doubt '= "" {
+            Do ..HeldInDoubt(p, .info, i, doubt, info(i, "time"))
             Quit
         }
     }
@@ -143,13 +157,20 @@ ClassMethod PatientWide(p As %DynamicObject, ByRef info, receiver As %String, ex
 /// or a replacement), N3 (a merge or an identity change), N4 (an unresolved case not proven about other orders).
 ClassMethod OrderPatient(p As %DynamicObject, ByRef info, mine As %DynamicArray, identity As %DynamicObject, created As %String, receiver As %String, exclude As %List, out As %DynamicObject)
 {
-    Do ..Places(p.keys, .places)
+    Do ..Places(p.keys, .places), ..Ids(p.keys, .ids)
     // N2.
     For i = 1:1:+$GET(info) {
         Continue:'..Reached(info(i, "status"))
         Continue:(info(i, "unreadable"))
-        Continue:'..Shares(p.keys, .places, info(i, "keys"), .key)
-        Set theirs = info(i, "orders"), lead = "a newer message for " _ ..KeyWords(key)
+        Set theirs = info(i, "orders")
+        If '..Shares(p.keys, .places, info(i, "keys"), .key) {
+            Set doubt = ..Doubt(.ids, info(i, "keys"), info(i, "noPatient"))
+            Continue:doubt=""
+            Continue:(..Replacement(theirs)="")&&..OtherOrders(mine, theirs)
+            Do ..HeldInDoubt(p, .info, i, doubt, ..Clock(info(i, "time")))
+            Quit
+        }
+        Set lead = "a newer message for " _ ..KeyWords(key)
         Set rp = ..Replacement(theirs)
         If rp '= "" {
             Do ..Held(p, "replacement", lead _ " replaces an order (ORC-1 " _ rp _ "), and a replacement may carry new order numbers")
@@ -457,6 +478,33 @@ ClassMethod Sub(text As %String, inSql As %Boolean = 0) As %String [ Private ]
     Quit $SELECT($LENGTH(text) < 200: text, 1: $LENGTH(text) _ $CHAR(0) _ $SYSTEM.Encryption.SHAHash(256, $ZCONVERT(text, "O", "UTF8")))
 }
 
+/// The identifiers of the keys without their authorities, exactly as written.
+ClassMethod Ids(keys As %DynamicArray, Output ids) [ Private ]
+{
+    Kill ids
+    Set iter = keys.%GetIterator()
+    While iter.%GetNext(, .k) { Set:k.identifier'="" ids(..Sub(k.identifier)) = "" }
+}
+
+/// Why a newer message that shares no key with the patient may be the patient's all the same, or "": what ReadNewer found
+/// missing (noPatient), else one of its identifiers with no authority that is one of the patient's (ids).
+ClassMethod Doubt(ByRef ids, theirs As %DynamicArray, noPatient As %String) As %String [ Private ]
+{
+    Quit:noPatient'="" noPatient
+    Set iter = theirs.%GetIterator()
+    While iter.%GetNext(, .k) {
+        If (k.authority = "") && (k.identifier '= "") && $DATA(ids(..Sub(k.identifier))) Return "names identifier " _ k.identifier _ " with no assigning authority"
+    }
+    Quit ""
+}
+
+/// The patient held by the newer message i, which may be the patient's (Doubt).
+ClassMethod HeldInDoubt(p As %DynamicObject, ByRef info, i As %Integer, doubt As %String, time As %String) [ Private ]
+{
+    Do ..Held(p, "unreadable", "a newer message" _ ..Arrived(info(i, "status"), time) _ " (control id " _ info(i, "control") _ ") and " _ doubt _ ", so it can't be shown to be for another patient")
+    Set p.newer = {"header": (info(i, "id")), "time": (info(i, "time")), "control": (info(i, "control"))}
+}
+
 /// Whether two key lists share a key (identifier and authority, both exactly): the first of a's that b has. places is a's
 /// (Places), so that one list can be held against thousands of others.
 ClassMethod Shares(a As %DynamicArray, ByRef places, b As %DynamicArray, Output key As %DynamicObject) As %Boolean
@@ -523,8 +571,9 @@ ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Out
 }
 
 /// Each newer header's body read once: info(i, "id"), "status", "time", "control", "unreadable", "keys" (every PID-3 key
-/// of every PID) and "orders" (Orders). Inside a pass (Pass) what a body gave is kept by header id, since the candidates of
-/// one set share most of their newer headers; the status is read again each time.
+/// of every PID), "noPatient" (what its PID lacks, as words, or "") and "orders" (Orders). Inside a pass (Pass) what a body
+/// gave is kept by header id, since the candidates of one set share most of their newer headers; the status is read again
+/// each time.
 ClassMethod ReadNewer(ns As %String, newer As %List, ByRef info) [ Private ]
 {
     Set info = $LISTLENGTH(newer), pass = $DATA(^||ShutterPatientCheck("pass"))
@@ -533,21 +582,23 @@ ClassMethod ReadNewer(ns As %String, newer As %List, ByRef info) [ Private ]
         Set info(i, "id") = id, info(i, "status") = $LIST(one, 2)
         If pass && $DATA(^||ShutterPatientCheck("body", ns, id), kept) {
             Set info(i, "time") = $LIST(kept, 1), info(i, "unreadable") = $LIST(kept, 2), info(i, "control") = $LIST(kept, 3)
-            Set info(i, "keys") = [].%FromJSON($LIST(kept, 4)), info(i, "orders") = [].%FromJSON($LIST(kept, 5))
+            Set info(i, "keys") = [].%FromJSON($LIST(kept, 4)), info(i, "orders") = [].%FromJSON($LIST(kept, 5)), info(i, "noPatient") = $LIST(kept, 6)
             Continue
         }
         Set msg = ..Body(ns, id, .time)
         Set info(i, "time") = time, info(i, "unreadable") = '$ISOBJECT(msg)
-        Set info(i, "keys") = [], info(i, "orders") = [], info(i, "control") = ""
+        Set info(i, "keys") = [], info(i, "orders") = [], info(i, "control") = "", info(i, "noPatient") = ""
         Continue:'$ISOBJECT(msg)
         Set info(i, "control") = msg.GetValueAt("MSH:10")
-        Set iter = ..Patients(msg).%GetIterator()
+        Set patients = ..Patients(msg), iter = patients.%GetIterator()
+        If (patients.%Size() = 0) && '(..#NOPATIENT [ ("," _ $ZCONVERT(msg.GetValueAt("MSH:9.1"), "U") _ ",")) Set info(i, "noPatient") = "has no PID"
         While iter.%GetNext(, .p) {
+            Set:p.keys.%Size()=0 info(i, "noPatient") = "has a PID with no identifier"
             Set ik = p.keys.%GetIterator()
             While ik.%GetNext(, .k) { Do info(i, "keys").%Push(k) }
         }
         Set info(i, "orders") = ..Orders(msg)
-        Set:pass ^||ShutterPatientCheck("body", ns, id) = $LISTBUILD(info(i, "time"), info(i, "unreadable"), info(i, "control"), info(i, "keys").%ToJSON(), info(i, "orders").%ToJSON())
+        Set:pass ^||ShutterPatientCheck("body", ns, id) = $LISTBUILD(info(i, "time"), info(i, "unreadable"), info(i, "control"), info(i, "keys").%ToJSON(), info(i, "orders").%ToJSON(), info(i, "noPatient"))
     }
 }
 
