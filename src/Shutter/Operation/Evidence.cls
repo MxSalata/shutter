@@ -479,8 +479,7 @@ Method MessageFields(headerId As %String, Output validation As %DynamicObject) A
 /// patient identifier is read from PID-3; "" when the field is empty.
 Method CXIdentifier(seg As EnsLib.HL7.Segment, field As %Integer) As %String [ Private ]
 {
-    Set reps = +seg.GetValueAt(field _ "(*)"), pick = 1
-    For r = 1:1:reps { If $ZCONVERT(seg.GetValueAt(field _ "(" _ r _ ").5"), "U") = "MR" Set pick = r Quit }
+    Set pick = ##class(Shutter.Util.OperationKey).MainRepetition(seg, field)
     Set id = seg.GetValueAt(field _ "(" _ pick _ ").1")
     If id = "" Quit ""
     Set authority = seg.GetValueAt(field _ "(" _ pick _ ").4.1")

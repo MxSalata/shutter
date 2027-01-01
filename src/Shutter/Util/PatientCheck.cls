@@ -31,6 +31,9 @@ Parameter CAP = 2000;
 /// The most ADT bodies the merge read takes after a message; one more holds every candidate.
 Parameter IDENTITYCAP = 5000;
 
+/// The most keys that the reads of Shutter's own cases name one by one (Few).
+Parameter FEW = 20;
+
 /// The message types the order rule takes (MSH-9.1).
 Parameter ORDERTYPES = ",ORM,OML,OMG,OMI,ORU,OUL,";
 
@@ -112,13 +115,14 @@ ClassMethod Check(ns As %String, item As %String, originHeaderId As %String, rec
 /// Completed) whose body can't be read or shares a key holds it; then Shutter's unresolved cases at the receiver.
 ClassMethod PatientWide(p As %DynamicObject, ByRef info, receiver As %String, exclude As %List)
 {
+    Do ..Places(p.keys, .places)
     For i = 1:1:+$GET(info) {
         Continue:'..Reached(info(i, "status"))
         If info(i, "unreadable") {
             Do ..Held(p, "unreadable", "the newer message in header " _ info(i, "id") _ " could not be read, so it can't be shown to be for another patient")
             Quit
         }
-        If ..Shares(p.keys, info(i, "keys"), .key) {
+        If ..Shares(p.keys, .places, info(i, "keys"), .key) {
             Do ..Held(p, "same_patient", "a newer message for " _ ..KeyWords(key) _ ..Arrived(info(i, "status"), info(i, "time")) _ " (control id " _ info(i, "control") _ ")")
             Set p.newer = {"header": (info(i, "id")), "time": (info(i, "time")), "control": (info(i, "control")), "key": (key)}
             Quit
@@ -138,11 +142,12 @@ ClassMethod PatientWide(p As %DynamicObject, ByRef info, receiver As %String, ex
 /// or a replacement), N3 (a merge or an identity change), N4 (an unresolved case not proven about other orders).
 ClassMethod OrderPatient(p As %DynamicObject, ByRef info, mine As %DynamicArray, identity As %DynamicObject, created As %String, receiver As %String, exclude As %List, out As %DynamicObject)
 {
+    Do ..Places(p.keys, .places)
     // N2.
     For i = 1:1:+$GET(info) {
         Continue:'..Reached(info(i, "status"))
         Continue:(info(i, "unreadable"))
-        Continue:'..Shares(p.keys, info(i, "keys"), .key)
+        Continue:'..Shares(p.keys, .places, info(i, "keys"), .key)
         Set theirs = info(i, "orders"), lead = "a newer message for " _ ..KeyWords(key)
         Set rp = ..Replacement(theirs)
         If rp '= "" {
@@ -170,7 +175,7 @@ ClassMethod OrderPatient(p As %DynamicObject, ByRef info, mine As %DynamicArray,
     }
     Set ei = identity.events.%GetIterator()
     While ei.%GetNext(, .e) {
-        If ..Shares(p.keys, e.keys, .key) {
+        If ..Shares(p.keys, .places, e.keys, .key) {
             Do ..Held(p, "identity", "an ADT^" _ e.event _ " at " _ ..Clock(e.time) _ " (" _ $SELECT(e.header '= "": "header " _ e.header, 1: "body " _ e.body) _ ") merges or changes " _ ..KeyWords(key) _ ", after this message was created: the receiver may hold the patient under another identifier")
             Quit
         }
@@ -414,14 +419,12 @@ ClassMethod Patients(msg) As %DynamicArray
         Set n = n + 1
         Set p = {"pid": (n), "segment": (i), "keys": [], "hold": false, "rule": "", "why": "", "newer": null, "cases": []}
         Do p.%Set("pid", n, "number")
-        Set reps = seg.GetValueAt("3(*)"), blank = 0
-        For r = 1:1:reps {
-            Set id = seg.GetValueAt("3(" _ r _ ").1")
-            Continue:id=""
-            Set authority = seg.GetValueAt("3(" _ r _ ").4.1")
-            Set:authority="" authority = seg.GetValueAt("3(" _ r _ ").4")
-            Set:authority="" blank = 1
-            Do p.keys.%Push({"identifier": (id), "authority": (authority)})
+        Set blank = 0
+        Kill walk
+        While ##class(Shutter.Util.OperationKey).NextIdentifier(seg, 3, .walk) {
+            Continue:walk("id")=""
+            Set:walk("authority")="" blank = 1
+            Do p.keys.%Push({"identifier": (walk("id")), "authority": (walk("authority"))})
         }
         If p.keys.%Size() = 0 {
             Do ..Held(p, "unreadable", "patient " _ n _ " of the message has no identifier in PID-3")
@@ -433,19 +436,40 @@ ClassMethod Patients(msg) As %DynamicArray
     Quit list
 }
 
-/// Whether two key lists share a key (identifier and authority, both exactly).
-ClassMethod Shares(a As %DynamicArray, b As %DynamicArray, Output key As %DynamicObject) As %Boolean
+/// The keys' places in their list, by authority and identifier: the first place of each, none for a key with no authority. inSql:
+/// as Shutter's tables compare them, in capitals.
+ClassMethod Places(keys As %DynamicArray, Output places, inSql As %Boolean = 0) [ Private ]
 {
-    Set key = ""
-    Set ia = a.%GetIterator()
-    While ia.%GetNext(, .x) {
-        Continue:x.authority=""
-        Set ib = b.%GetIterator()
-        While ib.%GetNext(, .y) {
-            If (x.identifier = y.identifier) && (x.authority = y.authority) Set key = x Return 1
-        }
+    Kill places
+    Set iter = keys.%GetIterator()
+    While iter.%GetNext(.i, .k) {
+        Continue:(k.authority="")||(k.identifier="")
+        Set authority = ..Sub(k.authority, inSql), id = ..Sub(k.identifier, inSql)
+        Set:'$DATA(places(authority, id)) places(authority, id) = i
     }
-    Quit 0
+}
+
+/// A text as a subscript, which has a greatest length: a longer one by its length and its digest.
+ClassMethod Sub(text As %String, inSql As %Boolean = 0) As %String [ Private ]
+{
+    Set:inSql text = $SYSTEM.SQL.Functions.SQLUPPER(text)
+    Quit $SELECT($LENGTH(text) < 200: text, 1: $LENGTH(text) _ $CHAR(0) _ $SYSTEM.Encryption.SHAHash(256, $ZCONVERT(text, "O", "UTF8")))
+}
+
+/// Whether two key lists share a key (identifier and authority, both exactly): the first of a's that b has. places is a's
+/// (Places), so that one list can be held against thousands of others.
+ClassMethod Shares(a As %DynamicArray, ByRef places, b As %DynamicArray, Output key As %DynamicObject) As %Boolean
+{
+    Set key = "", first = ""
+    Set ib = b.%GetIterator()
+    While ib.%GetNext(, .y) {
+        Continue:(y.authority="")||(y.identifier="")
+        Set place = $GET(places(..Sub(y.authority), ..Sub(y.identifier)))
+        Set:(place'="")&&((first="")||(place<first)) first = place
+    }
+    Quit:first="" 0
+    Set key = a.%Get(first)
+    Quit 1
 }
 
 /// The item's headers in ns newer than the origin, oldest first, less this run's own clones and the set's members: Queued
@@ -639,8 +663,10 @@ ClassMethod IdentityOf(bodyId As %String, time As %String) As %String [ Private 
         Continue:(name'="PID")&&(name'="MRG")
         Set text = $ZSTRIP(seg.OutputToString(seps), ">", $CHAR(13, 10))
         Set field = $PIECE(text, fs, $SELECT(name = "PID": 4, 1: 2))
-        For r = 1:1:$LENGTH(field, rs) {
-            Set rep = $PIECE(field, rs, r), id = $PIECE(rep, cs, 1)
+        // From its beginning to its end: a piece asked for by its number is counted from the first each time.
+        Set at = 1
+        While at {
+            Set from = at, at = $FIND(field, rs, from), rep = $SELECT(at: $EXTRACT(field, from, at - 2), 1: $EXTRACT(field, from, *)), id = $PIECE(rep, cs, 1)
             Continue:id=""
             Set auth = $PIECE($PIECE(rep, cs, 4), ss, 1)
             Set:auth="" auth = $PIECE(rep, cs, 4)
@@ -659,21 +685,45 @@ ClassMethod IdentityOf(bodyId As %String, time As %String) As %String [ Private 
 /// words), or "". why is set when the cases could not all be read: "" then says nothing.
 ClassMethod IdentityCase(keys As %DynamicArray, created As %String, Output why As %String) As %List
 {
-    Set after = ..Iso(created), why = ""
-    Set iter = keys.%GetIterator()
-    While iter.%GetNext(, .k) {
-        Continue:k.authority=""
-        Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT CaseId, Event, OpenedAt FROM Shutter_Store.""Case"" WHERE ((PatientId = ? AND PatientIdAuthority = ?) OR (PriorPatientId = ? AND PriorPatientIdAuthority = ?)) ORDER BY ID", k.identifier, k.authority, k.identifier, k.authority)
-        If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "a merge of this patient") Return ""
-        While rs.%Next() {
-            Set event = $ZCONVERT(rs.%Get("Event"), "U")
-            Continue:(event'="MERGE")&&'(..#IDENTITYEVENTS [ ("," _ event _ ","))
-            Continue:(after'="")&&'($EXTRACT(rs.%Get("OpenedAt"), 1, 19) ] $EXTRACT(after, 1, 19))
-            Return $LISTBUILD(rs.%Get("CaseId"), ..KeyWords(k))
+    Set after = ..Iso(created), why = "", found = "", first = ""
+    Do ..Places(keys, .places, 1)
+    Quit:'$DATA(places) ""
+    // One read of the merges for all the keys: a patient's number has no index, so a read for each key went through the cases each time.
+    Set few = ..Few(keys, $LISTBUILD("PatientId", "PriorPatientId"), .args)
+    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT CaseId, Event, OpenedAt, PatientId, PatientIdAuthority, PriorPatientId, PriorPatientIdAuthority FROM Shutter_Store.""Case"" WHERE Event IN ('MERGE', '" _ $REPLACE($EXTRACT(..#IDENTITYEVENTS, 2, *-1), ",", "', '") _ "')" _ few _ " ORDER BY ID", args...)
+    If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "a merge of this patient") Quit ""
+    While rs.%Next() {
+        Set event = $ZCONVERT(rs.%Get("Event"), "U")
+        Continue:(event'="MERGE")&&'(..#IDENTITYEVENTS [ ("," _ event _ ","))
+        Continue:(after'="")&&'($EXTRACT(rs.%Get("OpenedAt"), 1, 19) ] $EXTRACT(after, 1, 19))
+        For side = "", "Prior" {
+            Set place = ..PlaceOf(.places, rs.%Get(side _ "PatientIdAuthority"), rs.%Get(side _ "PatientId"))
+            // The first of the keys that a merge names, and the first such merge.
+            If (place '= "") && ((first = "") || (place < first)) Set first = place, found = rs.%Get("CaseId")
         }
-        If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "a merge of this patient") Return ""
     }
-    Quit ""
+    If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "a merge of this patient") Quit ""
+    Quit $SELECT(first = "": "", 1: $LISTBUILD(found, ..KeyWords(keys.%Get(first))))
+}
+
+/// The condition that one of the columns holds one of the keys' identifiers, with its arguments added to args, where the keys are at
+/// most FEW: the read then passes the other cases over by itself. "" for more, which the reader tells apart.
+ClassMethod Few(keys As %DynamicArray, columns As %List, ByRef args) As %String [ Private ]
+{
+    Set args = $GET(args, 0), size = keys.%Size(), sql = ""
+    Quit:(size=0)||(size>..#FEW) ""
+    For i = 1:1:$LISTLENGTH(columns) {
+        Set sql = sql _ $SELECT(i = 1: "", 1: " OR ") _ $LIST(columns, i) _ " IN (?" _ $REPLACE($JUSTIFY("", size - 1), " ", ", ?") _ ")"
+        For k = 0:1:size-1 { Set args = args + 1, args(args) = keys.%Get(k).identifier }
+    }
+    Quit " AND (" _ sql _ ")"
+}
+
+/// Where a case's patient stands among the keys (Places, inSql), or "".
+ClassMethod PlaceOf(ByRef places, authority As %String, id As %String) As %String [ Private ]
+{
+    Quit:(authority="")||(id="") ""
+    Quit $GET(places(..Sub(authority, 1), ..Sub(id, 1)))
 }
 
 /// Why a patient is held whose cases of Shutter's could not all be read.
@@ -687,20 +737,29 @@ ClassMethod CasesUnread(message As %String, what As %String) As %String [ Privat
 /// could not all be read.
 ClassMethod OpenCases(keys As %DynamicArray, receiver As %String, exclude As %List = "", withCopy As %Boolean = 0, Output why As %String) As %DynamicArray
 {
-    Set cases = [], seen = "", why = ""
-    Set iter = keys.%GetIterator()
-    While iter.%GetNext(, .k) {
-        Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT CaseId, State, SourceHeaderId FROM Shutter_Store.""Case"" WHERE PatientId = ? AND PatientIdAuthority = ? AND Receiver = ? AND State <> 'resolved' ORDER BY ID", k.identifier, k.authority, receiver)
-        If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "an unresolved one for this patient") Return cases
-        While rs.%Next() {
-            Set id = rs.%Get("CaseId")
-            Continue:$LISTFIND(exclude, id)||$LISTFIND(seen, id)
-            Set seen = seen _ $LISTBUILD(id)
-            Set c = {"caseId": (id), "state": (rs.%Get("State"))}
-            Set:withCopy c.sourceHeaderId = rs.%Get("SourceHeaderId")
+    Set cases = [], why = ""
+    Do ..Places(keys, .places, 1)
+    Quit:'$DATA(places) cases
+    // One read for all the keys, as in IdentityCase; then the cases in the order of the keys, each key's oldest first.
+    Set args = 1, args(1) = receiver, few = ..Few(keys, $LISTBUILD("PatientId"), .args)
+    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT CaseId, State, SourceHeaderId, PatientId, PatientIdAuthority FROM Shutter_Store.""Case"" WHERE Receiver = ? AND State <> 'resolved'" _ few _ " ORDER BY ID", args...)
+    If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "an unresolved one for this patient") Quit cases
+    While rs.%Next() {
+        Set id = rs.%Get("CaseId"), place = ..PlaceOf(.places, rs.%Get("PatientIdAuthority"), rs.%Get("PatientId"))
+        Continue:(place="")||$LISTFIND(exclude, id)
+        Set found(place, $INCREMENT(found)) = $LISTBUILD(id, rs.%Get("State"), rs.%Get("SourceHeaderId"))
+    }
+    If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "an unresolved one for this patient")
+    Set place = ""
+    For {
+        Set place = $ORDER(found(place)) Quit:place=""
+        Set n = ""
+        For {
+            Set n = $ORDER(found(place, n), 1, one) Quit:n=""
+            Set c = {"caseId": ($LIST(one, 1)), "state": ($LIST(one, 2))}
+            Set:withCopy c.sourceHeaderId = $LIST(one, 3)
             Do cases.%Push(c)
         }
-        If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "an unresolved one for this patient") Return cases
     }
     Quit cases
 }

@@ -146,19 +146,18 @@ def main():
 
     if names and not args.no_compile:
         result = api.compile(names, args.flags)
+        # IRIS's own status decides, never a word of the console: an instance in German writes FEHLER, and a class may have the word
+        # error in its name. The console is shown for what it adds, the place of each error in a routine.
         errors = result.get("status", {}).get("errors", [])
-        console = result.get("console", [])
-        bad = [line for line in console if "ERROR" in line or "error" in line.lower() and "0 error" not in line.lower()]
-        for line in bad:
-            print(line)
         if errors:
             failed += 1
+            for line in result.get("console", []):
+                if line.startswith("ERROR: "):
+                    print(line)
             for e in errors:
                 print("COMPILE ERROR: " + e.get("error", str(e)))
-        if not errors and not bad:
+        else:
             print(f"compiled {len(names)} documents ({args.flags})")
-        elif bad and not errors:
-            failed += 1
     return 1 if failed else 0
 
 

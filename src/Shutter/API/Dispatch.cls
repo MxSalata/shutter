@@ -139,9 +139,10 @@ ClassMethod ForwardClass(url As %String) As %String
 
 /// Before any route: a forwarded prefix whose class is not in this build answers 404 not_in_build. A class that is there runs its
 /// own checks, as CONTRACTS 17 says every forwarded endpoint must (Allow, the CSRF header, the Idempotency-Key, a bounded body).
+/// Every answer is in English, IRIS's own errors in it too: IRIS would write those in the browser's language.
 ClassMethod OnPreDispatch(pUrl As %String, pMethod As %String, ByRef pContinue As %Boolean) As %Status
 {
-    Set pContinue = 1
+    Set pContinue = 1, %response.Language = "en"
     Set class = ..ForwardClass(pUrl)
     If (class '= "") && '##class(%Dictionary.CompiledClass).%ExistsId(class) {
         Do ..Fail("404 Not Found", "not_in_build", "This build has no " _ $PIECE(pUrl, "/", 2))

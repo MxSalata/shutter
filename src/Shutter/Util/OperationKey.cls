@@ -25,13 +25,54 @@ ClassMethod FromParts(sourceSystem As %String, authority As %String, patientId A
     Quit sourceSystem _ "^" _ authority _ "^" _ patientId _ "^" _ encounterId _ "^" _ event _ "^" _ eventTime
 }
 
+/// The next repetition of a CX field (PID-3, MRG-1) of a segment: 1, with walk its number, walk("id") its identifier,
+/// walk("authority") its authority (CX.4.1, else CX.4) and walk("type") its CX.5; 0 after the last. A walk begins with walk
+/// undefined. The field of a stored segment is read once, from its beginning to its end, in the time of its length: IRIS counts a
+/// repetition asked for by its number from the first each time, so a message with thousands of identifiers took many seconds.
+ClassMethod NextIdentifier(seg As EnsLib.HL7.Segment, field As %Integer, ByRef walk) As %Boolean
+{
+    If '$DATA(walk) {
+        Set walk = 0, walk("at") = 0, cut = 1
+        // A segment that is not stored is kept taken apart, by separators it need not name: each part is at hand by its number there.
+        If seg.ID '= "" Set walk("text") = seg.GetValueAt(field, , , , , .cut), walk("at") = 1, walk("cs") = seg.CS, walk("rs") = seg.RS, walk("ss") = seg.SS
+        // A field longer than a string can be comes cut short: its last repetition here, and those after it, are read by number too.
+        Set walk("last") = $SELECT(cut: +seg.GetValueAt(field _ "(*)"), 1: 0)
+    }
+    Set walk = walk + 1, from = walk("at"), to = $SELECT(from: $FIND(walk("text"), walk("rs"), from), 1: 0), walk("at") = to
+    If from && (to || (walk("last") = 0)) {
+        Set one = $SELECT(to: $EXTRACT(walk("text"), from, to - 2), 1: $EXTRACT(walk("text"), from, *)), authority = $PIECE(one, walk("cs"), 4)
+        Set walk("id") = $PIECE(one, walk("cs"), 1), walk("type") = $PIECE(one, walk("cs"), 5), walk("authority") = $PIECE(authority, walk("ss"), 1)
+    } Else {
+        Quit:walk>walk("last") 0
+        Set one = field _ "(" _ walk _ ").", authority = seg.GetValueAt(one _ "4")
+        Set walk("id") = seg.GetValueAt(one _ "1"), walk("type") = seg.GetValueAt(one _ "5"), walk("authority") = seg.GetValueAt(one _ "4.1")
+    }
+    Set:walk("authority")="" walk("authority") = authority
+    Quit 1
+}
+
+/// The message's first PID, wherever the structure puts it (as Value finds it), or "".
+ClassMethod PidOf(message As EnsLib.HL7.Message) As EnsLib.HL7.Segment
+{
+    Set seg = message.GetSegmentAt("PID"), index = ""
+    Set:'$ISOBJECT(seg) seg = message.FindSegment("PID", .index)
+    Quit seg
+}
+
+/// Which repetition of a CX field names the patient: the first typed MR (CX.5), whichever it is, else the first (D2).
+ClassMethod MainRepetition(seg As EnsLib.HL7.Segment, field As %Integer) As %Integer
+{
+    Quit:'$ISOBJECT(seg) 1
+    While ..NextIdentifier(seg, field, .walk) { Return:$ZCONVERT(walk("type"),"U")="MR" +walk }
+    Quit 1
+}
+
 /// The patient identifier and its assigning authority: the PID-3 repetition typed MR (PID-3.5) whichever it is,
 /// else the first repetition (D2). Every reader of PID-3 uses this, so one patient gets one identifier. typeCode is
 /// the chosen repetition's PID-3.5.
 ClassMethod PatientIdentifier(message As EnsLib.HL7.Message, Output authority As %String, Output typeCode As %String) As %String
 {
-    Set reps = +..Value(message, "PID", "3(*)"), pick = 1
-    For r = 1:1:reps { If $ZCONVERT(..Value(message, "PID", "3(" _ r _ ").5"), "U") = "MR" Set pick = r Quit }
+    Set pick = ..MainRepetition(..PidOf(message), 3)
     Set authority = ..Value(message, "PID", "3(" _ pick _ ").4.1")
     If authority = "" Set authority = ..Value(message, "PID", "3(" _ pick _ ").4")
     Set typeCode = ..Value(message, "PID", "3(" _ pick _ ").5")
@@ -144,8 +185,7 @@ ClassMethod MergeFields(message As EnsLib.HL7.Message, op As %DynamicObject)
         Quit:((index = "") || '$ISOBJECT(seg))
         Set groups = groups + 1
         If groups = 1 {
-            Set reps = +seg.GetValueAt("1(*)"), pick = 1
-            For r = 1:1:reps { If $ZCONVERT(seg.GetValueAt("1(" _ r _ ").5"), "U") = "MR" Set pick = r Quit }
+            Set pick = ..MainRepetition(seg, 1)
             Set priorAuthority = seg.GetValueAt("1(" _ pick _ ").4.1")
             If priorAuthority = "" Set priorAuthority = seg.GetValueAt("1(" _ pick _ ").4")
             Set op."prior_patient_id" = seg.GetValueAt("1(" _ pick _ ").1")
