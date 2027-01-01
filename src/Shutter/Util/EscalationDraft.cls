@@ -188,10 +188,8 @@ ClassMethod Identifiers(case As Shutter.Store.Case) As %DynamicObject
         Quit:'$ISOBJECT(header)
         Set msg = ##class(EnsLib.HL7.Message).%OpenId(header.MessageBodyId)
         Quit:'$ISOBJECT(msg)
-        Set n = +##class(Shutter.Util.OperationKey).Value(msg, "PID", "3(*)")
-        For i = 1:1:n {
-            If $ZCONVERT(##class(Shutter.Util.OperationKey).Value(msg, "PID", "3(" _ i _ ").5"), "U") = "NH" Set o.nhs = ##class(Shutter.Util.OperationKey).Value(msg, "PID", "3(" _ i _ ").1") Quit
-        }
+        Set pid = ##class(Shutter.Util.OperationKey).PidOf(msg)
+        If $ISOBJECT(pid) { While ##class(Shutter.Util.OperationKey).NextIdentifier(pid, 3, .walk) { If $ZCONVERT(walk("type"), "U") = "NH" Set o.nhs = walk("id") Quit } }
         Set dob = $EXTRACT(##class(Shutter.Util.OperationKey).Value(msg, "PID", "7.1"), 1, 8)
         If dob ?8N Set o.dob = $EXTRACT(dob, 1, 4) _ "-" _ $EXTRACT(dob, 5, 6) _ "-" _ $EXTRACT(dob, 7, 8)
     } Catch {
