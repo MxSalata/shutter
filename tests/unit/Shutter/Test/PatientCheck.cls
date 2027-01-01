@@ -516,6 +516,24 @@ Method TestCancelOtherOrderGoes()
     Do $$$AssertNotTrue(r.hold, "a cancellation names its own order: " _ r.why)
 }
 
+/// A merge or an identity change after M that names M's identifier with no authority, in MRG-1 or in PID-3, holds it: it can't be
+/// shown to be another patient's. Another identifier with no authority holds nothing.
+Method TestAMergeWithoutAnAuthority()
+{
+    Do ..OrdersReceiver()
+    Set same = "9990000284", whole = "9990000285^^^NHS^NH"
+    For row = $LISTBUILD(whole, same, 1), $LISTBUILD(same, whole, 1), $LISTBUILD(whole, "MRN3^^^HOSP^MR~" _ same, 1), $LISTBUILD(whole, "9990000286", 0), $LISTBUILD("9990000286", whole, 0) {
+        For event = "A40", "A47" {
+            Set what = event _ ", PID-3 " _ $LIST(row, 1) _ ", MRG-1 " _ $LIST(row, 2) _ ": "
+            Set origin = ..Header(..Order("ORU^R01", same _ "^^^NHS^NH", "ORD1", "", {}), 8)
+            Do ..AdtBody(..ADT(event, $LIST(row, 1), $LIST(row, 2)), $SELECT(event = "A40": "2.5.1:ADT_A39", 1: ""))
+            Set r = ..Check(origin)
+            If '$LIST(row, 3) Do $$$AssertNotTrue(r.hold, what _ "holds nothing: " _ r.why) Continue
+            Do $$$AssertTrue(r.hold && (r.why [ ("names identifier " _ same _ " with no assigning authority, so a merge or a change of this patient can't be ruled out")), what _ "holds: " _ r.why)
+        }
+    }
+}
+
 /// N3: an A40, an A34 and an A47 after M, naming the patient in MRG-1 or in PID-3, to any item, hold.
 Method TestMergeHolds()
 {

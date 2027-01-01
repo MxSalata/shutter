@@ -17,7 +17,8 @@
 ///
 /// A newer message that may be this patient's holds as one that is: it has no PID though its type is about a patient
 /// (NOPATIENT), a PID without an identifier, or the same identifier with no authority (Doubt). Another identifier with no
-/// authority holds nothing, or a feed that never sends one would hold every message. An order or result proven to be about
+/// authority holds nothing, or a feed that never sends one would hold every message. A merge or an identity change that names
+/// the patient's identifier with no authority holds in the same way. An order or result proven to be about
 /// other orders passes, as one of the same patient does.
 ///
 /// The order rule (scope order) is for an ORM, OML, OMG, OMI, ORU or OUL at an orders_results receiver with an order number
@@ -200,6 +201,11 @@ ClassMethod OrderPatient(p As %DynamicObject, ByRef info, mine As %DynamicArray,
     While ei.%GetNext(, .e) {
         If ..Shares(p.keys, .places, e.keys, .key) {
             Do ..Held(p, "identity", "an ADT^" _ e.event _ " at " _ ..Clock(e.time) _ " (" _ $SELECT(e.header '= "": "header " _ e.header, 1: "body " _ e.body) _ ") merges or changes " _ ..KeyWords(key) _ ", after this message was created: the receiver may hold the patient under another identifier")
+            Quit
+        }
+        Set doubt = ..Doubt(.ids, e.keys, "")
+        If doubt '= "" {
+            Do ..Held(p, "unreadable", "an ADT^" _ e.event _ " at " _ ..Clock(e.time) _ " (" _ $SELECT(e.header '= "": "header " _ e.header, 1: "body " _ e.body) _ "), after this message was created, " _ doubt _ ", so a merge or a change of this patient can't be ruled out")
             Quit
         }
     }
