@@ -2,7 +2,7 @@ import { expect, test, type Page } from './test';
 import { audit } from './axe';
 import { area } from './areas/case';
 import { skipWelcome } from './guide';
-import { go, signIn } from './helpers';
+import { go, recordedDay, signIn } from './helpers';
 
 /**
  * The case page's precedents and its board's run timeline, in the trial. The recording holds the precedents its
@@ -79,7 +79,7 @@ test.describe(`precedents in the trial ${area.tag}`, () => {
     await go(page, '/cases/C-000009?tab=audit');
     const section = page.getByRole('region', { name: 'Precedents' });
     await expect(section.getByTestId('precedents-line')).toContainText(
-      'Approved and verified 1 time, rejected 0 times here in the last 180 days; last approved by approver on 2 Nov (case C-000002).',
+      `Approved and verified 1 time, rejected 0 times here in the last 180 days; last approved by approver on ${recordedDay('2 Nov')} (case C-000002).`,
     );
     await section.getByRole('button', { name: 'See them' }).click();
     const table = section.getByRole('table');

@@ -3,6 +3,7 @@ import fixtures from '../src/mocks/fixtures.json' with { type: 'json' };
 import { withLiveClock } from '../src/test/runs';
 import { audit } from './axe';
 import { area } from './areas/case';
+import { recordedDay } from './helpers';
 
 /**
  * The case page live, against a stand-in for a v1.35 server, on the build IRIS serves: the `iris-trial` project picks
@@ -371,7 +372,7 @@ test.describe(`the live case page against a v1.35 server ${area.tag}`, () => {
     const under = outcome.getByTestId('next-action-precedents');
     await expect(under).toBeVisible();
     expect(await visible(page, 'precedents-line')).toBe(
-      'Precedents: approved and verified 1 time, rejected 1 time here in the last 180 days; last approved by approver on 2 Nov (case C-000301), under an earlier policy.',
+      `Precedents: approved and verified 1 time, rejected 1 time here in the last 180 days; last approved by approver on ${recordedDay('2 Nov')} (case C-000301), under an earlier policy.`,
     );
     await expect(under.getByRole('link', { name: 'C-000301' })).toBeVisible();
     await shot(page, 'live-precedents-under-the-approval', outcome);
@@ -382,12 +383,16 @@ test.describe(`the live case page against a v1.35 server ${area.tag}`, () => {
     const table = section.getByRole('table');
     await expect(table.getByRole('row')).toHaveCount(4);
     const retiredRow = table.getByRole('row').nth(3);
-    await expect(retiredRow).toContainText("Retired by mx on 1 Nov: the receiver's contract changed");
+    await expect(retiredRow).toContainText(
+      `Retired by mx on ${recordedDay('1 Nov')}: the receiver's contract changed`,
+    );
     await expect(retiredRow.getByRole('cell').nth(2)).toHaveCSS('text-decoration-line', 'line-through');
     await expect(section.getByRole('button', { name: /approve/i })).toHaveCount(0);
     await shot(page, 'live-precedents-audit-trail', section);
 
-    await section.getByRole('button', { name: 'Retire the precedent from C-000301, 2 Nov' }).click();
+    await section
+      .getByRole('button', { name: `Retire the precedent from C-000301, ${recordedDay('2 Nov')}` })
+      .click();
     const dialog = page.getByRole('dialog', { name: 'Retire a precedent' });
     await expect(dialog.getByText('Live system')).toBeVisible();
     const submit = dialog.getByRole('button', { name: 'Retire it' });
@@ -402,10 +407,10 @@ test.describe(`the live case page against a v1.35 server ${area.tag}`, () => {
       { id: '12', body: { reason: 'a test approval on the training receiver' }, csrf: 'Shutter' },
     ]);
     await expect(table.getByRole('row').nth(1)).toContainText(
-      'Retired by approver on 2 Nov: a test approval on the training receiver',
+      `Retired by approver on ${recordedDay('2 Nov')}: a test approval on the training receiver`,
     );
     await expect(section.getByTestId('precedents-line')).toHaveText(
-      'Approved and verified 0 times, rejected 1 time here in the last 180 days; last rejected by mx on 1 Nov (case C-000287), under an earlier policy.',
+      `Approved and verified 0 times, rejected 1 time here in the last 180 days; last rejected by mx on ${recordedDay('1 Nov')} (case C-000287), under an earlier policy.`,
     );
   });
 
@@ -415,7 +420,9 @@ test.describe(`the live case page against a v1.35 server ${area.tag}`, () => {
     await page.getByRole('tab', { name: 'Audit trail' }).click();
     const section = page.getByRole('region', { name: 'Precedents' });
     await section.getByRole('button', { name: 'See them' }).click();
-    await section.getByRole('button', { name: 'Retire the precedent from C-000287, 1 Nov' }).click();
+    await section
+      .getByRole('button', { name: `Retire the precedent from C-000287, ${recordedDay('1 Nov')}` })
+      .click();
     const dialog = page.getByRole('dialog', { name: 'Retire a precedent' });
     await dialog.getByRole('textbox', { name: /Why retire it/ }).fill('stale');
     await dialog.getByRole('button', { name: 'Retire it' }).click();
@@ -469,7 +476,9 @@ for (const colorScheme of ['light', 'dark'] as const)
       await expect(section.getByRole('table')).toBeVisible();
       expect(await audit(page)).toEqual([]);
       if (colorScheme === 'dark') await shot(page, 'live-precedents-audit-trail-dark', section);
-      await section.getByRole('button', { name: 'Retire the precedent from C-000301, 2 Nov' }).click();
+      await section
+        .getByRole('button', { name: `Retire the precedent from C-000301, ${recordedDay('2 Nov')}` })
+        .click();
       await expect(page.getByRole('dialog', { name: 'Retire a precedent' })).toBeVisible();
       expect(await audit(page)).toEqual([]);
     });

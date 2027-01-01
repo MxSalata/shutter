@@ -119,3 +119,6 @@ export function screenName(screen: Screen): string {
 export async function atWidth(page: Page, screen: Screen) {
   if (screen.width) await page.setViewportSize({ width: screen.width, height: 800 });
 }
+
+/** A day of the recordings (2026), such as "2 Nov", as the pages write it: from the next year on with its year. */
+export const recordedDay = (day: string) => (new Date().getFullYear() === 2026 ? day : `${day} 2026`);
