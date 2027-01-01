@@ -15,7 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { keys, useHealth, useMe, useSignIn, useSignOut } from '@/api/hooks';
-import { useUnconfirmedSignOuts } from '@/api/signOut';
+import { recordSignOut, useUnconfirmedSignOuts } from '@/api/signOut';
 import { BrandMark } from '@/components/BrandMark';
 import { StatusNotice } from '@/components/StatusBadge';
 import { TechDetail } from '@/components/TechDetail';
@@ -114,7 +114,7 @@ export default function LoginPage() {
       { username: username.trim(), password },
       {
         onSuccess: () => {
-          useUnconfirmedSignOuts.setState({ count: 0 });
+          recordSignOut(() => ({ count: 0 }));
           navigate(from, { replace: true });
         },
       },

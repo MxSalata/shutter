@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SIGNED_OUT, takeEndedSession } from '@/api/endedSession';
+import { SIGNED_OUT } from '@/api/endedSession';
 import { useUnconfirmedSignOuts } from '@/api/signOut';
 import { ApiError } from '@/lib/errors';
 import { forgetSessionOn401, queryClient } from './query';
@@ -24,21 +24,23 @@ describe('forgetSessionOn401', () => {
 
 describe("another tab's sign-out", () => {
   const KEY = 'shutter:unconfirmed-sign-outs';
+  const stored = (count: number) => JSON.stringify({ state: { count }, version: 0 });
   const elsewhere = (count: number) => {
-    localStorage.setItem(KEY, JSON.stringify({ state: { count }, version: 0 }));
-    window.dispatchEvent(new StorageEvent('storage', { key: KEY }));
+    const oldValue = localStorage.getItem(KEY);
+    localStorage.setItem(KEY, stored(count));
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY, oldValue, newValue: stored(count) }));
   };
+  const broughtBack = () => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
   afterEach(() => {
     useUnconfirmedSignOuts.setState({ count: 0, asking: false });
     localStorage.clear();
   });
 
-  it('is this one too: who was signed in is forgotten here, and known to a next sign-in', () => {
+  it('is this one too: who was signed in is forgotten here', () => {
     queryClient.setQueryData(['me'], { username: 'approver' });
     elsewhere(1);
     expect(useUnconfirmedSignOuts.getState().count).toBe(1);
     expect(queryClient.getQueryData(['me'])).toBeUndefined();
-    expect(takeEndedSession()).toBe('approver');
   });
 
   it('takes with it what this tab held, so that whoever signs in there finds nothing of it here', () => {
@@ -53,6 +55,33 @@ describe("another tab's sign-out", () => {
     elsewhere(0);
     expect(heard).toHaveBeenCalledTimes(1);
     window.removeEventListener(SIGNED_OUT, heard);
+  });
+
+  it('takes it along in a tab that was asleep too, and hears of it when the server has confirmed it', () => {
+    queryClient.setQueryData(['cases'], [{ id: 1 }]);
+    localStorage.setItem(KEY, stored(0));
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY, oldValue: null, newValue: stored(1) }));
+    expect(queryClient.getQueryData(['cases'])).toBeUndefined();
+    expect(useUnconfirmedSignOuts.getState().count).toBe(0);
+  });
+
+  it('is found by a page that Back brings back as it was left, which heard of nothing', () => {
+    queryClient.setQueryData(['me'], { username: 'approver' });
+    queryClient.setQueryData(['cases'], [{ id: 1 }]);
+    localStorage.setItem(KEY, stored(1));
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
+    expect(queryClient.getQueryData(['cases'])).toBeDefined();
+    broughtBack();
+    expect(useUnconfirmedSignOuts.getState().count).toBe(1);
+    expect(queryClient.getQueryData(['me'])).toBeUndefined();
+    expect(queryClient.getQueryData(['cases'])).toBeUndefined();
+  });
+
+  it('or nobody signed out: that page asks who is signed in now, and keeps what it shows until it knows', () => {
+    queryClient.setQueryData(['me'], { username: 'approver' });
+    broughtBack();
+    expect(queryClient.getQueryData(['me'])).toEqual({ username: 'approver' });
+    expect(queryClient.getQueryState(['me'])?.isInvalidated).toBe(true);
   });
 
   it('asks again who is signed in once it is over, so the page opens for nobody it knew before', () => {

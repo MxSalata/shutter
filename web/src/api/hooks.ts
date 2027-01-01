@@ -1,7 +1,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, newIdempotencyKey, seg } from './client';
 import { resolveCan } from './can';
-import { SIGNED_OUT, takeEndedSession } from './endedSession';
+import { announceSignOut, takeOver } from './endedSession';
 import { recordSignOut, useUnconfirmedSignOuts } from './signOut';
 import { isApiError } from '@/lib/errors';
 import {
@@ -100,15 +100,20 @@ export const keys = {
 
 /** The signed-in user, or null when the API says nobody is (401). */
 export function useMe() {
+  const client = useQueryClient();
   return useQuery({
     queryKey: keys.me,
     queryFn: async () => {
       try {
-        return await api.get<Me>('/me');
+        const me = await api.get<Me>('/me');
+        // Before the page opens for somebody else, what it showed the person before goes, as at a sign-out
+        if (takeOver(client, me.username))
+          void client.resetQueries({ predicate: (query) => query.queryKey[0] !== keys.me[0] });
+        return me;
       } catch (e) {
         if (isApiError(e) && e.isUnauthorized) {
           // No session is left in this browser, so a sign-out that was not confirmed has nothing more to say
-          if (useUnconfirmedSignOuts.getState().count) useUnconfirmedSignOuts.setState({ count: 0 });
+          if (e.saysNobody && useUnconfirmedSignOuts.getState().count) recordSignOut(() => ({ count: 0 }));
           return null;
         }
         throw e;
@@ -129,16 +134,10 @@ export function useSignIn() {
   return useMutation({
     mutationFn: (credentials: { username: string; password: string }) =>
       api.post<unknown>('/session', credentials),
-    onSuccess: async (_answer, credentials) => {
-      // After a session that ended without a sign-out, someone else signing in forgets what the earlier person's pages
-      // held (their drafts and typed answers), as a sign-out does; the same person, in any letter case, keeps them
-      const before = takeEndedSession();
-      if (before && before.toLowerCase() !== credentials.username.toLowerCase()) {
-        window.dispatchEvent(new Event(SIGNED_OUT));
-        client.clear();
-      }
-      await client.invalidateQueries({ queryKey: keys.me });
-    },
+    // The password is not kept once the page has gone on
+    gcTime: 0,
+    // Who it is now, the server says: useMe clears the page when it is somebody else than before
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.me }),
   });
 }
 
@@ -154,11 +153,11 @@ export function useSignOut() {
     // Whatever the server answered, this browser forgets everything it showed. The guide (trial pages only) hears
     // SIGNED_OUT, closes and drops its copy in memory; the place stored on the device stays, like the appearance.
     onSettled: (_answer, error) => {
-      window.dispatchEvent(new Event(SIGNED_OUT));
+      announceSignOut(client);
       client.clear();
       client.setQueryData(keys.me, null);
-      // A 401 confirms it as well: there is no session. After any other error there may still be one (LoginPage says so)
-      const confirmed = !error || (isApiError(error) && error.isUnauthorized);
+      // "Nobody is signed in" confirms it as well. After any other error there may still be a session (LoginPage says so)
+      const confirmed = !error || (isApiError(error) && error.saysNobody);
       recordSignOut((s) => ({ count: confirmed ? 0 : s.count + 1, asking: false }));
     },
   });

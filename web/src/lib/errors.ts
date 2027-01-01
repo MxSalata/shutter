@@ -25,6 +25,10 @@ export class ApiError extends Error {
   get isUnauthorized() {
     return this.status === 401;
   }
+  /** Shutter's own answer that nobody is signed in, and not the 401 of something in front of it. */
+  get saysNobody() {
+    return this.isUnauthorized && this.code === 'unauthenticated';
+  }
   get isForbidden() {
     return this.status === 403;
   }

@@ -7,7 +7,7 @@ import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SIGNED_OUT } from '@/api/endedSession';
-import { useSignIn } from '@/api/hooks';
+import { useMe, useSignIn } from '@/api/hooks';
 import { ApiError } from '@/lib/errors';
 import { forgetSessionOn401, queryClient } from '@/query';
 import type { SetupTurnBody, SetupTurnView } from '@/api/types';
@@ -775,18 +775,35 @@ describe('a session that ended without a sign-out', () => {
       state: 'pending',
     });
   }
-  async function signInAs(username: string) {
-    server.use(http.post(`${BASE}/session`, () => HttpResponse.json({ ok: true })));
-    const { result } = renderHook(() => useSignIn(), {
+  /** The sign-in page after another person's session: it asks who is signed in, as every page does, and signs one in. */
+  async function pageOf(first: string) {
+    queryClient.clear(); // the page is loaded anew: nothing is known of the test before
+    let person: string | null = first;
+    server.use(
+      http.get(`${BASE}/me`, () =>
+        person
+          ? HttpResponse.json({ username: person })
+          : HttpResponse.json({ error: 'unauthenticated' }, { status: 401 }),
+      ),
+      http.post(`${BASE}/session`, async ({ request }) => {
+        person = ((await request.json()) as { username: string }).username;
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    const { result } = renderHook(() => ({ me: useMe().data, signIn: useSignIn() }), {
       wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
     });
-    await act(() => result.current.mutateAsync({ username, password: 'pw' }));
+    await waitFor(() => expect(result.current.me?.username).toBe(first));
+    return async (username: string) => {
+      await act(() => result.current.signIn.mutateAsync({ username, password: 'pw' }));
+      await waitFor(() => expect(result.current.me?.username).toBe(username));
+    };
   }
   const expired = () =>
     forgetSessionOn401(new ApiError({ status: 401, method: 'GET', path: '/site-profile', body: null }));
 
   it("forgets the earlier person's draft and typed answers when someone else signs in next", async () => {
-    queryClient.setQueryData(['me'], { username: 'approver' });
+    const signInAs = await pageOf('approver');
     draftWithATurn();
     expired();
     await signInAs('operator');
@@ -796,7 +813,7 @@ describe('a session that ended without a sign-out', () => {
   });
 
   it('keeps them when the same person signs in again, in any letter case', async () => {
-    queryClient.setQueryData(['me'], { username: 'approver' });
+    const signInAs = await pageOf('approver');
     draftWithATurn();
     expired();
     await signInAs('APPROVER');

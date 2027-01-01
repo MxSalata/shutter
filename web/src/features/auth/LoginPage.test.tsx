@@ -238,6 +238,7 @@ describe('LoginPage, after a sign-out', () => {
     ["a gateway's own 502 page", () => page(502, '<h1>Bad gateway</h1>')],
     ['a page of something else, answered as 200', () => page(200, '<title>Maintenance</title>')],
     ['a 403', () => HttpResponse.json({ error: 'forbidden' }, { status: 403 })],
+    ["a gateway's own 401", () => page(401, '<h1>Sign in to the gateway</h1>')],
     ['no connection', () => HttpResponse.error()],
   ])('says the server did not confirm it, and still forgets everything, after %s', async (_name, answer) => {
     const forgets = vi.fn();
@@ -331,6 +332,15 @@ describe('LoginPage, after a sign-out', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).not.toBeInTheDocument());
     expect(useUnconfirmedSignOuts.getState().count).toBe(0);
+  });
+
+  it("says it still after a gateway's own 401, which knows nothing of the session behind it", async () => {
+    useUnconfirmedSignOuts.setState({ count: 1 });
+    server.use(http.get('/api/shutter/me', () => page(401, '<h1>Sign in to the gateway</h1>')));
+    const { client } = renderApp('/home');
+    await waitFor(() => expect(client.getQueryData(keys.me)).toBeNull());
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+    expect(useUnconfirmedSignOuts.getState().count).toBe(1);
   });
 
   it('starts on the button that tries again, which a screen reader reads with the sentence', async () => {

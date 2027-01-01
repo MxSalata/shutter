@@ -3,8 +3,10 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from './client';
-import { keys, useCasesOnce, useDecideApproval, useSaveSiteProfile, useSiteEntries } from './hooks';
+import { SIGNED_OUT } from './endedSession';
+import { keys, useCasesOnce, useDecideApproval, useMe, useSaveSiteProfile, useSiteEntries } from './hooks';
 import type { SiteProfile } from './types';
+import { ApiError } from '@/lib/errors';
 
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 5_000 } } });
 const wrapper =
@@ -13,6 +15,43 @@ const wrapper =
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe('useMe', () => {
+  const nobody = () => new ApiError({ status: 401, method: 'GET', path: '/me', body: null });
+  /** The page while the server names these people, one after the other (null: nobody), and how often it forgot. */
+  async function named(...people: (string | null)[]) {
+    const c = client();
+    const forgets = vi.fn();
+    window.addEventListener(SIGNED_OUT, forgets);
+    const get = vi.spyOn(api, 'get');
+    const answer = (who: string | null) =>
+      who ? get.mockResolvedValueOnce({ username: who }) : get.mockRejectedValueOnce(nobody());
+    answer(people[0]);
+    const { result, unmount } = renderHook(() => useMe(), { wrapper: wrapper(c) });
+    await waitFor(() => expect(result.current.data?.username).toBe(people[0]));
+    c.setQueryData(keys.case('C-1'), { caseId: 'C-1' });
+    for (const who of people.slice(1)) {
+      answer(who);
+      await act(() => c.invalidateQueries({ queryKey: keys.me }));
+      await waitFor(() => expect(result.current.data?.username ?? null).toBe(who));
+    }
+    window.removeEventListener(SIGNED_OUT, forgets);
+    unmount();
+    return { kept: c.getQueryData(keys.case('C-1')) !== undefined, forgot: forgets.mock.calls.length };
+  }
+
+  it('forgets what the page held once the server names somebody else, who signed in on another tab', async () => {
+    expect(await named('ann', 'ben')).toEqual({ kept: false, forgot: 1 });
+  });
+
+  it('also when the session had ended in between, and it was this call that heard of it', async () => {
+    expect(await named('ann', null, 'ben')).toEqual({ kept: false, forgot: 1 });
+  });
+
+  it('keeps it for the same person, in any letter case, after a session that ended', async () => {
+    expect(await named('ann', null, 'Ann', 'ann')).toEqual({ kept: true, forgot: 0 });
+  });
 });
 
 describe('useCasesOnce', () => {

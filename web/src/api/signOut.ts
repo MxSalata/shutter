@@ -45,18 +45,38 @@ export function recordSignOut(change: (s: SignOuts) => Partial<SignOuts>): void 
   }
 }
 
+/** The count in a stored value, 0 for none. */
+function countIn(value: string | null): number {
+  try {
+    return (JSON.parse(value ?? '') as { state: SignOuts }).state.count;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Takes over what another tab of this browser records here, then calls `changed`, with true when somebody has just
  * signed out there. Answers the way to stop. A tab that is asking itself waits for its own answer: what is changed under
  * it would take the page away that leads to the sign-in.
+ *
+ * Whether it was a sign-out is read from the event: a tab the browser had put to sleep hears of it late, when the store
+ * may hold the confirmation already. A page that Back brings back as it was left has heard nothing at all, so it looks.
  */
 export function followOtherTabs(changed: (signedOut: boolean) => void): () => void {
   const stored = (e: StorageEvent) => {
     if (e.key !== KEY || useUnconfirmedSignOuts.getState().asking) return;
-    const before = useUnconfirmedSignOuts.getState().count;
     void useUnconfirmedSignOuts.persist.rehydrate();
-    changed(before === 0 && useUnconfirmedSignOuts.getState().count > 0);
+    changed(countIn(e.oldValue) === 0 && countIn(e.newValue) > 0);
+  };
+  const shown = (e: PageTransitionEvent) => {
+    if (!e.persisted || useUnconfirmedSignOuts.getState().asking) return;
+    void useUnconfirmedSignOuts.persist.rehydrate();
+    if (useUnconfirmedSignOuts.getState().count > 0) changed(true);
   };
   window.addEventListener('storage', stored);
-  return () => window.removeEventListener('storage', stored);
+  window.addEventListener('pageshow', shown);
+  return () => {
+    window.removeEventListener('storage', stored);
+    window.removeEventListener('pageshow', shown);
+  };
 }

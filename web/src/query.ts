@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
-import { SIGNED_OUT, sessionEnded } from '@/api/endedSession';
+import { announceSignOut } from '@/api/endedSession';
 import { followOtherTabs } from '@/api/signOut';
 import { isApiError } from '@/lib/errors';
 
@@ -9,14 +9,8 @@ import { isApiError } from '@/lib/errors';
  */
 export function forgetSessionOn401(error: unknown) {
   if (isApiError(error) && error.isUnauthorized && error.path !== '/me' && error.path !== '/session') {
-    rememberWhoLeft();
     queryClient.setQueryData(['me'], null);
   }
-}
-
-/** Who it was, so that someone else signing in next on this tab gets none of their page's state. */
-function rememberWhoLeft() {
-  sessionEnded(queryClient.getQueryData<{ username?: string } | null>(['me'])?.username);
 }
 
 export const queryClient = new QueryClient({
@@ -41,11 +35,15 @@ export const queryClient = new QueryClient({
  * browser's, so this tab asks again who is signed in.
  */
 followOtherTabs((signedOut) => {
-  rememberWhoLeft();
   if (signedOut) {
     // As in the tab that signed out: the next person may open this one without a sign-in of their own here
-    window.dispatchEvent(new Event(SIGNED_OUT));
+    announceSignOut(queryClient);
     queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' });
   }
   void queryClient.resetQueries({ queryKey: ['me'] });
+});
+
+/** A page that Back brings back as it was left asks too: somebody else may have signed in since. */
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) void queryClient.invalidateQueries({ queryKey: ['me'] });
 });

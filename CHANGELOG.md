@@ -19,6 +19,8 @@ section 8, says what reads differently. CONTRACTS 1.78.
 - **If the server does not confirm a sign-out, no tab of that browser opens Shutter again before somebody signs in.** A new tab, or
   one that was open already, went on in the same session until now. The sign-in page says that the session may still be open on the
   server and what ends it. The other tabs leave at once after a confirmed sign-out, too.
+- **Somebody who signs in after another person finds nothing of theirs in an open tab,** also when the session had only expired, or the
+  sign-in was on another tab. Unsaved site settings and questions to Ask Shutter could still be there.
 - Signing out without a network says that it did not work. It did nothing and said nothing before.
 
 **Groups of refusals**
@@ -27,8 +29,8 @@ section 8, says what reads differently. CONTRACTS 1.78.
   Its case was opened for another failure, so the group never had it.
 - **A refusal whose delivery Shutter could not find at once is looked for again** every minute while its case is open, for seven days.
   It gave up after two minutes before, and only the Doctor counted it.
-- A refused document's group shows the receiver's code when there are one to three digits in it, as the document's case does. Any other
-  still needs a rule, since it could be a patient's number or name.
+- A refused document's group shows the receiver's code when it is a short one: one to three digits, with at most three letters before
+  them. Any other still needs a rule, since it could be a patient's number or name. A restricted document's case shows no longer code either.
 
 **Large sites**
 

@@ -63,8 +63,10 @@ describe('the count of sign-outs that were not confirmed', () => {
     const changed = vi.fn();
     const stop = followOtherTabs(changed);
     const says = (key: string, count: number) => {
-      localStorage.setItem(key, JSON.stringify({ state: { count }, version: 0 }));
-      window.dispatchEvent(new StorageEvent('storage', { key }));
+      const oldValue = localStorage.getItem(key);
+      const newValue = JSON.stringify({ state: { count }, version: 0 });
+      localStorage.setItem(key, newValue);
+      window.dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue }));
     };
     says('shutter:something-else', 3);
     expect(changed).not.toHaveBeenCalled();

@@ -488,7 +488,7 @@ let escalations: Record<string, Escalation[]> = {};
 
 const error = (status: number, code: string, detail: string) =>
   HttpResponse.json({ error: code, detail }, { status });
-const signedOut = () => error(401, 'unauthorized', 'Sign in first');
+const signedOut = () => error(401, 'unauthenticated', 'Sign in first');
 /** As the server answers a subject or a To or Cc it won't send (CONTRACTS 10): 422 naming the field. */
 const escalationRefused = (e: Pick<Escalation, 'subject' | 'to' | 'cc'>) => {
   if (controlProblem(e.subject ?? ''))
