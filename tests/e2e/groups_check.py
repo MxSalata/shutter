@@ -8,7 +8,8 @@ A stock instance of its own, with Shutter and no demo; no model and no API key. 
 40 refusals, which make four groups; what was sent before about the patients of a group, a registration that failed, one that was
 accepted and none, and two hospital numbers under one NHS number; the findings on a refused registration; a refusal on a feed of its
 own; a close with the cases, and the next refusal after it; a message typed in by hand, then an outage at the same receiver, whose
-set must offer neither that one nor any that was refused; and the switch going off and on again. Nowhere in what Shutter keeps or
+set must offer neither that one nor any that was refused; two messages that failed for want of a connection and were refused when they
+were sent again; and the switch going off and on again. Nowhere in what Shutter keeps or
 shows of a group is a patient's number or a word of the receiver's. About ten minutes. Exit status 0, 1 when a check failed, 3
 when the rig broke.
 """
@@ -305,6 +306,34 @@ def play(rig, a):
     until(lambda: len(rig.sent_to(LAB)) - before >= len(rest), 240)
     check("the laboratory had those four once each, in order, and nothing else", rig.sent_to(LAB)[before:] == rest, rig.sent_to(LAB)[before:])
     check("their cases close, and the outage with them", until(lambda: not outage() and all(cases()[x]["state"] == "resolved" for x in rest), 300), (outage().get("state"), {x: cases()[x]["state"] for x in rest}))
+
+    step("Two messages that no connection took are sent again, and refused")
+    unheard = {"ADT to Lab": name("C207", "LATER"), "Fed Out": name("C103", "LATER")}
+    rig.down(REGISTRATIONS, FEDLAB)
+    if not until(lambda: not rig.listening(REGISTRATIONS) and not rig.listening(FEDLAB), 20, 0.5):
+        raise RigBroken("the two receivers did not go away")
+    was = {item: {k: g["openCount"] for k, g in groups(item).items()} for item in unheard}
+    rig.send(ADT, registration("A28", unheard["ADT to Lab"], "PATN94"), "unheard")
+    rig.send(FED, order(unheard["Fed Out"], "PATN95"), "unheard fed")
+    first = {}
+    for item, control in unheard.items():
+        check(f"{item}: it has the case of that failure", bool(case_of(control, "escalated").get("caseId")), cases().get(control))
+        first[item] = next((h for h in rig.headers(NS, item) if h["control"] == control), {})
+    check("which is no refusal", [a.get(f"/cases/{cases()[c]['caseId']}")[1].get("failureOutcome") for c in unheard.values()] == ["error", "error"], [cases().get(c) for c in unheard.values()])
+    check("and is in no group", {item: {k: g["openCount"] for k, g in groups(item).items()} for item in unheard} == was, was)
+    rig.down()
+    if not until(lambda: rig.listening(REGISTRATIONS) and rig.listening(FEDLAB), 20, 0.5):
+        raise RigBroken("the two receivers did not come back")
+    for item, h in first.items():
+        rig.session(NS, f"Do ##class(Ens.MessageHeader).ResubmitMessage({h['id']})")
+    check("one is suspended, the other completed", until(lambda: {item: next(h["status"] for h in rig.headers(NS, item) if h["id"] == first[item]["id"]) for item in first} == {"ADT to Lab": "Suspended", "Fed Out": "Completed"}, 60),
+          [h for item in first for h in rig.headers(NS, item)][-2:])
+    began = time.time()
+    for item, rule in (("ADT to Lab", ""), ("Fed Out", "lab-code")):
+        check(f"{item}: its case joins the group", until(lambda: unheard[item] in members(groups(item)[rule]["id"]), 150, 1), (groups(item), cases().get(unheard[item])))
+        m = members(groups(item)[rule]["id"]).get(unheard[item], {})
+        check("by the delivery's own header, with its case and code", (m.get("headerId"), m.get("caseId"), m.get("code")) == (first[item]["id"], cases()[unheard[item]]["caseId"], "207" if rule == "" else "103"), m)
+    print(f"   in {time.time() - began:.0f} s")
 
     step("What it keeps and what it says")
     everything = a.get("/groups?state=all")[1]

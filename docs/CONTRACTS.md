@@ -3954,9 +3954,21 @@ duplicate (`duplicates` with `behaviour` `refuses`) is tried first and gives the
 answer message, by `SentMessage.AnswerHeaderId`. A case whose delivery or answer is not there yet waits, that case alone, for two minutes. Then one without an answer joins the group with no
 rule, and one without a delivery joins none: the Doctor counts it. A case still `detected` with no outcome waits the same way.
 
+**What the walk has passed** (`Missed`). Every minute, in parts of 1,000 cases and 50 looks into the engine a poll, it goes over the open cases of the last 7 days that wait for a person (blocked,
+escalated, awaiting an approval, grouped or failed) and are in no `cause` group, open or closed. Three kinds are put right:
+
+- **Opened for another failure and refused since** (`FailureOutcome` `error` or `uncertain`). It joins when every delivery of the message to the item (the session's headers with its body) has ended,
+  none was taken, and the last thing the engine's log or the feed's answer says of any of them is a refusal that came after the switch went on, also where the case is older. `at` is the time
+  of the refusal; the header is the delivery's own, also where a copy was refused. While one is queued, where one was taken, and where anything can't be read, it stays out. The case's own outcome
+  stays as it was opened with.
+- **Its outcome became `rejected` after the walk had passed it**, as where the site's own report replaces an alert's words. It is looked at like a new one.
+- **Its delivery wasn't found within two minutes.** It is looked for again while the case is open. The Doctor's `not_placed` counts the open ones only.
+
+A message whose group a person has closed is not put in another.
+
 **The code.** `code` is the rule's, else the first ERR-3 (or ERR-1's code) that can be shown, since that field is the receiver's text and could hold a number or a name. It is one word with a digit or an underscore
 in it, has fewer than six digits whatever marks stand between them, and neither holds one of the case's own ids nor has its five digits in one, compared without marks. For a document's case (one with
-a document block, or an MDM) it is only a code that one of the receiver's rules names.
+a document block, or an MDM), whose ids are kept apart, it is a code that one of the receiver's rules names, or one with one to three digits, as HL7's own have (the findings of a restricted document show no more either).
 
 **What was sent before** (`Shutter.Util.PatientSeen`), for the open messages. For `patient_not_found`: the newest A28, A31, A01, A04, A05 or A08 with the same number and authority sent to the
 receiver's `adt_items`, or to its own item when none is named; an accepted one goes before a failed one. For `merge_failed` and `demographics_mismatch`: the newest message the receiver took
