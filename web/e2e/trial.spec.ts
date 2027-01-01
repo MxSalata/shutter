@@ -311,13 +311,15 @@ test.describe('the trial on the build IRIS serves', () => {
     // sign-out that holds in every tab of the browser, in the check every page makes, adds 472 more: 80,006 bytes, so
     // the allowance was 10,700 bytes. That the other tabs then forget what they held, for the next person who signs in,
     // and that a full storage doesn't turn a confirmed sign-out into a refused one, adds 166 more: 80,172 bytes, so the
-    // allowance is 10,850 bytes
+    // allowance was 10,850 bytes. Who the page had last, asked each time the server names somebody, so that a person who
+    // signs in on another tab finds nothing of the one before, and a page that Back brings back asking again who is
+    // signed in, add 371 more: 80,543 bytes, so the allowance is 11,200 bytes
     const src = await page.evaluate(
       () => new URL(document.querySelector<HTMLScriptElement>('script[type="module"][src]')!.src).pathname,
     );
     const entry = bodies.find((b) => b.path === src);
     expect(entry, 'the entry chunk').toBeTruthy();
-    expect(entry!.size).toBeLessThanOrEqual(69_373 + 10_850);
+    expect(entry!.size).toBeLessThanOrEqual(69_373 + 11_200);
   });
 });
 
