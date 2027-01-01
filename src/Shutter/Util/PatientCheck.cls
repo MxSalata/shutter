@@ -10,9 +10,10 @@
 /// runs, known by the ledger's NewHeaderId rows (Shutter.Store.ResendRecord), counts when the message it was made from is the
 /// newer one, whichever run sent it, and is passed over when that message is the older one or the candidate itself. A hand
 /// resend's clone has no row and counts by its own header, which is right: someone else is resending. A newer message a
-/// person typed in at the receiver (Shutter.Util.HandEntry) counts too, though its header reads Error. Then Shutter's
-/// unresolved cases for the patient at this receiver: every state but resolved, since blocked, escalated and failed still need
-/// a person; the candidate's own case and the cases of the same approved set are left out.
+/// person typed in at the receiver (Shutter.Util.HandEntry) counts too, though its header reads Error, and so does one the
+/// receiver refused from Shutter because it already had it. Then Shutter's unresolved cases for the patient at this receiver:
+/// every state but resolved, since blocked, escalated and failed still need a person; the candidate's own case and the cases
+/// of the same approved set are left out.
 ///
 /// A newer message that may be this patient's holds as one that is: it has no PID though its type is about a patient
 /// (NOPATIENT), a PID without an identifier, or the same identifier with no authority (Doubt). Another identifier with no
@@ -524,8 +525,9 @@ ClassMethod Shares(a As %DynamicArray, ByRef places, b As %DynamicArray, Output 
 /// The item's headers in ns newer than the origin, oldest first, less the set's members and Shutter's own clones of messages
 /// that are not newer (each message's age is its first header's, Shutter.Util.HandEntry.First, the origin's too): Queued
 /// (2), Delivered (3) or Completed (9) for the patient-wide rule, every status for the order rule. One that a person recorded
-/// as typed in at the receiver has the status "typed", under either rule and in the set or not: it is there already. Each entry
-/// is $LISTBUILD(id, status). why is set, and the list empty, when the read failed or passed CAP.
+/// as typed in at the receiver has the status "typed", and one the receiver refused from Shutter because it already had it
+/// (closed_as_present) the status "held", under either rule and in the set or not: it is there already. Each entry is
+/// $LISTBUILD(id, status). why is set, and the list empty, when the read failed or passed CAP.
 ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Output why As %String, allStatuses As %Boolean = 0, members As %List = "") As %List
 {
     Set why = "", list = "", count = 0, here = $NAMESPACE
@@ -554,17 +556,23 @@ ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Out
     If (why = "") && (count > ..#CAP) Set why = "more than " _ ..#CAP _ " newer messages went to this receiver, more than Shutter reads, so this patient is held", list = ""
     Quit:why'="" ""
     // The ledger lives in Shutter's namespace, the headers in ns: clones of messages that are not newer go out, what was typed in
-    // by hand comes in.
-    Set kept = "", id = ""
+    // by hand, or was at the receiver already, comes in.
+    Set kept = ""
     For i = 1:1:$LISTLENGTH(list) { Set rows($LIST($LIST(list, i), 1)) = $LIST($LIST(list, i), 2) }
-    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT DISTINCT OriginHeaderId FROM Shutter_Store.ResendRecord WHERE Namespace = ? AND Item = ? AND State = 'handled_by_hand'", ns, item)
-    If rs.%SQLCODE < 0 Set why = "the messages recorded as typed in by hand could not be read (" _ rs.%Message _ ")" Quit ""
-    While rs.%Next() { Set:rs.%Get("OriginHeaderId")>first rows(rs.%Get("OriginHeaderId")) = "typed" }
-    If rs.%SQLCODE < 0 Set why = "the messages recorded as typed in by hand could not all be read (" _ rs.%Message _ ")" Quit ""
+    Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT OriginHeaderId, State FROM Shutter_Store.ResendRecord WHERE Namespace = ? AND Item = ? AND State IN ('handled_by_hand', 'closed_as_present')", ns, item)
+    If rs.%SQLCODE < 0 Set why = "the messages recorded as already at the receiver or typed in by hand could not be read (" _ rs.%Message _ ")" Quit ""
+    While rs.%Next() {
+        // The refused one can be a clone: it stands for its message, as above.
+        Set id = ##class(Shutter.Util.HandEntry).First(ns, rs.%Get("OriginHeaderId"))
+        Continue:id'>first
+        Set:$GET(rows(id))'="typed" rows(id) = $SELECT(rs.%Get("State") = "handled_by_hand": "typed", 1: "held")
+    }
+    If rs.%SQLCODE < 0 Set why = "the messages recorded as already at the receiver or typed in by hand could not all be read (" _ rs.%Message _ ")" Quit ""
+    Set id = ""
     For {
         Set id = $ORDER(rows(id), 1, status)
         Quit:id=""
-        Continue:(status'="typed")&&(##class(Shutter.Util.HandEntry).First(ns, id)'>first)
+        Continue:##class(Shutter.Util.HandEntry).First(ns, id)'>first
         Set kept = kept _ $LISTBUILD($LISTBUILD(id, status))
     }
     Quit kept
@@ -848,16 +856,16 @@ ClassMethod Held(p As %DynamicObject, rule As %String, why As %String) [ Private
 }
 
 /// Queued (2), Delivered (3) or Completed (9): the message reached the receiver, or the engine still has it. "typed": a person
-/// recorded that its data was typed in there.
+/// recorded that its data was typed in there. "held": the receiver said that it already had it.
 ClassMethod Reached(status As %String) As %Boolean [ Private ]
 {
-    Quit (status = 2) || (status = 3) || (status = 9) || (status = "typed")
+    Quit (status = 2) || (status = 3) || (status = 9) || (status = "typed") || (status = "held")
 }
 
 /// How a newer message came to be at the receiver, as the end of a sentence.
 ClassMethod Arrived(status As %String, time As %String) As %String [ Private ]
 {
-    Quit $SELECT(status = "typed": " was typed in at the receiver by hand", 1: " reached the receiver at " _ time)
+    Quit $SELECT(status = "typed": " was typed in at the receiver by hand", status = "held": " is one the receiver already has", 1: " reached the receiver at " _ time)
 }
 
 ClassMethod StatusWord(status As %String) As %String [ Private ]

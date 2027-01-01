@@ -237,6 +237,35 @@ Method TestANewerOneShutterSentHoldsTheOlder()
     }
 }
 
+/// Shutter sent the newer one again and the receiver refused it because it already had it (closed_as_present, on the message or
+/// on Shutter's earlier copy of it): the receiver has the newer data, so the older one is not offered and not sent. The older one
+/// refused like that holds nothing.
+Method TestTheReceiverAlreadyHasTheNewer()
+{
+    Set shapes = ..Shapes(), shapes = shapes _ $LISTBUILD($LISTBUILD("two results on one order", ..#LAB, "ORU^R01", "ORC|RE|N74", "ORU^R01", "ORC|RE|N74")), n = 0
+    For i = 1:1:$LISTLENGTH(shapes) {
+        Set shape = $LIST(shapes, i)
+        For refused = "message", "copy" {
+            Set n = n + 1, pid = "99900004" _ (50 + n) _ "^^^NHS^NH", run = "RUN-HELD-" _ n, what = $LIST(shape, 1) _ ", its " _ refused _ " refused: "
+            Set ..Item = ..Item _ "x"
+            Set older = ..Lost(shape, 3, pid, "OLD" _ n), sent = ..Lost(shape, 5, pid, "NEW" _ n)
+            Do ..Approved(run, $LISTBUILD(older))
+            Set:refused="copy" sent = ..Copy(sent, 8, 1, ..#NEVER)
+            Do ..Copy(sent, 5, 1, ..#SUSPENDING), ..Ledger(sent, "closed_as_present", "appr1", "", "The receiver reported it already holds this message.")
+            Set lists = ..ListsAt(shape), why = $SELECT(lists.refused.%Size(): lists.refused.%Get(0).reason, 1: "")
+            Do $$$AssertEquals(..Controls(lists.closed), "NEW" _ n, what _ "the newer one is closed")
+            Do $$$AssertEquals(..Controls(lists.offered), "", what _ "the older one is not offered")
+            Do $$$AssertTrue((why [ " is one the receiver already has (control id NEW") || (why [ "replaces an order (ORC-1 RP)"), what _ "held, and the reason says why: " _ why)
+            Set check = ..Again(shape, run, older)
+            Do $$$AssertEquals(check.verdict, "skip", what _ "and the sender does not send it: " _ check.%ToJSON())
+        }
+        Set ..Item = ..Item _ "x"
+        Set older = ..Lost(shape, 3, pid, "OLDH"), newer = ..Lost(shape, 5, pid, "NEWL")
+        Do ..Copy(older, 5, 1, ..#SUSPENDING), ..Ledger(older, "closed_as_present", "appr1", "", "The receiver reported it already holds this message.")
+        Do $$$AssertEquals(..Controls(..ListsAt(shape).offered), "NEWL", $LIST(shape, 1) _ ": the older one, already there, holds nothing")
+    }
+}
+
 /// The other way round: a run sends a patient's two messages in their order, and the copy of the older one, made after the newer
 /// one arrived, never holds the newer: not in the same run, and not once that run was halted and the rest is listed and approved again.
 Method TestTheCopyOfAnOlderOneHoldsNothing()
