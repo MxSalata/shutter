@@ -1,5 +1,6 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import { sessionEnded } from '@/api/endedSession';
+import { followOtherTabs } from '@/api/signOut';
 import { isApiError } from '@/lib/errors';
 
 /**
@@ -8,10 +9,14 @@ import { isApiError } from '@/lib/errors';
  */
 export function forgetSessionOn401(error: unknown) {
   if (isApiError(error) && error.isUnauthorized && error.path !== '/me' && error.path !== '/session') {
-    // Who it was, so that someone else signing in next on this tab gets none of their page's state
-    sessionEnded(queryClient.getQueryData<{ username?: string } | null>(['me'])?.username);
+    rememberWhoLeft();
     queryClient.setQueryData(['me'], null);
   }
+}
+
+/** Who it was, so that someone else signing in next on this tab gets none of their page's state. */
+function rememberWhoLeft() {
+  sessionEnded(queryClient.getQueryData<{ username?: string } | null>(['me'])?.username);
 }
 
 export const queryClient = new QueryClient({
@@ -29,4 +34,13 @@ export const queryClient = new QueryClient({
     },
     mutations: { retry: false },
   },
+});
+
+/**
+ * Another tab signed out, or somebody signed in there after a sign-out the server did not confirm: the session is the
+ * browser's, so this tab asks again who is signed in.
+ */
+followOtherTabs(() => {
+  rememberWhoLeft();
+  void queryClient.resetQueries({ queryKey: ['me'] });
 });

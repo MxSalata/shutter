@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
@@ -173,7 +173,9 @@ describe('LoginPage', () => {
 });
 
 const NOT_CONFIRMED =
-  'The server did not confirm that you are signed out. On a shared computer, try again or close the browser.';
+  'The server did not confirm that you are signed out. Your session may still be open there until a try here ' +
+  'succeeds, or until nobody has used it for a while (15 minutes, unless this site set another time). Until then ' +
+  'every tab of this browser asks for a sign-in. On a shared computer, try again or close the browser.';
 
 /** A signed-in page that has read the cases, and signs out as the user menu does. */
 function CasesAndSignOut() {
@@ -286,6 +288,48 @@ describe('LoginPage, after a sign-out', () => {
     limit.abort(new DOMException('No answer in time', 'TimeoutError'));
     expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
     timeout.mockRestore();
+  });
+
+  it('keeps a new tab out while the server has not answered, and lets go of it once it has', async () => {
+    let answer = () => {};
+    const hangs = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.delete('/api/shutter/session', async () => {
+        await hangs;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const kept = () => localStorage.getItem('shutter:unconfirmed-sign-outs');
+    renderApp('/home');
+    await screen.findByRole('heading', { name: 'Home' });
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(kept()).toContain('"count":1'));
+    answer();
+    await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+    await waitFor(() => expect(kept()).toContain('"count":0'));
+    expect(screen.queryByText(NOT_CONFIRMED)).not.toBeInTheDocument();
+  });
+
+  it('leaves the page and says so without a network, where a paused request would leave it open', async () => {
+    server.use(http.delete('/api/shutter/session', () => HttpResponse.error()));
+    renderApp('/home');
+    await screen.findByRole('heading', { name: 'Home' });
+    onlineManager.setOnline(false);
+    try {
+      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('has nothing more to say once the server answers that nobody is signed in', async () => {
+    useUnconfirmedSignOuts.setState({ count: 1 });
+    resetMock(null);
+    renderApp('/home');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).not.toBeInTheDocument());
+    expect(useUnconfirmedSignOuts.getState().count).toBe(0);
   });
 
   it('starts on the button that tries again, which a screen reader reads with the sentence', async () => {

@@ -307,13 +307,15 @@ test.describe('the trial on the build IRIS serves', () => {
     // page, and 66 with its later items: 78,880 bytes, so the allowance was 9,550 bytes. 1.6.1 adds 654 more: 632 with its
     // mends, above all the count of open groups in the navigation, which every page shows and which has to be read there
     // (its read is a module of its own, so nothing else of the groups comes along), and 22 with the words for a trial
-    // that no longer has an online demo beside it: 79,534 bytes, so the allowance is 10,200 bytes
+    // that no longer has an online demo beside it: 79,534 bytes, so the allowance was 10,200 bytes. An unconfirmed
+    // sign-out that holds in every tab of the browser, in the check every page makes, adds 472 more: 80,006 bytes, so
+    // the allowance is 10,700 bytes
     const src = await page.evaluate(
       () => new URL(document.querySelector<HTMLScriptElement>('script[type="module"][src]')!.src).pathname,
     );
     const entry = bodies.find((b) => b.path === src);
     expect(entry, 'the entry chunk').toBeTruthy();
-    expect(entry!.size).toBeLessThanOrEqual(69_373 + 10_200);
+    expect(entry!.size).toBeLessThanOrEqual(69_373 + 10_700);
   });
 });
 

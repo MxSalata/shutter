@@ -29,7 +29,7 @@ import { TrialCard } from './TrialCard';
 const focusIsLost = () => !document.activeElement || document.activeElement === document.body;
 
 /**
- * After a sign-out the server did not confirm: what that means on a shared computer, and the press that tries again. Focus
+ * After a sign-out the server did not confirm: what that means, what ends the session, and the press that tries again. Focus
  * starts on that press, so a screen reader reads the sentence with it, and is back on it after a try that failed, unless
  * the person has gone on to the form.
  */
@@ -51,8 +51,10 @@ function UnconfirmedSignOut({ count }: { count: number }) {
     <StatusNotice tone="attention" role="alert">
       {/* A new element after each try: one that did not change is not announced a second time */}
       <Text key={count} id={said} size="sm">
-        The server did not confirm that you are signed out. On a shared computer, try again or close the
-        browser.
+        The server did not confirm that you are signed out. Your session may still be open there until a try
+        here succeeds, or until nobody has used it for a while (15 minutes, unless this site set another
+        time). Until then every tab of this browser asks for a sign-in. On a shared computer, try again or
+        close the browser.
       </Text>
       <Button
         ref={again}

@@ -106,7 +106,11 @@ export function useMe() {
       try {
         return await api.get<Me>('/me');
       } catch (e) {
-        if (isApiError(e) && e.isUnauthorized) return null;
+        if (isApiError(e) && e.isUnauthorized) {
+          // No session is left in this browser, so a sign-out that was not confirmed has nothing more to say
+          if (useUnconfirmedSignOuts.getState().count) useUnconfirmedSignOuts.setState({ count: 0 });
+          return null;
+        }
         throw e;
       }
     },
@@ -146,6 +150,16 @@ export function useSignOut() {
   return useMutation({
     // A server that hangs is one that did not confirm: the page is not left open behind it
     mutationFn: () => api.del<unknown>('/session', { signal: AbortSignal.timeout(15_000) }),
+    // Without a network too: it fails then, where a paused one would leave the page open and say nothing
+    networkMode: 'always',
+    // Kept before the answer: a new tab, or a reload, doesn't open the app while the server has not confirmed it
+    onMutate: () => {
+      try {
+        useUnconfirmedSignOuts.setState({ asking: true });
+      } catch {
+        // A full storage keeps nothing for another tab, and doesn't stop the sign-out
+      }
+    },
     // Whatever the server answered, this browser forgets everything it showed. The guide (trial pages only) hears
     // SIGNED_OUT, closes and drops its copy in memory; the place stored on the device stays, like the appearance.
     onSettled: (_answer, error) => {
@@ -154,7 +168,7 @@ export function useSignOut() {
       client.setQueryData(keys.me, null);
       // A 401 confirms it as well: there is no session. After any other error there may still be one (LoginPage says so)
       const confirmed = !error || (isApiError(error) && error.isUnauthorized);
-      useUnconfirmedSignOuts.setState((s) => ({ count: confirmed ? 0 : s.count + 1 }));
+      useUnconfirmedSignOuts.setState((s) => ({ count: confirmed ? 0 : s.count + 1, asking: false }));
     },
   });
 }

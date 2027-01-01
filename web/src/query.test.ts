@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { takeEndedSession } from '@/api/endedSession';
+import { useUnconfirmedSignOuts } from '@/api/signOut';
 import { ApiError } from '@/lib/errors';
 import { forgetSessionOn401, queryClient } from './query';
 
@@ -17,5 +19,33 @@ describe('forgetSessionOn401', () => {
     forgetSessionOn401(unauthorized('/me'));
     forgetSessionOn401(new ApiError({ status: 403, method: 'GET', path: '/cases', body: null }));
     expect(queryClient.getQueryData(['me'])).toEqual({ username: 'approver' });
+  });
+});
+
+describe("another tab's sign-out", () => {
+  const KEY = 'shutter:unconfirmed-sign-outs';
+  const elsewhere = (count: number) => {
+    localStorage.setItem(KEY, JSON.stringify({ state: { count }, version: 0 }));
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY }));
+  };
+  afterEach(() => {
+    useUnconfirmedSignOuts.setState({ count: 0, asking: false });
+    localStorage.clear();
+  });
+
+  it('is this one too: who was signed in is forgotten here, and known to a next sign-in', () => {
+    queryClient.setQueryData(['me'], { username: 'approver' });
+    elsewhere(1);
+    expect(useUnconfirmedSignOuts.getState().count).toBe(1);
+    expect(queryClient.getQueryData(['me'])).toBeUndefined();
+    expect(takeEndedSession()).toBe('approver');
+  });
+
+  it('asks again who is signed in once it is over, so the page opens for nobody it knew before', () => {
+    elsewhere(1);
+    // The sign-in page asked meanwhile, and the session was still there
+    queryClient.setQueryData(['me'], { username: 'approver' });
+    elsewhere(0);
+    expect(queryClient.getQueryData(['me'])).toBeUndefined();
   });
 });

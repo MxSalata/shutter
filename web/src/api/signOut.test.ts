@@ -13,15 +13,58 @@ async function onPage(trial: boolean) {
 }
 
 describe('the count of sign-outs that were not confirmed', () => {
-  beforeEach(() => sessionStorage.clear());
+  const forget = () => {
+    localStorage.clear();
+    sessionStorage.clear();
+  };
+  beforeEach(forget);
   afterEach(() => {
     vi.doUnmock('@/env/mode');
-    sessionStorage.clear();
+    forget();
   });
 
   it('outlasts a reload of a live page', async () => {
     (await onPage(false)).setState({ count: 1 });
     expect((await onPage(false)).getState().count).toBe(1);
+  });
+
+  it('is there for a new tab, which has the same session and a sessionStorage of its own', async () => {
+    (await onPage(false)).setState({ count: 1 });
+    sessionStorage.clear();
+    expect((await onPage(false)).getState().count).toBe(1);
+  });
+
+  it('counts a sign-out that has no answer yet as not confirmed for a new tab, and not for the one that asks', async () => {
+    const asks = await onPage(false);
+    asks.setState({ asking: true });
+    expect(asks.getState().count).toBe(0);
+    // The tab that asked can be closed before the answer: nothing is left to take it back, or to say it failed
+    expect((await onPage(false)).getState()).toEqual({ count: 1, asking: false });
+    asks.setState({ count: 0, asking: false });
+    expect((await onPage(false)).getState().count).toBe(0);
+  });
+
+  it('follows what another tab records, and nothing else that it stores', async () => {
+    const mine = await onPage(false);
+    const { followOtherTabs } = await import('./signOut');
+    const changed = vi.fn();
+    const stop = followOtherTabs(changed);
+    const says = (key: string, count: number) => {
+      localStorage.setItem(key, JSON.stringify({ state: { count }, version: 0 }));
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    };
+    says('shutter:something-else', 3);
+    expect(changed).not.toHaveBeenCalled();
+    says(LIVE, 1);
+    expect(mine.getState().count).toBe(1);
+    says(LIVE, 0);
+    expect(mine.getState().count).toBe(0);
+    expect(changed).toHaveBeenCalledTimes(2);
+    // Its own sign-out has no answer yet: that answer settles it, not the other tab's
+    mine.setState({ asking: true });
+    says(LIVE, 0);
+    expect(changed).toHaveBeenCalledTimes(2);
+    stop();
   });
 
   it("is not the trial's, which opens from the sign-in page in the same tab and signs out of nothing on the server", async () => {
@@ -30,7 +73,7 @@ describe('the count of sign-outs that were not confirmed', () => {
     expect(trial.getState().count).toBe(0);
     // Its own sign-out is confirmed in the page, and says nothing of the live system's
     trial.setState({ count: 0 });
-    expect(sessionStorage.getItem(LIVE)).toContain('"count":1');
+    expect(localStorage.getItem(LIVE)).toContain('"count":1');
     expect((await onPage(false)).getState().count).toBe(1);
   });
 });
