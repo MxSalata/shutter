@@ -635,7 +635,7 @@ load any upgrade" below first; coming from 1.6.0 or earlier, read the sections o
   arguments of your own has it as well. One with an `entrypoint` of its own does not.
 
 **Going back from 1.6.2 to 1.6.1** takes only steps 3 and 4 below, with `"1.6.1"` as the version: both releases read the same site profile,
-items and tables. With Docker, start the older image on the same volume and run its install once.
+items and tables. With Docker, start the older image on the same volume, run its install once, then stop and start the production.
 
 **Upgrading to 1.6.1.** Install as above, then stop and start the production Shutter's items run in (`Shutter.Production`, or your own in
 shape B): its long-lived jobs keep the old code until then, and nothing says so if you forget it. Nothing else is needed. There is no
@@ -663,6 +663,8 @@ read differently at once:
   approval has released meanwhile. To hold it, press **Stop Shutter recovery** in Settings before the load, and don't rely on the item's
   switch: nothing goes then, and the approval ends. After the upgrade, clear the stop, then read an outage's set again and approve it
   again; a case is investigated and approved again.
+- On a site without the Second Parser's jar, those seconds leave one or two errors of `Second Parser` in the event log
+  (`ClassNotFoundException`). You can ignore them.
 - With Docker, finish the open outages first. The demo hospital's production starts again with the container, and what failed before a
   start may have reached the receiver, so it goes to a person and is no longer offered.
 - With Docker, take the old container down with `docker compose stop` or `down`. After a kill or a power cut, what people did in the last
@@ -692,6 +694,12 @@ save. A plan that still waits can be approved on its case's page afterwards; its
 **Going back to a release before 1.6.0.** The package manager refuses an older version over a newer one ("Cannot downgrade"), and
 its uninstall takes the cases with it. These steps keep the cases, the site profile and the onboarding; tried from 1.6.0 to 1.5.3 with
 Shutter in a namespace of its own and inside a site's production.
+
+**Going back to 1.4.8 or earlier** puts `Shutter.Production` back as that release ships it: an item you switched off runs again,
+`Engine Resend` and `Gate` among them, and your pool sizes, your adapter settings (the mail server too) and the items you added are
+gone. Note them before step 4, and set them again straight after it. If `Engine Resend` or `Gate` was switched off, press **Stop Shutter
+recovery** first when you go back to 1.2.0 or later. A release before 1.2.0 has neither that stop nor the shadow mode: an approval there
+sends.
 
 1. Save the site profile without `notices`, and without `schedule_hours` and `routers` under `failure_census`: an older release refuses
    to save a profile that holds them. It ignores `app_ack` and `refusal_causes` on a receiver's entry.
