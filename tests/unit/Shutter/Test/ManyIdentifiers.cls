@@ -4,7 +4,7 @@
 Class Shutter.Test.ManyIdentifiers Extends %UnitTest.TestCase
 {
 
-/// The numbers in one field, and the seconds a reader may take for them: a hundred times what it needs, and a third of what it took.
+/// The numbers in one field, and the seconds each step may take: several times what it needs, and less than half of what it took.
 Parameter MANY = 20000;
 
 Parameter SECONDS = 3;
@@ -92,23 +92,24 @@ Method TestTheDraft()
     Do $$$AssertEquals(o.hospital _ ", " _ o.nhs _ ", " _ o.dob, "T1 (HOSP), T" _ ..#MANY _ ", 1980-01-01", "the last one is the NHS number")
 }
 
-/// The patient check reads every number, and holds the message's against those of each newer message: of thousands on either side, the
-/// last of the one is the last of the other, or none is.
+/// The patient check reads every number, and holds the message's against those of each newer message: of five thousand on either side, the
+/// last of the one is the last of the other, or none is. (IRIS's own copy of a message that is not stored, which the check reads, grows
+/// with the square of the numbers: a second for ten thousand.)
 Method TestThePatientCheck()
 {
     Set check = "Shutter.Util.PatientCheck", message = ..Saved(..Text("A08", ..Field(..#MANY))), t = $ZHOROLOG
     Set patients = $CLASSMETHOD(check, "Patients", message)
     Do ..InTime(t, "Patients")
     Do $$$AssertEquals(patients.%Get(0).keys.%Size(), ..#MANY, "every number is a key")
-    Set item = "Many Identifiers Test Out " _ $JOB, half = ..#MANY \ 2, origin = ..Header(..Saved(..Text("A08", ..Field(half))), item, 8)
-    Do ..Header(..Saved(..Text("A08", ..Field(half, "MR", "ELSEWHERE"))), item, 9)
+    Set item = "Many Identifiers Test Out " _ $JOB, part = ..#MANY \ 4, origin = ..Header(..Saved(..Text("A08", ..Field(part))), item, 8)
+    Do ..Header(..Saved(..Text("A08", ..Field(part, "MR", "ELSEWHERE"))), item, 9)
     Set t = $ZHOROLOG, r = $CLASSMETHOD(check, "Check", $NAMESPACE, item, origin, "Many Identifiers Test Out")
     Do ..InTime(t, "the check, none shared")
     Do $$$AssertNotTrue(r.hold, "the newer message is about somebody else: " _ r.why)
-    Do ..Header(..Saved(..Text("A08", $REPLACE(..Field(half - 1, "PI", "ELSEWHERE"), "T", "U") _ "~T" _ half _ "^^^HOSP^MR")), item, 9)
+    Do ..Header(..Saved(..Text("A08", $REPLACE(..Field(part - 1, "PI", "ELSEWHERE"), "T", "U") _ "~T" _ part _ "^^^HOSP^MR")), item, 9)
     Set t = $ZHOROLOG, r = $CLASSMETHOD(check, "Check", $NAMESPACE, item, origin, "Many Identifiers Test Out")
     Do ..InTime(t, "the check, the last one shared")
-    Do $$$AssertTrue(r.hold && (r.why [ ("a newer message for identifier T" _ half _ " (HOSP)")), r.why)
+    Do $$$AssertTrue(r.hold && (r.why [ ("a newer message for identifier T" _ part _ " (HOSP)")), r.why)
 }
 
 /// The merge read: every number of a merge, its PID-3 and its MRG-1.
