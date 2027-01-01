@@ -713,8 +713,10 @@ sends.
    Set m = ##class(%IPM.Storage.Module).NameOpen("iris-shutter"), m.VersionString = "1.5.3" Write m.%Save()
    ```
 
-4. Load the older release's folder with the same command and flags as an upgrade, then stop and start the production Shutter's items run
-   in.
+4. Load the older release's folder with the same command and flags as an upgrade, **and with `-Ddemo=0` if it is 1.4.7 or earlier**.
+   Without that flag such a release sets your site up as the demo, with the demo's users and their published password, and the connector
+   to your receiver is gone. Straight after the load, stop and start the production Shutter's items run in: until then the event log can
+   show errors of `Case Releaser`.
 
 **With Docker** the volume keeps the data and the image the code, so there is no package manager to tell. Do step 1 and step 2, then start
 the older image on the same volume and run its install once, as after a rebuild (above). Until then Shutter's production does not start,
