@@ -6,12 +6,13 @@
 /// Two scopes (docs/design-1.4.0.md, part 1). The patient-wide rule (scope patient) is for ADT and every other message, an
 /// order or result with no order number, and any message at a receiver whose category is not orders_results: in the source
 /// namespace, the item's headers newer than the origin that are Queued, Delivered or Completed, whose body shares a key, hold
-/// the message; so does a newer body that can't be read. Only this run's own clones are left out, known by the ledger's
-/// NewHeaderId rows (Shutter.Store.ResendRecord); a hand resend's clone reads the same in the engine and counts, which is
-/// right: someone else is resending. A newer message a person typed in at the receiver (Shutter.Util.HandEntry) counts too,
-/// though its header reads Error. Then Shutter's unresolved cases for the patient at this receiver: every state but
-/// resolved, since blocked, escalated and failed still need a person; the candidate's own case and the cases of the same
-/// approved set are left out.
+/// the message; so does a newer body that can't be read. A message is as old as its first header: a clone made by Shutter's
+/// runs, known by the ledger's NewHeaderId rows (Shutter.Store.ResendRecord), counts when the message it was made from is the
+/// newer one, whichever run sent it, and is passed over when that message is the older one or the candidate itself. A hand
+/// resend's clone has no row and counts by its own header, which is right: someone else is resending. A newer message a
+/// person typed in at the receiver (Shutter.Util.HandEntry) counts too, though its header reads Error. Then Shutter's
+/// unresolved cases for the patient at this receiver: every state but resolved, since blocked, escalated and failed still need
+/// a person; the candidate's own case and the cases of the same approved set are left out.
 ///
 /// The order rule (scope order) is for an ORM, OML, OMG, OMI, ORU or OUL at an orders_results receiver with an order number
 /// (Orders): a newer message on the same or a linked order holds it, whatever its patient and its status (N1); a newer
@@ -472,16 +473,19 @@ ClassMethod Shares(a As %DynamicArray, ByRef places, b As %DynamicArray, Output 
     Quit 1
 }
 
-/// The item's headers in ns newer than the origin, oldest first, less this run's own clones and the set's members: Queued
+/// The item's headers in ns newer than the origin, oldest first, less the set's members and Shutter's own clones of messages
+/// that are not newer (each message's age is its first header's, Shutter.Util.HandEntry.First, the origin's too): Queued
 /// (2), Delivered (3) or Completed (9) for the patient-wide rule, every status for the order rule. One that a person recorded
 /// as typed in at the receiver has the status "typed", under either rule and in the set or not: it is there already. Each entry
 /// is $LISTBUILD(id, status). why is set, and the list empty, when the read failed or passed CAP.
 ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Output why As %String, allStatuses As %Boolean = 0, members As %List = "") As %List
 {
     Set why = "", list = "", count = 0, here = $NAMESPACE
+    // The origin can be Shutter's own clone in its message's place, made after messages that are newer than its own.
+    Set first = ##class(Shutter.Util.HandEntry).First(ns, originHeaderId)
     Try {
         Set $NAMESPACE = ns
-        Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP " _ (..#CAP + 1) _ " ID, Status FROM Ens.MessageHeader WHERE TargetConfigName = ? AND ID > ?" _ $SELECT(allStatuses: "", 1: " AND Status IN (2, 3, 9)") _ " ORDER BY ID", item, +originHeaderId)
+        Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP " _ (..#CAP + 1) _ " ID, Status FROM Ens.MessageHeader WHERE TargetConfigName = ? AND ID > ?" _ $SELECT(allStatuses: "", 1: " AND Status IN (2, 3, 9)") _ " ORDER BY ID", item, +first)
         If rs.%SQLCODE < 0 {
             Set why = "the engine's headers could not be read (" _ rs.%Message _ ")"
         } Else {
@@ -501,17 +505,18 @@ ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Out
     Set $NAMESPACE = here
     If (why = "") && (count > ..#CAP) Set why = "more than " _ ..#CAP _ " newer messages went to this receiver, more than Shutter reads, so this patient is held", list = ""
     Quit:why'="" ""
-    // The ledger lives in Shutter's namespace, the headers in ns: this run's own clones go out, what was typed in by hand comes in.
+    // The ledger lives in Shutter's namespace, the headers in ns: clones of messages that are not newer go out, what was typed in
+    // by hand comes in.
     Set kept = "", id = ""
     For i = 1:1:$LISTLENGTH(list) { Set rows($LIST($LIST(list, i), 1)) = $LIST($LIST(list, i), 2) }
     Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT DISTINCT OriginHeaderId FROM Shutter_Store.ResendRecord WHERE Namespace = ? AND Item = ? AND State = 'handled_by_hand'", ns, item)
     If rs.%SQLCODE < 0 Set why = "the messages recorded as typed in by hand could not be read (" _ rs.%Message _ ")" Quit ""
-    While rs.%Next() { Set:rs.%Get("OriginHeaderId")>originHeaderId rows(rs.%Get("OriginHeaderId")) = "typed" }
+    While rs.%Next() { Set:rs.%Get("OriginHeaderId")>first rows(rs.%Get("OriginHeaderId")) = "typed" }
     If rs.%SQLCODE < 0 Set why = "the messages recorded as typed in by hand could not all be read (" _ rs.%Message _ ")" Quit ""
     For {
         Set id = $ORDER(rows(id), 1, status)
         Quit:id=""
-        Continue:(status'="typed")&&##class(Shutter.Store.ResendRecord).IsOwnClone(ns, id)
+        Continue:(status'="typed")&&(##class(Shutter.Util.HandEntry).First(ns, id)'>first)
         Set kept = kept _ $LISTBUILD($LISTBUILD(id, status))
     }
     Quit kept

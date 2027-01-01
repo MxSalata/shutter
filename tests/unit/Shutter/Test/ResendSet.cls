@@ -164,6 +164,134 @@ Method TestPatientCheck()
     Do $$$AssertTrue(out.lists.refused.%Get(0).reason [ "held by the patient check", out.lists.refused.%Get(0).reason)
 }
 
+/// The three shapes a message takes here, as $LISTBUILD(words, receiver, older, newer): two ADT of one patient (no order number),
+/// an order and its replacement with a new number, and two results without an order number. Each text is without its control id.
+Method Shapes() As %List
+{
+    Do ..OrdersReceiver()
+    Quit $LISTBUILD(
+        $LISTBUILD("two ADT of one patient", "Results Out", "ADT^A08", "", "ADT^A08", ""),
+        $LISTBUILD("an order and its replacement with a new number", ..#LAB, "ORM^O01", "ORC|NW|N71", "ORM^O01", "ORC|RP|N72"),
+        $LISTBUILD("two results without an order number", ..#LAB, "ORU^R01", "OBR|1|||PANEL1", "ORU^R01", "OBR|1|||PANEL1"))
+}
+
+/// The older (<var>at</var> 3) or the newer (5) message of a shape, lost before the connection opened.
+Method Lost(shape As %List, at As %Integer, pid As %String, control As %String) As %String
+{
+    Set cr = $CHAR(13), type = $LIST(shape, at), order = $LIST(shape, at + 1)
+    Set text = "MSH|^~\&|FAKESEND|SITE|FAKELIMS|LAB|20261105100000||" _ type _ "|" _ control _ "|P|2.5.1" _ cr _ "PID|1||" _ pid _ "||Testpatient^Alpha" _ $SELECT(order = "": "", 1: cr _ order)
+    Set msg = ##class(EnsLib.HL7.Message).ImportFromString(text, .sc)
+    Set msg.DocType = "2.5.1:" _ $CASE($PIECE(type, "^"), "ADT": "ADT_A01", "ORM": "ORM_O01", : "ORU_R01")
+    Do $$$AssertStatusOK(msg.%Save(), control _ " is stored")
+    Set ..Made("EnsLib.HL7.Message", msg.%Id()) = ""
+    Set id = ..Header(msg.%Id(), 8, "", 0, "")
+    Do ..Log(id, ..#NEVER)
+    Quit id
+}
+
+/// The lists for the test's item at the receiver of a shape.
+Method ListsAt(shape As %List) As %DynamicObject
+{
+    Quit ##class(Shutter.Util.ResendSet).Lists($NAMESPACE, ..Item, "2000-01-01 00:00:00", "2999-12-31 23:59:59", $LIST(shape, 2)).lists
+}
+
+/// An approved run's rows on the headers of a list, in its order.
+Method Approved(runId As %String, headers As %List)
+{
+    For i = 1:1:$LISTLENGTH(headers) {
+        Set row = ##class(Shutter.Store.ResendRecord).%New()
+        Set row.RunId = runId, row.Position = i, row.Namespace = $NAMESPACE, row.Item = ..Item, row.OriginHeaderId = $LIST(headers, i), row.State = "approved"
+        Do $$$AssertStatusOK(row.%Save(), runId _ ", message " _ i)
+        Set ..Made("Shutter.Store.ResendRecord", row.%Id()) = ""
+    }
+}
+
+/// What the sender's own recheck says of a message of a run: {"verdict", "headerId" or "why"}.
+Method Again(shape As %List, runId As %String, headerId As %String) As %DynamicObject
+{
+    Set resend = "Shutter.Operation.EngineResend"
+    Quit $CLASSMETHOD(resend, "Recheck", $NAMESPACE, ..Item, headerId, $LIST(shape, 2), $CLASSMETHOD(resend, "RunCases", runId), $CLASSMETHOD(resend, "RunHeaders", runId))
+}
+
+/// Shutter sent the newer of a patient's two lost messages again, and its copy got through or is on its way: the older one is
+/// not offered any more, and a run approved before that does not send it, or the receiver would end with the older data. A copy
+/// resent by hand from the Message Viewer does the same.
+Method TestANewerOneShutterSentHoldsTheOlder()
+{
+    Set shapes = ..Shapes(), n = 0
+    For i = 1:1:$LISTLENGTH(shapes) {
+        Set shape = $LIST(shapes, i)
+        For how = $LISTBUILD(9, 1, "Shutter's copy got through"), $LISTBUILD(3, 1, "Shutter's copy is on its way"), $LISTBUILD(9, 0, "a copy by hand got through") {
+            Set n = n + 1, pid = "99900004" _ (10 + n) _ "^^^NHS^NH", run = "RUN-OLDER-" _ n, what = $LIST(shape, 1) _ ", " _ $LIST(how, 3) _ ": "
+            Set ..Item = ..Item _ "x"
+            Set older = ..Lost(shape, 3, pid, "OLD" _ n), newer = ..Lost(shape, 5, pid, "NEW" _ n)
+            Do $$$AssertEquals(..Controls(..ListsAt(shape).offered), "OLD" _ n _ ",NEW" _ n, what _ "both are offered while both are lost")
+            Do ..Approved(run, $LISTBUILD(older))
+            Do ..Copy(newer, $LIST(how, 1), $LIST(how, 2))
+            Set lists = ..ListsAt(shape)
+            Do $$$AssertEquals(..Controls(lists.offered), "", what _ "the older one is not offered")
+            Do $$$AssertTrue(lists.refused.%ToJSON() [ ("held by the patient check: a newer message for identifier " _ $PIECE(pid, "^")), what _ "held, and the reason says why: " _ lists.refused.%ToJSON())
+            Set check = ..Again(shape, run, older)
+            Do $$$AssertEquals(check.verdict, "skip", what _ "and the sender does not send it: " _ check.%ToJSON())
+        }
+    }
+}
+
+/// The other way round: a run sends a patient's two messages in their order, and the copy of the older one, made after the newer
+/// one arrived, never holds the newer: not in the same run, and not once that run was halted and the rest is listed and approved again.
+Method TestTheCopyOfAnOlderOneHoldsNothing()
+{
+    Set shapes = ..Shapes(), shapes = shapes _ $LISTBUILD($LISTBUILD("two results on one order", ..#LAB, "ORU^R01", "ORC|RE|N73", "ORU^R01", "ORC|RE|N73"))
+    For i = 1:1:$LISTLENGTH(shapes) {
+        Set shape = $LIST(shapes, i), pid = "99900004" _ (30 + i) _ "^^^NHS^NH", run = "RUN-ORDER-" _ i, what = $LIST(shape, 1) _ ": "
+        Set ..Item = ..Item _ "x"
+        Set older = ..Lost(shape, 3, pid, "OLD" _ i), newer = ..Lost(shape, 5, pid, "NEW" _ i)
+        Do ..Approved(run, $LISTBUILD(older, newer))
+        Set check = ..Again(shape, run, older)
+        Do $$$AssertEquals(check.verdict, "go", what _ "the older one goes first: " _ check.%ToJSON())
+        Do ..Copy(older, 9, 1)
+        Set check = ..Again(shape, run, newer)
+        Do $$$AssertEquals(check.verdict, "go", what _ "then the newer one, in the same run: " _ check.%ToJSON())
+        Set lists = ..ListsAt(shape)
+        Do $$$AssertEquals(..Controls(lists.offered), "NEW" _ i, what _ "halted in between, the newer one is offered again: " _ lists.refused.%ToJSON())
+        Do ..Approved(run _ "-B", $LISTBUILD(newer))
+        Set check = ..Again(shape, run _ "-B", newer)
+        Do $$$AssertEquals(check.verdict, "go", what _ "and goes in the second run: " _ check.%ToJSON())
+    }
+}
+
+/// Shutter's never-opened copy, offered in its message's place, is as old as that message, though its header is the newest: a
+/// newer message that arrived before the copy was made holds it once it is at the receiver, by Shutter's second copy of it, by the
+/// engine under its own header, or typed in by hand. While both are lost, both are offered.
+Method TestACopyIsAsOldAsItsMessage()
+{
+    Set shapes = ..Shapes(), n = 0
+    For i = 1:1:$LISTLENGTH(shapes) {
+        Set shape = $LIST(shapes, i)
+        For how = "copy", "engine", "typed" {
+            Set n = n + 1, pid = "99900004" _ (40 + n) _ "^^^NHS^NH", run = "RUN-AGE-" _ n, what = $LIST(shape, 1) _ ", " _ how _ ": "
+            Set ..Item = ..Item _ "x"
+            Set older = ..Lost(shape, 3, pid, "OLD" _ n), newer = ..Lost(shape, 5, pid, "NEW" _ n)
+            Set copy = ..Copy(older, 8, 1, ..#NEVER), lists = ..ListsAt(shape)
+            Do $$$AssertEquals(..Controls(lists.offered), "OLD" _ n _ ",NEW" _ n, what _ "both lost, both offered: " _ lists.refused.%ToJSON())
+            Do $$$AssertEquals(lists.offered.%Get(0).headerId, copy, what _ "the older one by its copy")
+            Do ..Approved(run, $LISTBUILD(copy))
+            If how = "copy" {
+                Do ..Copy(..Copy(newer, 8, 1, ..#NEVER), 9, 1)
+            } ElseIf how = "engine" {
+                Set h = ##class(Ens.MessageHeader).%OpenId(newer), h.Status = 9
+                Do $$$AssertStatusOK(h.%Save(), what _ "the newer one completed under its own header")
+            } Else {
+                Do ..Ledger(newer, "handled_by_hand", "", "appr1", "Typed in.")
+            }
+            Set lists = ..ListsAt(shape)
+            Do $$$AssertEquals(..Controls(lists.offered), "", what _ "the older one is not offered: " _ lists.offered.%ToJSON())
+            Set check = ..Again(shape, run, copy)
+            Do $$$AssertEquals(check.verdict, "skip", what _ "and the sender does not send it: " _ check.%ToJSON())
+        }
+    }
+}
+
 /// A case from another production names its header there by SourceNamespace and OriginHeaderId; its SourceHeaderId is
 /// Shutter's own copy, whose id can equal a header id of the watched namespace, and must never match one (found on the
 /// Pathology rig, O7.b: the run took another receiver's case for a message's own, so the patient check held the message).
