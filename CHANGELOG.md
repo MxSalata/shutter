@@ -22,7 +22,7 @@ Before an outage's resend is offered, and again before each message goes, Shutte
 order, and holds the older one if there is one. It missed some. Each of these took `engine_resend` switched on, a person's approval,
 and a patient with no open case at that receiver, since an open case holds the patient's other messages. They concerned admissions,
 other messages without an order number, and an order's replacement under a new number; messages with the same order number were held
-all along. Releases 1.4.0 to 1.6.1 have the first two.
+all along. Releases 1.4.0 to 1.6.1 have the first three.
 
 - **A newer message that Shutter itself had resent.** When somebody resent the later of two outages first and then opened the earlier
   one, its list could still offer that patient's older message, and the receiver would have ended with the old data. Until you upgrade,
@@ -30,6 +30,10 @@ all along. Releases 1.4.0 to 1.6.1 have the first two.
 - **A newer message that failed and may have arrived all the same:** no answer came, the connection broke, or the answer was no clear
   refusal. The older one now waits for a person, who can look at the receiver, unless the engine's log shows that the newer one never
   got there or was refused. Until you upgrade, look at the receiver before you approve a list.
+- **A newer merge of the patient into another.** At a receiver that is not set up for orders and results, an older message of the merged
+  patient could go after the merge, and bring the old number back. It now waits for a person, also while the merge itself has an open
+  case there. A merge waits in the same way when something newer about the patient it merges has arrived. Until you upgrade, look for
+  merges since the outage began before you approve a list.
 - **A newer message that the receiver refused because it already had it,** one of the same approved list that the engine has delivered
   since, and a merge that came before Shutter's own copy of the older message.
 - **A newer message that does not say which patient it is for:** no patient segment, no number in it, or the same number with no
