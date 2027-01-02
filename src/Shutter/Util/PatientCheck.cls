@@ -54,8 +54,9 @@ Parameter IDENTITYEVENTS = ",A18,A24,A30,A34,A35,A36,A37,A39,A40,A41,A42,A44,A45
 
 /// The message types (MSH-9.1) that carry no patient by design: acknowledgements, master files, staff, stock and the network's,
 /// equipment's and inventory's own messages, and the queries and replies with no PID in any structure of HL7 2.5.1 or 2.7.1. One of
-/// these without a PID holds nothing.
-Parameter NOPATIENT = ",ACK,MCF,MFN,MFK,MFD,MFQ,MFR,PMU,OMS,ORS,OMN,ORN,NMQ,NMD,NMR,EAC,EAN,EAR,ESU,ESR,INU,INR,LSU,LSR,SSU,SSR,TCU,TCR,CCQ,DSR,EDR,EQQ,ERP,ORA,OSQ,QBP,QCK,QCN,QRY,QSB,QVR,RDY,RPL,RQQ,RTB,SDR,SLR,SPQ,STC,SUR,TBR,UDM,VQQ,VXQ,";
+/// these without a PID holds nothing. A display's text (UDM, DSR) is not among them: it can be a result, with the patient's number in
+/// URD or QRD.
+Parameter NOPATIENT = ",ACK,MCF,MFN,MFK,MFD,MFQ,MFR,PMU,OMS,ORS,OMN,ORN,NMQ,NMD,NMR,EAC,EAN,EAR,ESU,ESR,INU,INR,LSU,LSR,SSU,SSR,TCU,TCR,CCQ,EDR,EQQ,ERP,ORA,OSQ,QBP,QCK,QCN,QRY,QSB,QVR,RDY,RPL,RQQ,RTB,SDR,SLR,SPQ,STC,SUR,TBR,VQQ,VXQ,";
 
 /// The same for one event of a type that is about a patient otherwise (MSH-9.1 and 9.2): a bed's status, and a slot of a schedule
 /// that is blocked or opened again.

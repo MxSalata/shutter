@@ -176,7 +176,8 @@ Method TestAMessageAboutNobodyHoldsNothing()
         $LISTBUILD("ORU^R01", obr _ cr _ qc, "ORU_R01", 0), $LISTBUILD("OUL^R22", qc _ cr _ obr _ cr _ obr _ cr _ qc _ cr _ obr, "OUL_R22", 0),
         $LISTBUILD("ORU^R01", obr, "ORU_R01", 1), $LISTBUILD("ORU^R01", obr _ cr _ "SPM|1|||SER", "ORU_R01", 1), $LISTBUILD("ORU^R01", obr _ cr _ "SPM|1|||SER|||||||P", "ORU_R01", 1),
         $LISTBUILD("ORU^R01", obr _ cr _ qc _ "~P", "ORU_R01", 1), $LISTBUILD("ORU^R01", obr _ cr _ qc _ cr _ "SPM|2|||SER", "ORU_R01", 1),
-        $LISTBUILD("ORU^R01", obr _ cr _ qc _ cr _ obr, "ORU_R01", 1), $LISTBUILD("ORU^R01", obr _ cr _ obr _ cr _ qc, "ORU_R01", 1), $LISTBUILD("OUL^R22", qc _ cr _ obr _ cr _ "SPM|2|||SER|||||||P" _ cr _ obr, "OUL_R22", 1))
+        $LISTBUILD("ORU^R01", obr _ cr _ qc _ cr _ obr, "ORU_R01", 1), $LISTBUILD("ORU^R01", obr _ cr _ obr _ cr _ qc, "ORU_R01", 1), $LISTBUILD("OUL^R22", qc _ cr _ obr _ cr _ "SPM|2|||SER|||||||P" _ cr _ obr, "OUL_R22", 1),
+        $LISTBUILD("UDM^Q05", "URD|20261105100000|R|9990000119" _ cr _ "URS|ALL" _ cr _ "DSP|1||GLUCOSE 5", "UDM_Q05", 1), $LISTBUILD("DSR^Q01", "MSA|AA|1" _ cr _ "QRD|20261105100000|R|I|Q1|||1^RD|9990000119" _ cr _ "DSP|1||GLUCOSE 5", "DSR_Q01", 1))
     For i = 1:1:$LISTLENGTH(rows) {
         Set row = $LIST(rows, i), head = "MSH|^~\&|FAKESEND|SITE|FAKELIMS|LAB|20261105100000||" _ $LIST(row, 1) _ "|NB" _ i _ "|P|2.5.1"
         For docType = "2.5.1:" _ $LIST(row, 3), "" {
