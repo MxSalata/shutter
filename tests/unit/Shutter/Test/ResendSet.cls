@@ -112,6 +112,31 @@ Method TestResentByHand()
     Do $$$AssertTrue(out.lists.queued.%Get(0).reason [ "being tried: wait", "a copy being tried waits")
 }
 
+/// Somebody corrected a lost message with "Edit and Resend", to another patient or not: the copy has a body of its own, and the
+/// original, as it was, is not offered and not sent. So for Shutter's own copy of it. While the engine tries the corrected one, it waits.
+Method TestEditedAndResentByHand()
+{
+    Set shape = $LIST(..Shapes(), 1), n = 0
+    For pid = "9990000581^^^NHS^NH", "9990000582^^^NHS^NH" {
+        For status = 9, 3 {
+            For own = 0, 1 {
+                Set n = n + 1, ..Item = ..Item _ "x", what = "edited to " _ $PIECE(pid, "^") _ ", status " _ status _ $SELECT(own: ", Shutter's copy of it", 1: "") _ ": "
+                Set lost = ..Lost(shape, 3, "9990000581^^^NHS^NH", "EDIT" _ n), of = lost
+                Set:own of = ..Copy(lost, 8, 1, ..#NEVER)
+                Do $$$AssertEquals(..Controls(..ListsAt(shape).offered), "EDIT" _ n, what _ "offered before")
+                Do ..Approved("RUN-EDIT-" _ n, $LISTBUILD(of))
+                Set fixed = ##class(Ens.MessageHeader).%OpenId(..Lost(shape, 3, pid, "EDIT" _ n)), fixed.SessionId = lost, fixed.Status = status, fixed.Resent = 1, fixed.Description = "Resent " _ of _ $SELECT(own: "," _ lost, 1: "")
+                Do $$$AssertStatusOK(fixed.%Save(), what _ "the corrected copy")
+                Set lists = ..ListsAt(shape), list = $SELECT(status = 9: lists.refused, 1: lists.queued)
+                Do $$$AssertEquals(..Controls(lists.offered), "", what _ "not offered")
+                Do $$$AssertTrue($ISOBJECT(list.%Get(0)) && (list.%ToJSON() [ "edited and resent by hand at "), what _ "and why: " _ list.%ToJSON())
+                Set check = ..Again(shape, "RUN-EDIT-" _ n, of)
+                Do $$$AssertEquals(check.verdict, "stop", what _ "and the sender stops: " _ check.%ToJSON())
+            }
+        }
+    }
+}
+
 /// Shutter's own clone in Error with never-opened rows stands in the origin's place; one that reads otherwise refuses.
 Method TestOwnClone()
 {

@@ -318,6 +318,24 @@ Method TestSiblingsOnRealRows()
     Do $$$AssertNotTrue(got.%IsDefined("rows"), "and no list")
 }
 
+/// "Edit and Resend" gives the copy a new body: its description is then the one record that it is a copy, of this header, of one
+/// with its body, or through another edited copy. A message that the session sent besides, and a copy of that one, are none of it.
+Method TestSiblingsEditedOnRealRows()
+{
+    Set er = "Shutter.Util.EngineRead", ns = $NAMESPACE, s = ..Session(), body = ..Body()
+    Set a = ..Header(s, "UT Out", body), other = ..Header(s, "UT Out", ..Body())
+    Set edited = ..Header(s, "UT Out", ..Body(), 1, "Resent " _ a, "Completed"), again = ..Header(s, "UT Out", ..Body(), 1, "Resent " _ edited _ "," _ a)
+    Set clone = ..Header(s, "UT Out", body, 1, "Resent " _ a), ofClone = ..Header(s, "UT Out", ..Body(), 1, "Resent " _ clone)
+    Do ..Header(s, "UT Out", ..Body(), 1, "Resent " _ other), ..Header(s, "UT Out", ..Body(), 1, "Resent " _ a _ "9"), ..Header(s, "UT Other", ..Body(), 1, "Resent " _ a), ..Header(..Session(), "UT Out", ..Body(), 1, "Resent " _ a)
+    For of = a, clone {
+        Set got = $CLASSMETHOD(er, "Siblings", ns, of), ids = "", iter = got.rows.%GetIterator()
+        While iter.%GetNext(, .row) { Set ids = ids _ " " _ row.headerId _ $SELECT(row.edited: " edited", 1: "") }
+        Do $$$AssertEquals(ids, $SELECT(of = a: "", 1: " " _ a) _ " " _ edited _ " edited " _ again _ " edited" _ $SELECT(of = a: " " _ clone, 1: "") _ " " _ ofClone _ " edited", "the copies of " _ $SELECT(of = a: "the message", 1: "its clone"))
+    }
+    Set got = $CLASSMETHOD(er, "Siblings", ns, other)
+    Do $$$AssertEquals(got.rows.%Size(), 1, "the other message has its own copy only")
+}
+
 Method TestLogReachesBackOnRealRows()
 {
     Set er = "Shutter.Util.EngineRead", ns = $NAMESPACE, s = ..Session()

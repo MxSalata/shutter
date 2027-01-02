@@ -154,10 +154,10 @@ ClassMethod Place(ns As %String, h As %DynamicObject, row As %DynamicObject) As 
             Return "refused"
         }
         If (s.status = "Queued") || (s.status = "Delivered") {
-            Set row.reason = "a copy resent by hand at " _ at _ " is being tried: wait"
+            Set row.reason = "a copy " _ $SELECT(s.edited: "edited and ", 1: "") _ "resent by hand at " _ at _ " is being tried: wait"
             Return "queued"
         }
-        Set row.reason = "resent by hand at " _ at _ $SELECT(s.status '= "Completed": " and that copy reads " _ s.status, 1: "")
+        Set row.reason = $SELECT(s.edited: "edited and ", 1: "") _ "resent by hand at " _ at _ $SELECT(s.status '= "Completed": " and that copy reads " _ s.status, 1: "")
         Return "refused"
     }
     // Rule 3: every retained row a connection that never opened.

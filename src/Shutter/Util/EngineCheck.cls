@@ -41,7 +41,9 @@ ClassMethod Read(case As Shutter.Store.Case) As %DynamicObject
         }
         Set iter = siblings.rows.%GetIterator()
         While iter.%GetNext(.i, .row) {
-            Do facts.headers.%Push(..HeaderFacts(ns, item, row.headerId))
+            Set h = ..HeaderFacts(ns, item, row.headerId)
+            Do h.%Set("edited", row.edited, "boolean")
+            Do facts.headers.%Push(h)
         }
         If ..AnyDelivered(facts.headers) {
             Set level = ##class(Shutter.Store.SiteProfile).ReceiverAckLevel(case.Receiver)
@@ -118,7 +120,8 @@ ClassMethod Judge(facts As %DynamicObject) As %DynamicObject
         If (h.custody '= "engine") && (h.custody '= "delivered") && (h.custody '= "settled") && (unread = "") Set unread = h
         If h.%Get("twice") || ((h.custody = "delivered") && $ISOBJECT(delivered)) Set twice = 1
         If (h.custody = "settled") && (h.attempts = "unknown") Set perhaps = 1
-        If (h.custody = "delivered") && (delivered = "") Set delivered = h
+        // The message itself before a copy that somebody edited.
+        If (h.custody = "delivered") && ((delivered = "") || (delivered.%Get("edited") && 'h.%Get("edited"))) Set delivered = h
         If (h.custody = "settled") && (h.attempts '= "never_opened") && (held = "") Set held = h
     }
     If $ISOBJECT(engine) {
@@ -138,7 +141,10 @@ ClassMethod Judge(facts As %DynamicObject) As %DynamicObject
         If (twice || perhaps) && (##class(Shutter.Util.Json).Str(duplicates, "behaviour") '= "refuses") {
             Set words = words _ $SELECT(twice: " Another attempt reached the receiver too", 1: " An earlier attempt may have reached the receiver too") _ ", so it may hold this message twice: check there."
         }
-        Set open = (facts.effectiveAck = "not_established")
+        // What an edited copy said is not known here, so its delivery closes nothing: a person compares the two.
+        Set edited = ''delivered.%Get("edited")
+        Set:edited words = words _ " Somebody edited the message before sending it again, so check that the receiver has what this case is about."
+        Set open = (facts.effectiveAck = "not_established") || edited
         Set row = ..Answer("block", "ENGINE_DELIVERED", $SELECT(open: words, 1: "The engine delivered this message itself" _ $SELECT(clock '= "": " at " _ $EXTRACT(clock, 12, 16), 1: "") _ " (header " _ delivered.headerId _ "): nothing to resend."))
         Set row.engine = {"words": (words)}
         Do row.engine.%Set("established", 'open, "boolean")

@@ -248,9 +248,11 @@ ClassMethod ReadItem(ns As %String, item As %String, out As %DynamicObject) [ Pr
     }
 }
 
-/// Every other header in this header's session with the same body and the same target: a stock resend is such a copy
-/// (Resent 1, 2, ..., Description "Resent <id>"), and it is the only record of one.
-/// { "answer": "ok", "rows": [ { "headerId", "status", "resent", "description", "timeCreated", "at", "atSource" } ] } or
+/// Every other header in this header's session with the same target that has the same body, or whose description names this header
+/// or one with its body as what it was resent from: a stock resend is such a copy (Resent 1, 2, ..., Description "Resent <id>", or
+/// "Resent <id>,<id>" for a copy of a copy), and it is the only record of one. The Message Viewer's "Edit and Resend" gives the
+/// copy a body of its own, so its description alone tells it: edited is then true.
+/// { "answer": "ok", "rows": [ { "headerId", "status", "resent", "description", "timeCreated", "at", "atSource", "edited" } ] } or
 /// { "answer": "unknown", "why" } with no list. at is the stock audit row's time (atSource "audit"), else the copy's own
 /// creation time (atSource "header").
 ClassMethod Siblings(ns As %String, headerId As %String) As %DynamicObject
@@ -264,17 +266,31 @@ ClassMethod Siblings(ns As %String, headerId As %String) As %DynamicObject
         Set out.why = "header " _ headerId _ " has no session"
         Quit out
     }
-    If '..Query(ns, "SELECT ID, Status, Resent, Description, TimeCreated FROM Ens.MessageHeader WHERE SessionId = ? AND TargetConfigName = ? AND MessageBodyId = ? AND MessageBodyClassName = ? AND ID <> ? ORDER BY ID", "ID,Status,Resent,Description,TimeCreated", .rows, .why, header.SessionId, header.TargetConfigName, header.MessageBodyId, header.MessageBodyClassName, headerId) {
+    If '..Query(ns, "SELECT ID, Status, Resent, Description, TimeCreated, CASE WHEN MessageBodyId = ? AND MessageBodyClassName = ? THEN 1 ELSE 0 END AS SameBody FROM Ens.MessageHeader WHERE SessionId = ? AND TargetConfigName = ? AND ((MessageBodyId = ? AND MessageBodyClassName = ?) OR Description %STARTSWITH 'Resent ') AND ID <> ? ORDER BY ID", "ID,Status,Resent,Description,TimeCreated,SameBody", .rows, .why, header.MessageBodyId, header.MessageBodyClassName, header.SessionId, header.TargetConfigName, header.MessageBodyId, header.MessageBodyClassName, headerId) {
         Set out.why = why
         Quit out
     }
-    Set kept = []
+    Set kept = [], ids(+headerId) = ""
+    Set iter = rows.%GetIterator()
+    While iter.%GetNext(.i, .row) { Set:row.SameBody ids(+row.ID) = "" }
     Set iter = rows.%GetIterator()
     While iter.%GetNext(.i, .row) {
+        Continue:('row.SameBody)&&'..ResentFrom(row.Description, .ids)
         Set at = ..AuditTime(ns, row.ID, row.TimeCreated)
         Do kept.%Push({"headerId": (row.ID), "status": (..StatusWord(row.Status)), "resent": (+row.Resent), "description": (row.Description), "timeCreated": (row.TimeCreated), "at": ($SELECT(at '= "": at, 1: row.TimeCreated)), "atSource": ($SELECT(at '= "": "audit", 1: "header"))})
+        Do kept.%Get(kept.%Size() - 1).%Set("edited", 'row.SameBody, "boolean")
     }
     Quit {"answer": "ok", "rows": (kept)}
+}
+
+/// Whether a header's description says that it was resent from one of ids: the engine names every header the copy comes from, the
+/// nearest first ("Resent 72,71").
+ClassMethod ResentFrom(description As %String, ByRef ids) As %Boolean
+{
+    Quit:$EXTRACT(description,1,7)'="Resent " 0
+    Set from = $PIECE($EXTRACT(description, 8, *), ":")
+    For k = 1:1:$LENGTH(from, ",") { Return:$DATA(ids(+$PIECE(from, ",", k))) 1 }
+    Quit 0
 }
 
 /// Every delivery of this header's message to its item, itself among them: the headers of its session with the same body and the same

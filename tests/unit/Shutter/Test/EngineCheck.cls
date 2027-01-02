@@ -197,6 +197,27 @@ Method TestAnEarlierAttemptThatReachedItIsSaid()
     }
 }
 
+/// A copy that somebody edited before sending it again: while the engine has it, the case waits; once it is delivered, a person
+/// compares the two, and the case is not closed by it. An unedited delivery beside it closes the case as before.
+Method TestAnEditedCopyClosesNothing()
+{
+    For custody = "engine", "delivered", "both" {
+        Set case = ..NewCase(), facts = ..Facts("settled"), lost = facts.headers.%Get(0)
+        Set lost.status = "Error", lost.attempts = "never_opened"
+        Set h = ..Facts($SELECT(custody = "both": "delivered", 1: custody)).headers.%Get(0), h.headerId = "18"
+        Do h.%Set("edited", 1, "boolean")
+        Do facts.headers.%Push(h)
+        If custody = "both" Set plain = ..Facts("delivered").headers.%Get(0), plain.headerId = "19" Do facts.headers.%Push(plain)
+        Set row = ##class(Shutter.Util.EngineCheck).Judge(facts)
+        Do $$$AssertTrue(..Outcome(case, [(row)]), custody _ ": the workflow takes it")
+        Set after = ##class(Shutter.Store.Case).ByCaseId(case.CaseId)
+        Do $$$AssertEquals(after.State, $SELECT(custody = "both": "resolved", 1: "blocked"), custody _ ": the case: " _ after.Headline)
+        Do $$$AssertEquals(after.WaitsOnEngine, $SELECT(custody = "engine": "RIG:18", 1: ""), custody _ ": what it waits on")
+        Do:custody="delivered" $$$AssertTrue((after.Outcome [ "(header 18)") && (after.Outcome [ "Somebody edited the message before sending it again, so check that the receiver has what this case is about."), custody _ ": and why: " _ after.Outcome)
+        Do:custody="both" $$$AssertTrue(after.Outcome [ "(header 19)", custody _ ": by the one nobody edited: " _ after.Outcome)
+    }
+}
+
 /// The sweep's copy of a case can be old by the time it writes: a person's words, and another job's, stay.
 Method TestTheNoteNeverWritesOverAChange()
 {
