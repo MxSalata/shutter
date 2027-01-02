@@ -72,6 +72,9 @@ ClassMethod Check(ns As %String, item As %String, originHeaderId As %String, rec
         Set out.why = "the stored message could not be read"
         Quit out
     }
+    // A copy in its message's place is as old as the message, for a merge as for a newer message (Newer).
+    Set first = ##class(Shutter.Util.HandEntry).First(ns, originHeaderId)
+    Do:first'=originHeaderId ..Body(ns, first, .created)
     Set out.patients = ..Patients(msg)
     If out.patients.%Size() = 0 {
         Do out.%Set("hold", 1, "boolean")

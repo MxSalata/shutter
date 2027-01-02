@@ -321,6 +321,32 @@ Method TestACopyIsAsOldAsItsMessage()
     }
 }
 
+/// The same for a merge: Shutter's case on one, opened after the message was created and before Shutter's copy of it was, holds
+/// the message and the copy that stands in its place. One opened before the message was created holds neither.
+Method TestAMergeBeforeTheCopyHoldsIt()
+{
+    Set shape = $LISTBUILD("two results on one order", ..#LAB, "ORU^R01", "ORC|RE|N75", "ORU^R01", "ORC|RE|N75")
+    Do ..OrdersReceiver()
+    For row = $LISTBUILD(-2, "skip", "9990000471"), $LISTBUILD(-3600, "go", "9990000472") {
+        Set pid = $LIST(row, 3), ..Item = ..Item _ "x", run = "RUN-MERGE-" _ pid, what = "a merge " _ $LIST(row, 1) _ " s from now: "
+        Set message = ..Lost(shape, 3, pid _ "^^^NHS^NH", "M" _ pid)
+        Set h = ##class(Ens.MessageHeader).%OpenId(message), h.TimeCreated = $TRANSLATE($EXTRACT(##class(Shutter.Util.Time).FromNow(-4), 1, 19), "T", " ") _ ".000"
+        Do $$$AssertStatusOK(h.%Save(), what _ "the message is four seconds old")
+        Set case = ##class(Shutter.Store.Case).%OpenId(..Case("RS-MERGE-" _ pid, $NAMESPACE, "", ""))
+        Set case.Event = "merge", case.Receiver = "Bed Manager Out", case.PatientId = "9990000479", case.PatientIdAuthority = "NHS", case.PriorPatientId = pid, case.PriorPatientIdAuthority = "NHS"
+        Set case.OpenedAt = ##class(Shutter.Util.Time).FromNow($LIST(row, 1))
+        Do $$$AssertStatusOK(case.%Save(), what _ "Shutter's case on it")
+        For one = "message", "copy" {
+            Set header = $SELECT(one = "message": message, 1: ..Copy(message, 8, 1, ..#NEVER)), lists = ..ListsAt(shape)
+            Do $$$AssertEquals(..Controls(lists.offered), $SELECT($LIST(row, 2) = "go": "M" _ pid, 1: ""), what _ "the list, by its " _ one _ ": " _ lists.refused.%ToJSON())
+            Do ..Approved(run _ one, $LISTBUILD(header))
+            Set check = ..Again(shape, run _ one, header)
+            Do $$$AssertEquals(check.verdict, $LIST(row, 2), what _ "the sender, by its " _ one _ ": " _ check.%ToJSON())
+            Do:check.verdict="skip" $$$AssertTrue(check.why [ ("is a merge naming identifier " _ pid _ " (NHS), opened after this message was created"), what _ "and why: " _ check.why)
+        }
+    }
+}
+
 /// A case from another production names its header there by SourceNamespace and OriginHeaderId; its SourceHeaderId is
 /// Shutter's own copy, whose id can equal a header id of the watched namespace, and must never match one (found on the
 /// Pathology rig, O7.b: the run took another receiver's case for a message's own, so the patient check held the message).
