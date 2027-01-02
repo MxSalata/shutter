@@ -629,11 +629,12 @@ shape B): its long-lived jobs keep the old code until then, and nothing says so 
 table, index or setting, and the gate's policy and the catalogue are the same, so an approval already given stays good. Read "Before you
 load any upgrade" below first; coming from 1.6.0 or earlier, read the sections of the versions between as well. These read differently:
 
-- At a receiver with `engine_resend`, an open outage may hold messages for a person that it offered before: those a newer message of the
-  same patient has overtaken, also when Shutter itself resent the newer one, and those with a newer message after them that does not say
-  which patient it is for. A laboratory's control results and blocked appointment slots come without a patient, and hold in the same way.
-- If somebody resent a later outage before an earlier one at such a receiver since 1.4.0, compare the patients of the earlier list with
-  the receiver: an older message may have arrived after a newer one.
+- At a receiver with `engine_resend`, more messages of an outage can wait for a person than before. An older one is held when a newer one
+  for the same patient was resent by Shutter, was sent and got no answer, or doesn't say which patient it is for. Look at the receiver:
+  if the newer one arrived, record the older one as handled by hand. 11.7 has the whole list.
+- If somebody resent a later outage before an earlier one at such a receiver since 1.4.0, or approved a list after a newer message of the
+  same patient had got no answer, compare those patients with the receiver: an older message may have arrived after a newer one.
+- A case whose message somebody corrected with "Edit and Resend" goes to a person instead of waiting for approval.
 - With groups of refusals by cause switched on, open cases of the last seven days may join a group in the first minutes: a message that was
   refused only when it was sent again, or whose delivery was found late. Groups grow by them, and a group can appear.
 - Everybody whose sign-out is not confirmed has to sign in again, in every tab of that browser.
