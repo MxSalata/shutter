@@ -339,6 +339,41 @@ Method TestANewerOneWithoutAnAnswerHoldsTheOlder()
     }
 }
 
+/// A newer message that failed holds the older one unless its log proves that the receiver doesn't have it: every row says that
+/// nothing was written, or the receiver refused this very message. One set aside in the queue, with no row at all, was never tried.
+Method TestANewerOneWhoseLogDoesntRuleItOutHoldsTheOlder()
+{
+    Set base = "ERROR <Ens>ErrGeneral: Suspending HL7 Message body 1@EnsLib.HL7.Message / 1 because response 2@EnsLib.HL7.Message MSA code '", read = "' matched ReplyCodeActions 1-6 : ':?E=S', resulting in Action code S :  MSH|^~\&|LAB|LAB|X|X|202611070100||ACK|1|P|2.4"
+    Set written = "ERROR <Ens>ErrOutConnectionLost: Lost HL7 Write connection to 127.0.0.1:7202 - detected via ERROR #5002: ObjectScript error: <WRITE>FlushWrite+3"
+    Set shapes = ..Shapes(), n = 0
+    For i = 1:1:$LISTLENGTH(shapes) {
+        Set shape = $LIST(shapes, i)
+        For row = $LISTBUILD("a reply with no MSA", 8, base _ "~NoMSA" _ read, 1), $LISTBUILD("an AA that names another", 5, base _ "AA" _ read _ " MSA|AA|OTHER", 1), $LISTBUILD("an AE that names another", 5, base _ "AE" _ read _ " MSA|AE|OTHER|No such ward", 1), $LISTBUILD("lost while writing", 8, written, 1), $LISTBUILD("words not known", 8, "ERROR #5001: words that the class does not know", 1),
+            $LISTBUILD("Error with no rows", 8, "", 1), $LISTBUILD("aborted while it was tried", 7, written, 1),
+            $LISTBUILD("an AE", 5, base _ "AE" _ read _ " MSA|AE|NEW#|No such ward", 0), $LISTBUILD("an AR, then the end of its message", 8, base _ "AR" _ read _ " MSA|AR|NEW# ERR||PID", 0), $LISTBUILD("never opened", 8, ..#NEVER, 0), $LISTBUILD("aborted from the queue", 7, "", 0), $LISTBUILD("discarded from the queue", 4, "", 0), $LISTBUILD("suspended in the queue", 5, "", 0), $LISTBUILD("aborted after a failed connect", 7, ..#NEVER, 0) {
+            Set n = n + 1, pid = "99900007" _ (10 + n) _ "^^^NHS^NH", run = "RUN-OPEN-" _ n, what = $LIST(shape, 1) _ ", the newer one: " _ $LIST(row, 1) _ ": ", ..Item = ..Item _ "x"
+            Set older = ..Lost(shape, 3, pid, "OLD" _ n), newer = ..Lost(shape, 5, pid, "NEW" _ n)
+            // Lost leaves a row of a failed connect, which is not this one's story.
+            Do ##class(Ens.Util.Log).%DeleteId($ORDER(..Made("Ens.Util.Log", ""), -1))
+            Do:$LIST(row, 3)'="" ..Log(newer, $REPLACE($LIST(row, 3), "NEW#", "NEW" _ n))
+            Set h = ##class(Ens.MessageHeader).%OpenId(newer), h.Status = $LIST(row, 2)
+            Do $$$AssertStatusOK(h.%Save(), what _ "its status")
+            Do ..Approved(run, $LISTBUILD(older)), ..Approved(run _ "-BOTH", $LISTBUILD(older, newer))
+            Set lists = ..ListsAt(shape), offered = ..Controls(lists.offered), why = lists.refused.%ToJSON()
+            If $LIST(row, 4) {
+                Do $$$AssertTrue('$LISTFIND($LISTFROMSTRING(offered), "OLD" _ n), what _ "the older one is not offered: " _ offered)
+                Do $$$AssertTrue((why [ (" may have reached the receiver (its log doesn't rule it out) (control id NEW" _ n _ ")")) || (why [ "replaces an order (ORC-1 RP)"), what _ "held, and the reason says why: " _ why)
+            } Else {
+                Do $$$AssertTrue(+$LISTFIND($LISTFROMSTRING(offered), "OLD" _ n), what _ "the older one is offered: " _ why)
+            }
+            For which = run, run _ "-BOTH" {
+                Set check = ..Again(shape, which, older)
+                Do $$$AssertEquals(check.verdict, $SELECT($LIST(row, 4): "skip", 1: "go"), what _ "and the sender, in " _ which _ ": " _ check.%ToJSON())
+            }
+        }
+    }
+}
+
 /// Both messages are in one approved run, and the engine has the newer one again under its own header (a script or an administrator
 /// resubmitted it): on its way or delivered, it holds the older one. While it is only lost, the older one goes first.
 Method TestAMemberTheEngineDeliveredHoldsTheOlder()

@@ -21,6 +21,8 @@ Property Logs As %String [ MultiDimensional ];
 
 Parameter READTIMEOUT = "ERROR <Ens>ErrTCPTerminatedReadTimeoutExpired: TCP Read timeout (30) expired waiting for response message on 127.0.0.1:7202";
 
+Parameter NEVER = "ERROR <Ens>ErrOutConnectExpired: TCP Connect timeout period (5) expired for 127.0.0.1:7202";
+
 Parameter REFUSED = "ERROR <Ens>ErrFailureTimeout: FailureTimeout of 0 seconds exceeded in EnsLib.HL7.Operation.TCPOperation; status from last attempt was ERROR <Ens>ErrGeneral: Retrying HL7 Message body 9@EnsLib.HL7.Message / 12 because response 11@EnsLib.HL7.Message MSA code 'AR'";
 
 /// The stored profile's text before a test added its receivers, put back after it.
@@ -856,9 +858,10 @@ Method Body(text As %String) As %String
 }
 
 /// A header to the test's item with a body of <var>text</var> and the engine status code <var>status</var> (8 Error,
-/// 9 Completed).
+/// 9 Completed). One in Error is lost: its log says that the connection never opened.
 Method Header(text As %String, status As %Integer) As %String
 {
+    Quit:status=8 ..Answered(..Body(text), ..#NEVER)
     Quit ..Bare(..Body(text), status)
 }
 

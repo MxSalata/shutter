@@ -11,8 +11,8 @@
 /// newer one, whichever run sent it, and is passed over when that message is the older one or the candidate itself. A hand
 /// resend's clone has no row and counts by its own header, which is right: someone else is resending. A newer message a
 /// person typed in at the receiver (Shutter.Util.HandEntry) counts too, though its header reads Error, and so does one the
-/// receiver refused from Shutter because it already had it, and one that failed after it was written to the receiver, with no
-/// answer. One that the receiver refused otherwise does not. Then Shutter's unresolved cases for the patient at this receiver:
+/// receiver refused from Shutter because it already had it, and one that failed unless its log shows that it never got there or
+/// that the receiver refused it (Fate). Then Shutter's unresolved cases for the patient at this receiver:
 /// every state but resolved, since blocked, escalated and failed still need a person; the candidate's own case and the cases
 /// of the same approved set are left out.
 ///
@@ -193,7 +193,7 @@ ClassMethod OrderPatient(p As %DynamicObject, ByRef info, mine As %DynamicArray,
         }
         If ..OtherOrders(mine, theirs) {
             // The card says of it that it reached the receiver, so not one that only may have.
-            Set:(out.older="")&&(info(i, "status")'="unanswered") out.older = info(i, "control")
+            Set:(out.older="")&&(info(i, "status")'="unanswered")&&(info(i, "status")'="unruled") out.older = info(i, "control")
             Continue
         }
         Do ..Held(p, "same_patient", lead _ ..Arrived(info(i, "status"), ..Clock(info(i, "time"))) _ " (control id " _ info(i, "control") _ "), and " _ ..NotOtherWords(mine, theirs))
@@ -546,8 +546,8 @@ ClassMethod Shares(a As %DynamicArray, ByRef places, b As %DynamicArray, Output 
 /// (2), Delivered (3) or Completed (9) for the patient-wide rule, every status for the order rule. One that a person recorded
 /// as typed in at the receiver has the status "typed", and one the receiver refused from Shutter because it already had it
 /// (closed_as_present) the status "held", under either rule and in the set or not: it is there already. One of any other status
-/// that the receiver may have taken without an answer (NoAnswer) has the status "unanswered", under either rule and in the set
-/// or not; one that the receiver refused is no newer message at the receiver. Each entry is $LISTBUILD(id, status). why is set,
+/// that the receiver may have has the status "unanswered" or "unruled" (Fate), under either rule and in the set or not; one that
+/// never got there, or that the receiver refused, is no newer message at the receiver. Each entry is $LISTBUILD(id, status). why is set,
 /// and the list empty, when a read failed, or passed CAP or FAILEDCAP.
 ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Output why As %String, allStatuses As %Boolean = 0, members As %List = "") As %List
 {
@@ -602,10 +602,10 @@ ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Out
         Set id = $ORDER(rows(id), 1, status)
         Quit:id=""
         If $DATA(log(id), one) && '..Reached(status) {
-            Set unanswered = ..NoAnswer(ns, id, $LIST(one, 1), $LIST(one, 2))
-            If unanswered = "" Set why = "the engine's log of the newer message in header " _ id _ " could not be read, so whether it reached the receiver is not known" Quit
+            Set fate = ..Fate(ns, id, status, $LIST(one, 1), $LIST(one, 2))
+            If fate = "" Set why = "the engine's log of the newer message in header " _ id _ " could not be read, so whether it reached the receiver is not known" Quit
             // One that never got there, or was refused, counts for the order rule only, and there unless it is in the set.
-            If unanswered { Set status = "unanswered" } ElseIf 'allStatuses || $LISTFIND(members, id) { Continue }
+            If fate '= "ruled_out" { Set status = fate } ElseIf 'allStatuses || $LISTFIND(members, id) { Continue }
         }
         Continue:##class(Shutter.Util.HandEntry).First(ns, id)'>first
         Set kept = kept _ $LISTBUILD($LISTBUILD(id, status))
@@ -615,18 +615,42 @@ ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Out
     Quit kept
 }
 
-/// Whether a header that ended without an answer that took it may all the same be at the receiver: the engine's log shows an
-/// attempt that was written and never answered (ResendSet.AttemptsOf, the test that puts a message in the set's reached list).
-/// "" when the log could not be read. Inside a pass (Pass) the answer is kept for as long as the engine has not worked on the
-/// header again: each attempt leaves another <var>processed</var> (the header's TimeProcessed).
-ClassMethod NoAnswer(ns As %String, headerId As %String, session As %String, processed As %String) As %Boolean [ Private ]
+/// What the engine's log says of a header that did not complete: "unanswered", an attempt was written and no answer came
+/// (ResendSet.AttemptsOf, the test that puts a message in the set's reached list); "ruled_out", every row shows that nothing was
+/// written or that the receiver refused this message (EngineWords.RuledOut); "unruled", anything else, so the receiver may have
+/// it. With no row, a header in Error (8) or Deferred (6) was tried, since the engine gives these only after an attempt: unruled.
+/// One Aborted, Discarded or Suspended was set aside without one, and one only Created was not queued yet: ruled_out. "" when the
+/// log could not be read. Inside a pass (Pass) the answer is kept for as long as the engine has not worked on the header again:
+/// each attempt leaves another <var>processed</var> (the header's TimeProcessed).
+ClassMethod Fate(ns As %String, headerId As %String, status As %String, session As %String, processed As %String) As %String [ Private ]
 {
+    Set at = $LISTBUILD(status, processed)
+    If $DATA(^||ShutterPatientCheck("log", ns, headerId), kept) Quit:($LIST(kept, 1)=at) $LIST(kept, 2)
     // The log is kept by session: a header with none has no rows.
-    Quit:session="" 0
-    If $DATA(^||ShutterPatientCheck("log", ns, headerId), kept) Quit:($LIST(kept, 1)=processed) $LIST(kept, 2)
-    Do ##class(Shutter.Util.ResendSet).AttemptsOf(ns, headerId, .unanswered)
-    Set:(unanswered'="")&&$DATA(^||ShutterPatientCheck("pass")) ^||ShutterPatientCheck("log", ns, headerId) = $LISTBUILD(processed, unanswered)
-    Quit unanswered
+    Set unanswered = 0, rows = []
+    Do:session'="" ##class(Shutter.Util.ResendSet).AttemptsOf(ns, headerId, .unanswered, .rows)
+    Quit:unanswered="" ""
+    If unanswered {
+        Set fate = "unanswered"
+    } ElseIf rows.%Size() = 0 {
+        Set fate = $SELECT((status = 8) || (status = 6): "unruled", 1: "ruled_out")
+    } Else {
+        Set fate = $SELECT(##class(Shutter.Util.EngineWords).RuledOut(rows, .named) && ..NamesIt(ns, headerId, named): "ruled_out", 1: "unruled")
+    }
+    Set:$DATA(^||ShutterPatientCheck("pass")) ^||ShutterPatientCheck("log", ns, headerId) = $LISTBUILD(at, fate)
+    Quit fate
+}
+
+/// Whether each control id that a header's refusals name is the message's own. A row writes the answer's segments on one line, so
+/// MSA-2 can have the next segment's name after it.
+ClassMethod NamesIt(ns As %String, headerId As %String, named As %List) As %Boolean [ Private ]
+{
+    Quit:named="" 1
+    Set msg = ..Body(ns, headerId)
+    Quit:'$ISOBJECT(msg) 0
+    Set control = msg.GetValueAt("1:10") _ " "
+    For i = 1:1:$LISTLENGTH(named) { Return:$EXTRACT($LIST(named, i) _ " ", 1, $LENGTH(control))'=control 0 }
+    Quit 1
 }
 
 /// Why a patient is held behind more newer messages than CAP.
@@ -949,16 +973,16 @@ ClassMethod Held(p As %DynamicObject, rule As %String, why As %String) [ Private
 
 /// Queued (2), Delivered (3) or Completed (9): the message reached the receiver, or the engine still has it. "typed": a person
 /// recorded that its data was typed in there. "held": the receiver said that it already had it. "unanswered": it was written to the
-/// receiver, which never answered (NoAnswer), so it may have it.
+/// receiver, which never answered. "unruled": its log doesn't rule out that it got there (both Fate).
 ClassMethod Reached(status As %String) As %Boolean [ Private ]
 {
-    Quit (status = 2) || (status = 3) || (status = 9) || (status = "typed") || (status = "held") || (status = "unanswered")
+    Quit (status = 2) || (status = 3) || (status = 9) || (status = "typed") || (status = "held") || (status = "unanswered") || (status = "unruled")
 }
 
 /// How a newer message came to be at the receiver, as the end of a sentence.
 ClassMethod Arrived(status As %String, time As %String) As %String [ Private ]
 {
-    Quit $SELECT(status = "typed": " was typed in at the receiver by hand", status = "held": " is one the receiver already has", status = "unanswered": " may have reached the receiver (no answer came)", 1: " reached the receiver at " _ time)
+    Quit $SELECT(status = "typed": " was typed in at the receiver by hand", status = "held": " is one the receiver already has", status = "unanswered": " may have reached the receiver (no answer came)", status = "unruled": " may have reached the receiver (its log doesn't rule it out)", 1: " reached the receiver at " _ time)
 }
 
 ClassMethod StatusWord(status As %String) As %String [ Private ]

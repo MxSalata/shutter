@@ -246,12 +246,15 @@ ClassMethod Row(ns As %String, h As %DynamicObject) As %DynamicObject
 
 /// Rule 3's answer for one header: EngineWords.Attempts on its log rows, "unknown" when they could not be read.
 /// unanswered is 1 when the receiver may have taken it without an answer, as Attempts says, and "" when the rows could not be
-/// read. The patient check asks this of the newer messages (Shutter.Util.PatientCheck.Newer).
-ClassMethod AttemptsOf(ns As %String, headerId As %String, Output unanswered As %Boolean) As %String
+/// read. The patient check asks this of the newer messages (Shutter.Util.PatientCheck.Fate), and judges the rows, which
+/// <var>read</var> hands on, a second time and more carefully where this doesn't say that no answer came.
+ClassMethod AttemptsOf(ns As %String, headerId As %String, Output unanswered As %Boolean, Output read As %DynamicArray) As %String
 {
-    Set unanswered = ""
+    Set unanswered = "", read = ""
     Set rows = ##class(Shutter.Util.EngineRead).LogRows(ns, headerId)
-    Quit $SELECT(rows.answer = "ok": ##class(Shutter.Util.EngineWords).Attempts(rows.rows, .unanswered), 1: "unknown")
+    Quit:rows.answer'="ok" "unknown"
+    Set read = rows.rows
+    Quit ##class(Shutter.Util.EngineWords).Attempts(read, .unanswered)
 }
 
 /// Why a message is held for its case: "held by the site's own scenario L1 on case C-000123: " and the entry's

@@ -84,6 +84,55 @@ ClassMethod NoAnswer(text As %String) As %Boolean [ Private ]
     Quit ((text [ "ErrOutConnectionLost") && (text [ "HL7 Read")) || (text [ "ErrTCPTerminatedReadTimeoutExpired")
 }
 
+/// Whether a header's rows rule out that the receiver has the message: each of them names the header and shows that nothing was
+/// written (Unsent), or that the receiver refused it (Refusal). No row rules nothing out. The careful side of Attempts, for the
+/// question whether something newer may already be there: words that the class doesn't know, a reply with no MSA or an accepting
+/// one, and a connection lost while writing leave it open. named is a $LIST of the control ids that the refusals name (MSA-2, as
+/// in the row, what follows it included): one that names another message is no refusal of this one, which the caller can tell.
+ClassMethod RuledOut(rows As %DynamicArray, Output named As %List) As %Boolean
+{
+    Set named = ""
+    Quit:rows.%Size()=0 0
+    Set iterator = rows.%GetIterator()
+    While iterator.%GetNext(.index, .row) {
+        Return:row.%Get("messageId")="" 0
+        Set text = row.%Get("text")
+        Continue:..Unsent(text)
+        Return:'..Refusal(text, .id) 0
+        // An empty MSA-2 names nobody, so it is the answer to what was sent.
+        Set:($PIECE(id, " ", 1)'="")&&'$LISTFIND(named, id) named = named _ $LISTBUILD(id)
+    }
+    Quit 1
+}
+
+/// Whether the words are the engine's for an attempt that wrote nothing: no connection, one lost before the write, or a stored
+/// message that could not be opened. The code decides, in every language: the first one that is not the engine's own frame around
+/// an attempt's words (FailureTimeout, a suspension, a discard). What a receiver sent comes after a code, so it is never taken for one.
+ClassMethod Unsent(text As %String) As %Boolean [ Private ]
+{
+    Quit:$LOCATE($PIECE(text, "<Ens>", 1), "[#<]") 0
+    For i = 2:1:$LENGTH(text, "<Ens>") {
+        Set words = $PIECE(text, "<Ens>", i)
+        // Another error's code inside the frame: what it says is not known here.
+        If $MATCH(words, "(?s)(ErrFailureTimeout|ErrSuspending|ErrGeneral: (Suspending|Discarding message|Disabling) on ).*") { Return:$LOCATE(words, "[#<]") 0 Continue }
+        Return $MATCH(words, "(?s)(ErrOutConnectExpired: |ErrOutConnectException: |ErrGeneral: Could not open MessageBody |ErrGeneral: No MessageBody classname ).*") || ($MATCH(words, "(?s)ErrOutConnectionLost: .*") && (words [ " HL7 pre-write Read "))
+    }
+    Quit 0
+}
+
+/// Whether the words are the engine's for an answer that refused the message: AE, AR, CE or CR, and no word of it that the answer
+/// names another one. id is MSA-2 and what follows it up to the next separator, "" where the row doesn't hold the answer itself.
+ClassMethod Refusal(text As %String, Output id As %String) As %Boolean [ Private ]
+{
+    Set id = ""
+    Quit:..NoAnswer(text) 0
+    Quit:text["' does not match original message ControlId '" 0
+    Quit:'$LISTFIND($LISTBUILD("AE", "AR", "CE", "CR"), $ZCONVERT($PIECE($PIECE(text, "MSA code '", 2), "'", 1), "U")) 0
+    Set answer = $PIECE(text, "resulting in Action code ", 2, *), separator = $EXTRACT($PIECE(answer, "MSH", 2, *))
+    Set:separator'="" id = $PIECE($PIECE(answer, " MSA" _ separator, 2, *), separator, 2)
+    Quit 1
+}
+
 /// Whether the words are the engine's for a connection that never opened, all of them, in English or as IRIS says them in one
 /// of its other languages. The code is in every language's words, so a row without it is not looked at again.
 ClassMethod NeverOpened(text As %String) As %Boolean [ Private ]

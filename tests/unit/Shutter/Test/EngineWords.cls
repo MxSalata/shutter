@@ -55,6 +55,27 @@ Method TestAttemptsReachedReceiver()
     Do $$$AssertEquals(##class(Shutter.Util.EngineWords).Attempts(..Rows("Words not held", ..#LOSTREAD)), "reached_receiver", "it outranks words not held")
 }
 
+/// What rules out that the receiver has the message: nothing was written, or it refused this one. Everything else leaves it open.
+Method TestRuledOut()
+{
+    Set refused = "ERROR <Ens>ErrGeneral: Suspending HL7 Message body 9@EnsLib.HL7.Message / 12 because response 11@EnsLib.HL7.Message MSA code '", read = ", resulting in Action code S :  MSH|^~\&|LAB|LAB|X|X|202611070100||ACK|1|P|2.4"
+    Set open = "ERROR <Ens>ErrOutConnectException: TCP Connect exception: <OPEN>", prewrite = "ERROR <Ens>ErrOutConnectionLost: Lost HL7 pre-write Read connection to 127.0.0.1:7202 - detected via ERROR #5002: ObjectScript error: <READ>HL7Message+12"
+    Set written = "ERROR <Ens>ErrOutConnectionLost: Lost HL7 Write connection to 127.0.0.1:7202 - detected via ERROR #5002: ObjectScript error: <WRITE>FlushWrite+3", grace = "Not Alerting during retry grace period (60) for "
+    For row = $LISTBUILD($LISTBUILD(..#CONNECT), 1, "never opened"), $LISTBUILD($LISTBUILD(grace _ ..#CONNECT, ..#TIMEDOUT _ ..#CONNECT), 1, "never opened, in the alert's grace period"), $LISTBUILD($LISTBUILD(open), 1, "an exception at the connect"), $LISTBUILD($LISTBUILD(prewrite), 1, "lost before the write"),
+        $LISTBUILD($LISTBUILD("FEHLER <Ens>ErrFailureTimeout: Zeit von 25 um; FEHLER <Ens>ErrOutConnectExpired: abgelaufen"), 1, "in another language"), $LISTBUILD($LISTBUILD("ERROR <Ens>ErrGeneral: Could not open MessageBody 4 for MessageHeader #5 with body class EnsLib.HL7.Message:ERROR #5809"), 1, "a body that is gone"),
+        $LISTBUILD($LISTBUILD(..#AEROW), 1, "an AE", "T-1|Patient"), $LISTBUILD($LISTBUILD(..#ARFIRST, ..#ARSECOND), 1, "an AR's pair", "T-1"), $LISTBUILD($LISTBUILD(..#CONNECT, ..#AEROW), 1, "never opened, then an AE", "T-1"), $LISTBUILD($LISTBUILD(refused _ "ce' matched" _ read _ " MSA|ce|T-1 ERR||PID"), 1, "a CE in small letters", "T-1 ERR"), $LISTBUILD($LISTBUILD(refused _ "CR' matched" _ read _ " MSA|CR"), 1, "a CR that names nobody"),
+        $LISTBUILD($LISTBUILD(..#LOSTREAD), 0, "a lost read"), $LISTBUILD($LISTBUILD(..#READTIMEOUT, ..#AEROW), 0, "a read timeout, then an AE"), $LISTBUILD($LISTBUILD(written), 0, "lost while writing"), $LISTBUILD($LISTBUILD(..#CONNECT, written), 0, "never opened, then lost while writing"), $LISTBUILD($LISTBUILD(..#TIMEDOUT _ written), 0, "FailureTimeout around a lost write"),
+        $LISTBUILD($LISTBUILD(refused _ "~NoMSA' matched" _ read), 0, "a reply with no MSA"), $LISTBUILD($LISTBUILD(refused _ "AA' matched" _ read _ " MSA|AA|T-9"), 0, "an AA"), $LISTBUILD($LISTBUILD($PIECE(refused, "MSA code") _ "MSA:2 ControlId 'T-9' does not match original message ControlId 'T-1'" _ read _ " MSA|AE|T-9|MSA code 'AE'"), 0, "an answer that the engine saw names another"),
+        $LISTBUILD($LISTBUILD("ERROR #5001: words not held"), 0, "words not held"), $LISTBUILD($LISTBUILD("ERROR #5001: a class of the site says ERROR <Ens>ErrOutConnectExpired: x"), 0, "the known code inside other words"), $LISTBUILD($LISTBUILD(..#TIMEDOUT _ "ERROR <EnsEDI.HL7>ErrStartBlock: got ERROR <Ens>ErrOutConnectExpired: x"), 0, "the known code in what the receiver sent"), $LISTBUILD("", 0, "no rows") {
+        Set rows = ..Rows()
+        For i = 1:1:$LISTLENGTH($LIST(row, 1)) { Do rows.%Push({"text": ($LIST($LIST(row, 1), i)), "messageId": "353"}) }
+        Set answer = ##class(Shutter.Util.EngineWords).RuledOut(rows, .named)
+        Do $$$AssertEquals(answer, $LIST(row, 2), $LIST(row, 3))
+        Do:answer $$$AssertEquals($PIECE($LISTTOSTRING(named), "|"), $PIECE($LISTGET(row, 4), "|"), $LIST(row, 3) _ ": whom the refusals name")
+    }
+    Do $$$AssertEquals(##class(Shutter.Util.EngineWords).RuledOut([{"text": (..#CONNECT), "messageId": ""}]), 0, "a row that names no header")
+}
+
 /// Of what reached the receiver, what it never answered: a lost read or a read timeout, before or after an answer, and never a
 /// refusal alone.
 Method TestAttemptsUnanswered()
