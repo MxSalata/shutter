@@ -1497,10 +1497,20 @@ listeners on the loopback address of a test instance:
 - **The patient check before a resend (1.4.0).** At an `orders_results` receiver an order or result with an order
   number is held by a newer message on the same or a linked order, by a newer message for the same patient that can't be
   shown to be about other orders, by a merge or an identity change of the patient after it, and by an unresolved case that
-  is not on another order (CONTRACTS 17.8). It reads merges and identity changes only where they pass through the watched
+  is not on another order (CONTRACTS 17.8). Any other message is held by every newer message for the same patient, and by any
+  unresolved case for the patient there. "Newer" goes by when a message was first sent, whoever sent it again. A newer message
+  counts once the engine has delivered it or still has it, when a person recorded it as typed in, when the receiver said that it
+  already had it, and when it was sent and no answer came (a read timeout or a lost connection), since the receiver may have it:
+  check there, and record the older message as handled by hand if the newer one arrived. One that the receiver refused counts only on
+  the same or a linked order. A newer message that doesn't say which patient it is for holds too: no PID segment, no number in PID-3, or
+  the same number with no assigning authority. What is about no patient holds nothing without one: acknowledgements, master files, queries,
+  bed status (A20), blocked and reopened slots (S23, S24), and a laboratory's results whose every specimen is marked as a control (Q in
+  SPM-11). A control result without that mark holds, so ask the laboratory system for it. A message that somebody corrected with "Edit and
+  Resend" in the Message Viewer isn't offered again. The check reads merges and identity changes only where they pass through the watched
   namespace; one made elsewhere is not seen. Its cost, measured on build 154: a set of 50 candidates with 2,000 newer
   headers to the item and 5,000 ADT bodies in the namespace took 3.5 s, each body read once for the set; past 2,000 newer
-  headers (the set's own among them count too) or 5,000 ADT bodies a candidate is held. At a receiver that takes more than
+  headers (the set's own among them count too) or 5,000 ADT bodies a candidate is held, and so is one without an order number past
+  20,000 newer messages that failed. At a receiver that takes more than
   that between a failure and the close, the messages from the outage's beginning are held for a person, each with this reason.
 - **A receiver that takes messages and never answers, at an operation that does not try again** (`FailureTimeout` 0) opens no
   outage: each message fails after its response timeout and opens its own case, the next one waits its turn, and the

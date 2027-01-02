@@ -1207,7 +1207,8 @@ the gate's ordering check reads first: `ENGINE_NOT_IN_SCOPE` (pass, the target i
 `ENGINE_STILL_TRYING` (block, the case waits on `waitsOnEngine`), `ENGINE_DELIVERED` (block, on any route but the
 acknowledgement feed; the case resolves with the engine's words, or stays with a person where acceptance can't be
 established), `RECEIVER_MAY_HOLD_IT` (block, a person), `ENGINE_UNREADABLE` (unknown, refreshed, then a person),
-`ENGINE_SETTLED` (pass). The reason codes are in `knowledge/block-reasons.json`, with `HOLD_EXPIRED`, `ENGINE_ROUTE`,
+`ENGINE_SETTLED` (pass). A copy that somebody corrected with the Message Viewer's "Edit and Resend" counts among the message's
+headers (v1.78): while the engine has it the case waits, and once it is delivered the case goes to a person, never closed by it. The reason codes are in `knowledge/block-reasons.json`, with `HOLD_EXPIRED`, `ENGINE_ROUTE`,
 `ENGINE_ROUTE_ABSENT`, `ENGINE_ROUTE_REFUSED` and `ENGINE_ROUTE_NO_API`, which this build does not emit. The Case Releaser
 judges a case waiting on the engine again (8.1).
 
@@ -3444,7 +3445,9 @@ in header id order, goes to one list, by the first rule that places it:
 1. Queued or Delivered: `queued`. Completed: no list. Any status but Error: `refused`.
 2. (v1.53) A ledger row for it `closed_as_present` or `handled_by_hand`: `closed`, with `closure` `already_delivered` or
    `handled_by_hand`, `closedBy` and `closedAt`. A row under the message's first header closes Shutter's copies of it too.
-3. Its copies in the session: a copy resent by hand is `queued` while tried and `refused` after; a clone of Shutter's
+3. Its copies in the session, by their body or by the engine's own "Resent <id>", which also names a copy that "Edit and Resend"
+   gave a body of its own: a copy resent by hand is `queued` while tried and `refused` after ("edited and resent by hand at
+   HH:MM" where its body is another); a clone of Shutter's
    whose every attempt never opened stands in the origin's place; any other clone of Shutter's is `refused` ("Shutter
    resent it at HH:MM and that copy reads <status>").
 4. Every retained attempt a connection that never opened (`Shutter.Util.EngineWords.Attempts`); a reached attempt is
@@ -3474,20 +3477,23 @@ PID, or a key with a blank authority holds it. Its answer: `{ "hold", "scope": "
   and any message at a receiver whose category is not `orders_results`. It holds the message when a newer header to the
   item (more than 2,000 rows, the set's own members counted, hold it as `cap`) is Queued, Delivered or Completed and its body shares a key, or
   when Shutter has an unresolved case (any state but `resolved`, less `exclude`) for a key at this receiver. Since v1.53 a
-  newer body that can't be read holds it too (`unreadable`), and so does one whose patient can't be told: no PID, unless its
-  type carries no patient by design (`PatientCheck.NOPATIENT`: ACK, MFN and the like), a PID with no identifier, or a key's
-  identifier with no authority. Another identifier with no authority holds nothing.
+  newer body that can't be read holds it too (`unreadable`), and so does one whose patient can't be told: no PID, a PID with no
+  identifier, or a key's identifier with no authority. Another identifier with no authority holds nothing, and neither does a
+  message with no PID that is about no patient: a type that carries none (`PatientCheck.NOPATIENT`: ACK, MFN, the queries and the
+  like), a bed's status (`ADT^A20`), a slot blocked or opened again (`SIU^S23`, `SIU^S24`), or an ORU or OUL whose every specimen is a
+  control (SPM-11 is Q, and each OBR has a specimen). Newer headers of any other status are read for their log only, up to 20,000
+  (`PatientCheck.FAILEDCAP`, one more holds it as `cap`): see "may have reached" below.
 - **The order rule** (`scope` `order`, v1.53): an ORM, OML, OMG, OMI, ORU or OUL at an `orders_results` receiver with an
   order number. Every ORC and OBR gives a placer (ORC-2, else OBR-2), a filler (ORC-3, else OBR-3) and its parents (ORC-8
   and OBR-29). Two numbers are the same when their identifiers are equal and their namespaces equal or either blank; a
   placer is compared with placers and a filler with fillers. Two order groups are related when any number or parent is
   the same, and proven distinct when not related and both carry a placer or both a filler. A message is about other
   orders when each side has an order group and every pair is proven distinct. It holds the message when:
-  1. a newer header to the item, of any status and any patient, not in `members`, has a related order group
+  1. a newer header to the item, of any status and any patient, not in `members` (below), has a related order group
      (`same_order` or `linked_order`): "a newer message on the same order (placer ORD1) reached the receiver at 03:13
      (control id ...)", or, one not reached, "... header 812, reads Suspended: a person decides the order's messages
      together";
-  2. a newer header to the item, Queued, Delivered or Completed, shares a patient key and is not about other orders, or
+  2. a newer header to the item, Queued, Delivered or Completed, or one that may have reached the receiver, shares a patient key and is not about other orders, or
      carries a replacement in ORC-1 (RP, RU, RO, RQ, RR, XO, XR, XX) (`same_patient`, `replacement`); a result of another
      order for the same patient does not hold it; one whose patient can't be told, as above, counts as the same patient's
      (`unreadable`);
@@ -3512,7 +3518,13 @@ resent by hand counts by its own header.
 Under either rule a newer message that a person recorded as typed in at the receiver (`handled_by_hand`, 21.9) counts as one that reached it, whatever its header
 reads and in `members` or not: "a newer message for identifier ... was typed in at the receiver by hand (control id ...)".
 So does one that the receiver refused from Shutter because it already held it (`closed_as_present`): "... is one the receiver
-already has (control id ...)".
+already has (control id ...)". And so does one of any other status whose log shows an attempt that was written to the receiver and
+never answered, a read timeout or a lost read, whether the engine, Shutter or a person sent it: "... may have reached the receiver (no
+answer came) (control id ...)". It is the test that puts a message in the `reached` list (rule 4), less the receiver's answers: one
+that the receiver refused (AE, AR) has not reached it. A log that can't be read holds (`unreadable`).
+
+A header in `members` is left out under either rule while it is only lost, since the set's order keeps it. Once the engine has it
+again or has delivered it, or it may have reached the receiver, it counts like any other.
 
 **The approval.** `POST /outages/:id/approvals` (`Shutter_Approve`, the CSRF header, an `Idempotency-Key`) with `{
 "digest", "note", "version"?, "receiverChecked"? }`. 409 `wrong_state` unless the row is `offered` with `set.status`
@@ -4125,7 +4137,9 @@ stored in that very second counts as later, so a change is read twice rather tha
 ## Changes
 
 - v1.78, 2 January 2027: the check before an outage's resend: a clone of Shutter's is as old as the message it was made from, a message the
-  receiver already had counts as newer, and so does one whose patient can't be told. 5: a sign-out that the server did not confirm holds for every tab of the browser, until a sign-in, a sign-out
+  receiver already had counts as newer, and so does one whose patient can't be told, one that may have reached the receiver without an
+  answer, and one of the approved set that the engine has delivered since. 6.5, 17.8: a copy made with "Edit and Resend" is known as a
+  copy of its message. 5: a sign-out that the server did not confirm holds for every tab of the browser, until a sign-in, a sign-out
   that succeeds or a `GET /me` that answers 401 `unauthenticated`. 21.4, 21.6: the counts of a group with more than 200 messages are kept until it changes,
   a receiver with more than 20,000 answers is counted at most once a minute, and "others were answered" stops at 1,000. 21.5: an open case
   of the last seven days joins its cause's group when its message is refused later or its delivery is found late; a document's short code
