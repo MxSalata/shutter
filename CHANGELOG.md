@@ -7,7 +7,7 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
 ## 1.6.2 (2 January 2027)
 
 **An outage's approved resend could send a patient's older message although a newer one had reached the receiver:** when Shutter itself
-had resent the newer one, or when its answer was lost. Now such a message is held for a person. If a receiver of yours has
+had resent the newer one, or when that one read as failed in the engine because its answer was lost. Now such a message is held for a person. If a receiver of yours has
 `engine_resend` switched on, upgrade soon and read the first section below. The rest makes Shutter quick where it was slow (a message
 with thousands of patient numbers, a group with a hundred thousand messages), finds refusals that had no place in their cause's group,
 and closes the way back into a session whose sign-out the server had not confirmed.
@@ -27,8 +27,9 @@ all along. Releases 1.4.0 to 1.6.1 have the first two.
 - **A newer message that Shutter itself had resent.** When somebody resent the later of two outages first and then opened the earlier
   one, its list could still offer that patient's older message, and the receiver would have ended with the old data. Until you upgrade,
   resend the earlier outage first.
-- **A newer message that was sent and never answered.** The time for an answer ran out or the connection was lost, so the receiver may
-  have it. The older one now waits for a person, who can look there. Until you upgrade, look at the receiver before you approve a list.
+- **A newer message that failed and may have arrived all the same:** no answer came, the connection broke, or the answer was no clear
+  refusal. The older one now waits for a person, who can look at the receiver, unless the engine's log shows that the newer one never
+  got there or was refused. Until you upgrade, look at the receiver before you approve a list.
 - **A newer message that the receiver refused because it already had it,** one of the same approved list that the engine has delivered
   since, and a merge that came before Shutter's own copy of the older message.
 - **A newer message that does not say which patient it is for:** no patient segment, no number in it, or the same number with no
