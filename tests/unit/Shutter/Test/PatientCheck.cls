@@ -160,6 +160,35 @@ Method TestANewerOneThatMayBeThePatients()
     For i = 1, 2 { Do $$$AssertTrue(..Check(origin).hold, "held in a pass, check " _ i) }
 }
 
+/// What holds nothing when it has no PID, with a DocType and without one: a type that carries no patient, a bed's status, a slot
+/// blocked or opened again, and a result whose every specimen is a control. Any other message without a PID holds, and so does one
+/// of these that has a PID and names the patient.
+Method TestAMessageAboutNobodyHoldsNothing()
+{
+    Set cr = $CHAR(13), pid = "9990000119^^^NHS^NH", qc = "SPM|1|||SER|||||||Q", obr = "OBR|1|||PANEL1"
+    Set rows = $LISTBUILD(
+        $LISTBUILD("ACK", "MSA|AA|1", "ACK", 0), $LISTBUILD("MFN^M02", "MFI|PRA||UPD|||NE", "MFN_M02", 0), $LISTBUILD("QRY^A19", "QRD|20261105100000|R|I|Q1|||1^RD|X|DEM", "QRY_A19", 0),
+        $LISTBUILD("ADT^A20", "EVN|A20|20261105100000" _ cr _ "NPU|WARD-A^BAY1^01|U", "ADT_A20", 0),
+        $LISTBUILD("SIU^S23", "SCH|1||||||||||^^^20261105100000", "SIU_S12", 0), $LISTBUILD("SIU^S24", "SCH|1||||||||||^^^20261105100000", "SIU_S12", 0), $LISTBUILD("SIU^S12", "SCH|1||||||||||^^^20261105100000", "SIU_S12", 1),
+        $LISTBUILD("ADT^A08", "EVN|A08|20261105100000", "ADT_A01", 1), $LISTBUILD("ORM^O01", "ORC|NW|N81", "ORM_O01", 1),
+        $LISTBUILD("ORU^R01", obr _ cr _ qc, "ORU_R01", 0), $LISTBUILD("OUL^R22", qc _ cr _ obr _ cr _ obr _ cr _ qc _ cr _ obr, "OUL_R22", 0),
+        $LISTBUILD("ORU^R01", obr, "ORU_R01", 1), $LISTBUILD("ORU^R01", obr _ cr _ "SPM|1|||SER", "ORU_R01", 1), $LISTBUILD("ORU^R01", obr _ cr _ "SPM|1|||SER|||||||P", "ORU_R01", 1),
+        $LISTBUILD("ORU^R01", obr _ cr _ qc _ "~P", "ORU_R01", 1), $LISTBUILD("ORU^R01", obr _ cr _ qc _ cr _ "SPM|2|||SER", "ORU_R01", 1),
+        $LISTBUILD("ORU^R01", obr _ cr _ qc _ cr _ obr, "ORU_R01", 1), $LISTBUILD("ORU^R01", obr _ cr _ obr _ cr _ qc, "ORU_R01", 1), $LISTBUILD("OUL^R22", qc _ cr _ obr _ cr _ "SPM|2|||SER|||||||P" _ cr _ obr, "OUL_R22", 1))
+    For i = 1:1:$LISTLENGTH(rows) {
+        Set row = $LIST(rows, i), head = "MSH|^~\&|FAKESEND|SITE|FAKELIMS|LAB|20261105100000||" _ $LIST(row, 1) _ "|NB" _ i _ "|P|2.5.1"
+        For docType = "2.5.1:" _ $LIST(row, 3), "" {
+            For with = 0, 1 {
+                Set ..Item = ..Item _ "x", origin = ..Header(..ADT("A08", pid, ""), 8)
+                Do ..Bare(..AdtBody(head _ cr _ $SELECT(with: "PID|1||" _ pid _ cr, 1: "") _ $LIST(row, 2), docType), 9)
+                Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out"), what = $LIST(row, 1) _ " (" _ i _ "), DocType '" _ docType _ "', " _ $SELECT(with: "with the patient's PID", 1: "no PID") _ ": "
+                If 'with && '$LIST(row, 4) Do $$$AssertNotTrue(r.hold, what _ "holds nothing: " _ r.why) Continue
+                Do $$$AssertTrue(r.hold && (with || (r.why [ "has no PID")) && (r.why [ ("(control id NB" _ i _ ")")), what _ "holds: " _ r.why)
+            }
+        }
+    }
+}
+
 /// This run's own clone (a ledger row names it) is not a hit; a hand resend's clone (no row) is.
 Method TestOwnCloneAndHandResend()
 {

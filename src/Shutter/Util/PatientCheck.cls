@@ -17,7 +17,7 @@
 /// of the same approved set are left out.
 ///
 /// A newer message that may be this patient's holds as one that is: it has no PID though its type is about a patient
-/// (NOPATIENT), a PID without an identifier, or the same identifier with no authority (Doubt). Another identifier with no
+/// (AboutNobody), a PID without an identifier, or the same identifier with no authority (Doubt). Another identifier with no
 /// authority holds nothing, or a feed that never sends one would hold every message. A merge or an identity change that names
 /// the patient's identifier with no authority holds in the same way. An order or result proven to be about
 /// other orders passes, as one of the same patient does.
@@ -53,8 +53,13 @@ Parameter ORDERTYPES = ",ORM,OML,OMG,OMI,ORU,OUL,";
 Parameter IDENTITYEVENTS = ",A18,A24,A30,A34,A35,A36,A37,A39,A40,A41,A42,A44,A45,A46,A47,A48,A49,A50,A51,";
 
 /// The message types (MSH-9.1) that carry no patient by design: acknowledgements, master files, staff, stock and the network's,
-/// equipment's and inventory's own messages. One of these without a PID holds nothing.
-Parameter NOPATIENT = ",ACK,MCF,MFN,MFK,MFD,MFQ,MFR,PMU,OMS,ORS,OMN,ORN,NMQ,NMD,NMR,EAC,EAN,EAR,ESU,ESR,INU,INR,LSU,LSR,SSU,SSR,TCU,TCR,";
+/// equipment's and inventory's own messages, and the queries and replies with no PID in any structure of HL7 2.5.1 or 2.7.1. One of
+/// these without a PID holds nothing.
+Parameter NOPATIENT = ",ACK,MCF,MFN,MFK,MFD,MFQ,MFR,PMU,OMS,ORS,OMN,ORN,NMQ,NMD,NMR,EAC,EAN,EAR,ESU,ESR,INU,INR,LSU,LSR,SSU,SSR,TCU,TCR,CCQ,DSR,EDR,EQQ,ERP,ORA,OSQ,QBP,QCK,QCN,QRY,QSB,QVR,RDY,RPL,RQQ,RTB,SDR,SLR,SPQ,STC,SUR,TBR,UDM,VQQ,VXQ,";
+
+/// The same for one event of a type that is about a patient otherwise (MSH-9.1 and 9.2): a bed's status, and a slot of a schedule
+/// that is blocked or opened again.
+Parameter NOPATIENTEVENTS = ",ADT^A20,SIU^S23,SIU^S24,";
 
 /// The order control codes (ORC-1) of a replacement, which may carry new order numbers.
 Parameter REPLACEMENTS = ",RP,RU,RO,RQ,RR,XO,XR,XX,";
@@ -649,9 +654,10 @@ ClassMethod ReadNewer(ns As %String, newer As %List, ByRef info) [ Private ]
         Set info(i, "time") = time, info(i, "unreadable") = '$ISOBJECT(msg)
         Set info(i, "keys") = [], info(i, "orders") = [], info(i, "control") = "", info(i, "noPatient") = ""
         Continue:'$ISOBJECT(msg)
-        Set info(i, "control") = msg.GetValueAt("MSH:10")
+        // By the segment's place: a message with no DocType has no names for its segments here.
+        Set info(i, "control") = msg.GetValueAt("1:10")
         Set patients = ..Patients(msg), iter = patients.%GetIterator()
-        If (patients.%Size() = 0) && '(..#NOPATIENT [ ("," _ $ZCONVERT(msg.GetValueAt("MSH:9.1"), "U") _ ",")) Set info(i, "noPatient") = "has no PID"
+        If (patients.%Size() = 0) && '..AboutNobody(msg) Set info(i, "noPatient") = "has no PID"
         While iter.%GetNext(, .p) {
             Set:p.keys.%Size()=0 info(i, "noPatient") = "has a PID with no identifier"
             Set ik = p.keys.%GetIterator()
@@ -660,6 +666,40 @@ ClassMethod ReadNewer(ns As %String, newer As %List, ByRef info) [ Private ]
         Set info(i, "orders") = ..Orders(msg)
         Set:pass ^||ShutterPatientCheck("body", ns, id) = $LISTBUILD(info(i, "time"), info(i, "unreadable"), info(i, "control"), info(i, "keys").%ToJSON(), info(i, "orders").%ToJSON(), info(i, "noPatient"))
     }
+}
+
+/// Whether a message with no PID is about no patient, so that it holds nothing: by its type (NOPATIENT), by its type and event
+/// (NOPATIENTEVENTS), or as a result whose every specimen is a control.
+ClassMethod AboutNobody(msg As EnsLib.HL7.Message) As %Boolean [ Private ]
+{
+    Set type = $ZCONVERT($ZSTRIP(msg.GetValueAt("1:9.1"), "<>W"), "U"), event = $ZCONVERT($ZSTRIP(msg.GetValueAt("1:9.2"), "<>W"), "U")
+    Quit:type="" 0
+    Quit:..#NOPATIENT[("," _ type _ ",") 1
+    Quit:..#NOPATIENTEVENTS[("," _ type _ "^" _ event _ ",") 1
+    Quit ((type = "ORU") || (type = "OUL")) && ..ControlsOnly(msg)
+}
+
+/// Whether every specimen of a result is a control: each SPM has the role Q in SPM-11 and no other (an empty one is a patient's), and
+/// each OBR has a specimen, the one after it or, where the message begins with the specimen (OUL^R22, OUL^R23), the one before it.
+ClassMethod ControlsOnly(msg As EnsLib.HL7.Message) As %Boolean [ Private ]
+{
+    Set cs = $EXTRACT(msg.Separators, 2), rs = $EXTRACT(msg.Separators, 3), specimens = 0, before = "", waiting = 0
+    Set:cs="" cs = "^"
+    Set:rs="" rs = "~"
+    For i = 1:1:msg.SegCount {
+        Set seg = msg.GetSegmentAt(i)
+        Return:'$ISOBJECT(seg) 0
+        If seg.Name = "SPM" {
+            Set specimens = specimens + 1, waiting = 0, role = seg.GetValueAt(11)
+            Set:before="" before = 1
+            For k = 1:1:$LENGTH(role, rs) { Return:$ZCONVERT($ZSTRIP($PIECE($PIECE(role, rs, k), cs, 1), "<>W"), "U")'="Q" 0 }
+        } ElseIf seg.Name = "OBR" {
+            Return:waiting 0
+            Set:before="" before = 0
+            Set waiting = 'before
+        }
+    }
+    Quit (specimens > 0) && 'waiting
 }
 
 /// The merge read for one candidate: Identities from its body on. {"why", "cap", "events"}.
