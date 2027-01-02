@@ -61,8 +61,8 @@ Parameter REPLACEMENTS = ",RP,RU,RO,RQ,RR,XO,XR,XX,";
 
 /// The check for the stored message of <var>originHeaderId</var> to <var>item</var> in <var>ns</var>, at
 /// <var>receiver</var> (a case's Receiver). <var>exclude</var> is a $LIST of case ids left out: the candidate's own and
-/// the approved set's. <var>members</var> is a $LIST of the set's (or the run's) header ids, which the order rule leaves
-/// out of its newer read, since the set's header id order already keeps them. {"hold", "scope", "patients": [{"pid",
+/// the approved set's. <var>members</var> is a $LIST of the set's (or the run's) header ids, which both rules leave
+/// out of the newer messages while the engine has not delivered them, since the set's header id order already keeps them. {"hold", "scope", "patients": [{"pid",
 /// "keys": [{"identifier", "authority"}], "hold", "rule", "why", "newer", "cases"}], "why", "older", "read_ms",
 /// "headers_read"}. older is the control id of a newer result of another order for the same patient that reached the
 /// receiver and did not hold it, or "".
@@ -536,8 +536,8 @@ ClassMethod Shares(a As %DynamicArray, ByRef places, b As %DynamicArray, Output 
     Quit 1
 }
 
-/// The item's headers in ns newer than the origin, oldest first, less the set's members and Shutter's own clones of messages
-/// that are not newer (each message's age is its first header's, Shutter.Util.HandEntry.First, the origin's too): Queued
+/// The item's headers in ns newer than the origin, oldest first, less the set's members that the engine has not delivered since,
+/// and Shutter's own clones of messages that are not newer (each message's age is its first header's, Shutter.Util.HandEntry.First, the origin's too): Queued
 /// (2), Delivered (3) or Completed (9) for the patient-wide rule, every status for the order rule. One that a person recorded
 /// as typed in at the receiver has the status "typed", and one the receiver refused from Shutter because it already had it
 /// (closed_as_present) the status "held", under either rule and in the set or not: it is there already. One of any other status
@@ -567,7 +567,7 @@ ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Out
                     Quit:count>..#CAP
                 }
                 Set:failed log(id) = $LISTBUILD(rs.%Get("SessionId"), rs.%Get("TimeProcessed"))
-                Set:failed||'$LISTFIND(members, id) rows(id) = status
+                Set rows(id) = status
             }
             // A read that broke off part way ends the loop as the last row does: what came after is not known.
             If rs.%SQLCODE < 0 Set why = "the engine's headers could not all be read (" _ rs.%Message _ ")"

@@ -266,7 +266,8 @@ ClassMethod Late(outage As Shutter.Store.Outage, row As Shutter.Store.ResendReco
 /// The set's rules for one message again: {"verdict": "go", "headerId"} (the header to send: the origin, or Shutter's
 /// never-opened clone in its place), {"verdict": "skip", "why"} (the patient check holds it, or one of the site's own entries
 /// stopped its case) or {"verdict": "stop", "why"}.
-/// members are the run's origin header ids, which the order rule leaves out of its newer read.
+/// members are the run's origin header ids, which the patient check leaves out of the newer messages, under both its rules, while the
+/// engine has not delivered them.
 ClassMethod Recheck(ns As %String, item As %String, headerId As %String, receiver As %String, exclude As %List, members As %List = "") As %DynamicObject
 {
     Set h = ..Header(ns, headerId)

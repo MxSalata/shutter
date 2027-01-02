@@ -314,6 +314,27 @@ Method TestANewerOneWithoutAnAnswerHoldsTheOlder()
     }
 }
 
+/// Both messages are in one approved run, and the engine has the newer one again under its own header (a script or an administrator
+/// resubmitted it): on its way or delivered, it holds the older one. While it is only lost, the older one goes first.
+Method TestAMemberTheEngineDeliveredHoldsTheOlder()
+{
+    Set shapes = ..Shapes(), shapes = shapes _ $LISTBUILD($LISTBUILD("two results on one order", ..#LAB, "ORU^R01", "ORC|RE|N77", "ORU^R01", "ORC|RE|N77")), n = 0
+    For i = 1:1:$LISTLENGTH(shapes) {
+        Set shape = $LIST(shapes, i)
+        For status = 9, 3, 2 {
+            Set n = n + 1, pid = "99900005" _ (60 + n) _ "^^^NHS^NH", run = "RUN-MEMBER-" _ n, what = $LIST(shape, 1) _ ", the newer one at status " _ status _ ": "
+            Set ..Item = ..Item _ "x"
+            Set older = ..Lost(shape, 3, pid, "OLD" _ n), newer = ..Lost(shape, 5, pid, "NEW" _ n)
+            Do ..Approved(run, $LISTBUILD(older, newer))
+            Do $$$AssertEquals(..Again(shape, run, older).verdict, "go", what _ "before that the older one goes")
+            Set h = ##class(Ens.MessageHeader).%OpenId(newer), h.Status = status
+            Do $$$AssertStatusOK(h.%Save(), what _ "the engine has it again")
+            Set check = ..Again(shape, run, older)
+            Do $$$AssertEquals(check.verdict, "skip", what _ "then it does not: " _ check.%ToJSON())
+        }
+    }
+}
+
 /// The other way round: a run sends a patient's two messages in their order, and the copy of the older one, made after the newer
 /// one arrived, never holds the newer: not in the same run, and not once that run was halted and the rest is listed and approved again.
 Method TestTheCopyOfAnOlderOneHoldsNothing()

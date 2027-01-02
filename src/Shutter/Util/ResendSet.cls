@@ -66,7 +66,7 @@ ClassMethod Lists(ns As %String, item As %String, from As %String, to As %String
     Set headers = ..Origins(ns, item, from, to, .why)
     If why '= "" Quit ..NotComputed(why)
     // Rules 1 to 6 per header; the patient check after, on the candidates together, since the set's own cases are left out
-    // of it and its members out of the order rule's newer read.
+    // of it, and its members out of the newer messages of both its rules while the engine has not delivered them.
     Set candidates = [], members = ""
     Set iter = headers.%GetIterator()
     While iter.%GetNext(, .h) {
