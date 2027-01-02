@@ -3481,7 +3481,8 @@ PID, or a key with a blank authority holds it. Its answer: `{ "hold", "scope": "
   identifier, or a key's identifier with no authority. Another identifier with no authority holds nothing, and neither does a
   message with no PID that is about no patient: a type that carries none (`PatientCheck.NOPATIENT`: ACK, MFN, the queries and the
   like), a bed's status (`ADT^A20`), a slot blocked or opened again (`SIU^S23`, `SIU^S24`), or an ORU or OUL whose every specimen is a
-  control (SPM-11 is Q, and each OBR has a specimen). Newer headers of any other status are read for their log only, up to 20,000
+  control (SPM-11 is Q, and each OBR has a specimen after it or, in an OUL that begins with its specimen, before it). Display text (UDM,
+  DSR) is not among these types: it can be a patient's result. Newer headers of any other status are read for their log only, up to 20,000
   (`PatientCheck.FAILEDCAP`, one more holds it as `cap`): see "may have reached" below.
 - **The order rule** (`scope` `order`, v1.53): an ORM, OML, OMG, OMI, ORU or OUL at an `orders_results` receiver with an
   order number. Every ORC and OBR gives a placer (ORC-2, else OBR-2), a filler (ORC-3, else OBR-3) and its parents (ORC-8
@@ -3518,10 +3519,17 @@ resent by hand counts by its own header.
 Under either rule a newer message that a person recorded as typed in at the receiver (`handled_by_hand`, 21.9) counts as one that reached it, whatever its header
 reads and in `members` or not: "a newer message for identifier ... was typed in at the receiver by hand (control id ...)".
 So does one that the receiver refused from Shutter because it already held it (`closed_as_present`): "... is one the receiver
-already has (control id ...)". And so does one of any other status whose log shows an attempt that was written to the receiver and
-never answered, a read timeout or a lost read, whether the engine, Shutter or a person sent it: "... may have reached the receiver (no
-answer came) (control id ...)". It is the test that puts a message in the `reached` list (rule 4), less the receiver's answers: one
-that the receiver refused (AE, AR) has not reached it. A log that can't be read holds (`unreadable`).
+already has (control id ...)". And so does one of any other status, whether the engine, Shutter or a person sent it, unless its log rules out
+that the receiver has it (v1.78):
+- An attempt was written and never answered, a read timeout or a lost read: "... may have reached the receiver (no answer came) (control id
+  ...)". It is a part of the test that puts a message in the `reached` list (rule 4).
+- It is ruled out when every row shows either that nothing was written (no connection, one lost before the write, a stored message that
+  could not be opened) or that the receiver refused it: AE, AR, CE or CR, with this message's control id or none in MSA-2. Then the message
+  counts for rule 1 of the order rule only.
+- Anything else holds: "... may have reached the receiver (its log doesn't rule it out) (control id ...)". So a reply with no MSA, an AA or
+  CA, an answer that names another message, a connection lost while writing, and words that Shutter doesn't know.
+- With no row at all, one in Error or Deferred holds in the same words, since the engine gives these only after an attempt; one Aborted,
+  Discarded or Suspended was set aside in the queue and doesn't. A log that can't be read holds (`unreadable`).
 
 A header in `members` is left out under either rule while it is only lost, since the set's order keeps it. Once the engine has it
 again or has delivered it, or it may have reached the receiver, it counts like any other.
@@ -4137,8 +4145,8 @@ stored in that very second counts as later, so a change is read twice rather tha
 ## Changes
 
 - v1.78, 2 January 2027: the check before an outage's resend: a clone of Shutter's is as old as the message it was made from, a message the
-  receiver already had counts as newer, and so does one whose patient can't be told, one that may have reached the receiver without an
-  answer, and one of the approved set that the engine has delivered since. 6.5, 17.8: a copy made with "Edit and Resend" is known as a
+  receiver already had counts as newer, and so does one whose patient can't be told, one that failed and whose log doesn't rule out that
+  the receiver has it, and one of the approved set that the engine has delivered since. 6.5, 17.8: a copy made with "Edit and Resend" is known as a
   copy of its message. 5: a sign-out that the server did not confirm holds for every tab of the browser, until a sign-in, a sign-out
   that succeeds or a `GET /me` that answers 401 `unauthenticated`. 21.4, 21.6: the counts of a group with more than 200 messages are kept until it changes,
   a receiver with more than 20,000 answers is counted at most once a minute, and "others were answered" stops at 1,000. 21.5: an open case

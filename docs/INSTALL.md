@@ -630,7 +630,8 @@ table, index or setting, and the gate's policy and the catalogue are the same, s
 load any upgrade" below first; coming from 1.6.0 or earlier, read the sections of the versions between as well. These read differently:
 
 - At a receiver with `engine_resend`, more messages of an outage can wait for a person than before. An older one is held when a newer one
-  for the same patient was resent by Shutter, was sent and got no answer, or doesn't say which patient it is for. Look at the receiver:
+  for the same patient was resent by Shutter, failed in a way that doesn't rule out that the receiver has it (no answer came, for one), or doesn't say which
+  patient it is for. Look at the receiver:
   if the newer one arrived, nothing more is needed, since Shutter doesn't send the older one; if that one has a case, close it by hand.
   11.7 has the whole list.
 - If somebody resent a later outage before an earlier one at such a receiver since 1.4.0, or approved a list after a newer message of the
@@ -1502,13 +1503,14 @@ listeners on the loopback address of a test instance:
   is not on another order (CONTRACTS 17.8). Any other message is held by every newer message for the same patient, and by any
   unresolved case for the patient there. "Newer" goes by when a message was first sent, whoever sent it again. A newer message
   counts once the engine has delivered it or still has it, when a person recorded it as typed in, when the receiver said that it
-  already had it, and when it was sent and no answer came (a read timeout or a lost connection), since the receiver may have it:
-  check there. If the newer one arrived, nothing more is needed: Shutter doesn't send the older one, and if that one has a case, close it
-  by hand. One that the receiver refused counts only on
-  the same or a linked order. A newer message that doesn't say which patient it is for holds too: no PID segment, no number in PID-3, or
+  already had it, and when it failed and the engine's log doesn't rule out that the receiver has it: no answer came (a read timeout or a
+  lost connection), the connection broke while the message was written, the answer was no refusal of this message, or the log has no row
+  for a message in Error. The reason says "may have reached the receiver": check there. If the newer one arrived, nothing more is needed: Shutter doesn't send the older one, and if that one has a case, close it
+  by hand. One that the receiver refused, or that no
+  connection was ever opened for, counts only on the same or a linked order. A newer message that doesn't say which patient it is for holds too: no PID segment, no number in PID-3, or
   the same number with no assigning authority. What is about no patient holds nothing without one: acknowledgements, master files, queries,
   bed status (A20), blocked and reopened slots (S23, S24), and a laboratory's results whose every specimen is marked as a control (Q in
-  SPM-11). A control result without that mark holds, so ask the laboratory system for it. A message that somebody corrected with "Edit and
+  SPM-11). Display text (UDM, DSR) can be a patient's result, so it holds. A control result without that mark holds, so ask the laboratory system for it. A message that somebody corrected with "Edit and
   Resend" in the Message Viewer isn't offered again. The check reads merges and identity changes only where they pass through the watched
   namespace; one made elsewhere is not seen. Its cost, measured on build 154: a set of 50 candidates with 2,000 newer
   headers to the item and 5,000 ADT bodies in the namespace took 3.5 s, each body read once for the set; past 2,000 newer
