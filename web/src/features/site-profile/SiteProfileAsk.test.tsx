@@ -157,7 +157,8 @@ describe('Ask Shutter about this, on the Site profile', () => {
     const region = await screen.findByRole('region', { name: 'Ask Shutter: Enable recovery' });
     expect(button).toHaveAttribute('aria-controls', region.parentElement?.id);
     expect(await within(region).findByText(RECOVERY_WRITTEN)).toBeVisible();
-    expect(within(region).getByText("Live answers need the judges' account.")).toBeInTheDocument();
+    // The written explanation is there at once; this line comes when the page has read whether a live answer can be given
+    expect(await within(region).findByText("Live answers need the judges' account.")).toBeInTheDocument();
     // What opens is one card under the question: the written explanation within a card body's 40 words (DESIGN 1.4),
     // and the whole region held near its measured 63 words
     expect(layer1WordCount(within(region).getByText(RECOVERY_WRITTEN))).toBeLessThanOrEqual(40);
