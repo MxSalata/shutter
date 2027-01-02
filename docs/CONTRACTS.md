@@ -3476,7 +3476,9 @@ PID, or a key with a blank authority holds it. Its answer: `{ "hold", "scope": "
 - **The patient-wide rule** (`scope` `patient`): ADT and every other message, an order or result with no order number,
   and any message at a receiver whose category is not `orders_results`. It holds the message when a newer header to the
   item (more than 2,000 rows, the set's own members counted, hold it as `cap`) is Queued, Delivered or Completed and its body shares a key, or
-  when Shutter has an unresolved case (any state but `resolved`, less `exclude`) for a key at this receiver. Since v1.53 a
+  when Shutter has an unresolved case (any state but `resolved`, less `exclude`) for a key at this receiver, as
+  the case's patient or as the one it merges (v1.78: "an unresolved merge of identifier ...", with that very number when its MRG-1 has
+  no authority). Since v1.53 a
   newer body that can't be read holds it too (`unreadable`), and so does one whose patient can't be told: no PID, a PID with no
   identifier, or a key's identifier with no authority. The numbers that the newer message merges or changes (every repetition of MRG-1
   in every MRG, whatever the event) count as its own beside PID-3: "a newer merge of identifier ... reached the receiver at 03:13

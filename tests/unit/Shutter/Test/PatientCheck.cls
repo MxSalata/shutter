@@ -254,6 +254,38 @@ Method TestAMergeIsHeldByANewerMessageOfThePatientItMerges()
     Do $$$AssertNotTrue(##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out", $LISTBUILD("T-PC-0041")).hold, "the set's own is left out")
 }
 
+/// Shutter's unresolved case on a merge of the patient into another, at this receiver: it holds the patient's own older message too,
+/// and the reason says that it is a merge. With no authority in its MRG-1 it holds the patient with that very number. Not another
+/// receiver's, a resolved one, the set's own or another patient's. The order rule's own read of the cases answers as before.
+Method TestAnOpenMergeOfThePatientHolds()
+{
+    Set old = "9990000321", origin = ..Header(..ADT("A08", old _ "^^^NHS^NH", ""), 8), check = "Shutter.Util.PatientCheck"
+    Set case = ##class(Shutter.Store.Case).%OpenId(..Case("T-PC-0051", "9990000322", "NHS", "escalated"))
+    Set case.Event = "merge", case.PriorPatientId = old, case.PriorPatientIdAuthority = "NHS"
+    Do $$$AssertStatusOK(case.%Save(), "the merge's case")
+    Set r = $CLASSMETHOD(check, "Check", $NAMESPACE, ..Item, origin, "Results Out")
+    Do $$$AssertTrue(r.hold && (r.patients.%Get(0).rule = "open_case"), r.why)
+    Do $$$AssertEquals(r.why, "Shutter still has an unresolved merge of identifier " _ old _ " (NHS) at this receiver: T-PC-0051 (escalated)")
+    Do $$$AssertEquals($SELECT(r.hold: r.patients.%Get(0).cases.%ToJSON(), 1: ""), "[{""caseId"":""T-PC-0051"",""state"":""escalated""}]", "the case is named")
+    Do $$$AssertNotTrue($CLASSMETHOD(check, "Check", $NAMESPACE, ..Item, origin, "Results Out", $LISTBUILD("T-PC-0051")).hold, "the set's own is left out")
+    Do $$$AssertNotTrue($CLASSMETHOD(check, "Check", $NAMESPACE, ..Item, origin, "Another Out").hold, "another receiver's doesn't hold")
+    Do $$$AssertNotTrue($CLASSMETHOD(check, "Check", $NAMESPACE, ..Item, ..Header(..ADT("A08", "9990000323^^^NHS^NH", ""), 8), "Results Out").hold, "nor another patient")
+    Do $$$AssertEquals($CLASSMETHOD(check, "OpenCases", [{"identifier": (old), "authority": "NHS"}], "Results Out", "", 1, .why).%Size(), 0, "the order rule's read takes the case's patient alone, as before")
+    Set case.PriorPatientIdAuthority = ""
+    Do $$$AssertStatusOK(case.%Save(), "the same with no authority")
+    Set r = $CLASSMETHOD(check, "Check", $NAMESPACE, ..Item, origin, "Results Out")
+    Do $$$AssertEquals(r.why, "Shutter still has an unresolved merge of identifier " _ old _ " with no assigning authority at this receiver: T-PC-0051 (escalated)")
+    Do $$$AssertNotTrue($CLASSMETHOD(check, "Check", $NAMESPACE, ..Item, ..Header(..ADT("A08", "9990000323^^^NHS^NH", ""), 8), "Results Out").hold, "another number goes")
+    Do ..Case("T-PC-0052", old, "NHS", "blocked")
+    Set r = $CLASSMETHOD(check, "Check", $NAMESPACE, ..Item, origin, "Results Out")
+    Do $$$AssertEquals(r.why, "Shutter still has an unresolved case for this patient at this receiver: T-PC-0052 (blocked), T-PC-0051 (escalated)")
+    Set r = $CLASSMETHOD(check, "Check", $NAMESPACE, ..Item, origin, "Results Out", $LISTBUILD("T-PC-0052"))
+    Do $$$AssertTrue(r.hold && (r.why [ "an unresolved merge of"), "the merge's alone: " _ r.why)
+    Set case.State = "resolved"
+    Do $$$AssertStatusOK(case.%Save(), "resolved")
+    Do $$$AssertNotTrue($CLASSMETHOD(check, "Check", $NAMESPACE, ..Item, origin, "Results Out", $LISTBUILD("T-PC-0052")).hold, "a resolved one doesn't hold")
+}
+
 /// What holds nothing when it has no PID, with a DocType and without one: a type that carries no patient, a bed's status, a slot
 /// blocked or opened again, and a result whose every specimen is a control. Any other message without a PID holds, and so does one
 /// of these that has a PID and names the patient.

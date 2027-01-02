@@ -16,7 +16,8 @@
 /// every state but resolved, since blocked, escalated and failed still need a person; the candidate's own case and the cases
 /// of the same approved set are left out.
 ///
-/// A merge or a change of an identifier names the patient in MRG-1, so there the MRG-1 of either message is read as PID-3 is.
+/// A merge or a change of an identifier names the patient in MRG-1, so there the MRG-1 of either message is read as PID-3 is, and
+/// so is the patient that an unresolved case merges.
 ///
 /// A newer message that may be this patient's holds as one that is: it has no PID though its type is about a patient
 /// (AboutNobody), a PID without an identifier, or the same identifier with no authority (Doubt). Another identifier with no
@@ -182,11 +183,17 @@ ClassMethod PatientWide(p As %DynamicObject, ByRef info, receiver As %String, ex
         }
     }
     Quit:p.hold
-    Set cases = ..OpenCases(keys, receiver, exclude, 0, .unread, .best)
+    Set cases = ..OpenCases(keys, receiver, exclude, 0, .unread, .best, 1, .how)
     If unread '= "" {
         Do ..Held(p, "unreadable", unread)
     } ElseIf cases.%Size() {
-        Do ..Held(p, "open_case", "Shutter still has an unresolved case for " _ $SELECT(best < own: "this patient", 1: ..KeyWords(keys.%Get(best)) _ ", which this message merges,") _ " at this receiver: " _ ..CaseWords(cases))
+        Set words = $SELECT(how = 2: "identifier " _ keys.%Get(best).identifier _ " with no assigning authority", 1: ..KeyWords(keys.%Get(best))) _ $SELECT(best < own: "", 1: ", which this message merges,")
+        If how {
+            Set words = "merge of " _ words
+        } Else {
+            Set words = "case for " _ $SELECT(best < own: "this patient", 1: words)
+        }
+        Do ..Held(p, "open_case", "Shutter still has an unresolved " _ words _ " at this receiver: " _ ..CaseWords(cases))
         Set p.cases = cases
     }
 }
@@ -954,6 +961,14 @@ ClassMethod Few(keys As %DynamicArray, columns As %List, ByRef args) As %String 
     Quit " AND (" _ sql _ ")"
 }
 
+/// Where a number with no authority stands among the keys, compared as Shutter's tables do, or "".
+ClassMethod PlaceOfNumber(keys As %DynamicArray, id As %String) As %String [ Private ]
+{
+    Set id = ..Sub(id, 1), iter = keys.%GetIterator()
+    While iter.%GetNext(.i, .k) { Return:..Sub(k.identifier, 1)=id i }
+    Quit ""
+}
+
 /// Where a case's patient stands among the keys (Places, inSql), or "".
 ClassMethod PlaceOf(ByRef places, authority As %String, id As %String) As %String [ Private ]
 {
@@ -969,31 +984,42 @@ ClassMethod CasesUnread(message As %String, what As %String) As %String [ Privat
 
 /// Shutter's unresolved cases for any of the keys at the receiver, less <var>exclude</var>: [{"caseId", "state"}], with
 /// <var>withCopy</var> each with its "sourceHeaderId" (Shutter's stored copy of the message) too. why is set when they
-/// could not all be read. best is the place of the first of the keys that has one.
-ClassMethod OpenCases(keys As %DynamicArray, receiver As %String, exclude As %List = "", withCopy As %Boolean = 0, Output why As %String, Output best As %Integer) As %DynamicArray
+/// could not all be read. best is the place of the first of the keys that has one. With <var>prior</var> a case on a merge is one for
+/// the patient it merges too, with that very number when the merge gave it no authority; how is then 0 when a case is for a key as
+/// its patient, 1 when the cases only merge one, and 2 when they do so with no authority.
+ClassMethod OpenCases(keys As %DynamicArray, receiver As %String, exclude As %List = "", withCopy As %Boolean = 0, Output why As %String, Output best As %Integer, prior As %Boolean = 0, Output how As %Integer) As %DynamicArray
 {
-    Set cases = [], why = "", best = ""
+    Set cases = [], why = "", best = "", how = ""
     Do ..Places(keys, .places, 1)
     Quit:'$DATA(places) cases
     // One read for all the keys, as in IdentityCase; then the cases in the order of the keys, each key's oldest first.
-    Set args = 1, args(1) = receiver, few = ..Few(keys, $LISTBUILD("PatientId"), .args)
-    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT CaseId, State, SourceHeaderId, PatientId, PatientIdAuthority FROM Shutter_Store.""Case"" WHERE Receiver = ? AND State <> 'resolved'" _ few _ " ORDER BY ID", args...)
+    Set args = 1, args(1) = receiver, few = ..Few(keys, $SELECT(prior: $LISTBUILD("PatientId", "PriorPatientId"), 1: $LISTBUILD("PatientId")), .args)
+    Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT CaseId, State, SourceHeaderId, PatientId, PatientIdAuthority, PriorPatientId, PriorPatientIdAuthority FROM Shutter_Store.""Case"" WHERE Receiver = ? AND State <> 'resolved'" _ few _ " ORDER BY ID", args...)
     If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "an unresolved one for this patient") Quit cases
     While rs.%Next() {
-        Set id = rs.%Get("CaseId"), place = ..PlaceOf(.places, rs.%Get("PatientIdAuthority"), rs.%Get("PatientId"))
+        Set id = rs.%Get("CaseId"), place = ..PlaceOf(.places, rs.%Get("PatientIdAuthority"), rs.%Get("PatientId")), as = 0
+        If prior && (place = "") {
+            Set as = 1, place = ..PlaceOf(.places, rs.%Get("PriorPatientIdAuthority"), rs.%Get("PriorPatientId"))
+            If (place = "") && (rs.%Get("PriorPatientId") '= "") && (rs.%Get("PriorPatientIdAuthority") = "") Set as = 2, place = ..PlaceOfNumber(keys, rs.%Get("PriorPatientId"))
+        }
         Continue:(place="")||$LISTFIND(exclude, id)
-        Set found(place, $INCREMENT(found)) = $LISTBUILD(id, rs.%Get("State"), rs.%Get("SourceHeaderId"))
+        Set found(as, place, $INCREMENT(found)) = $LISTBUILD(id, rs.%Get("State"), rs.%Get("SourceHeaderId"))
     }
     If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "an unresolved one for this patient")
-    Set best = $ORDER(found("")), place = ""
+    Set as = ""
     For {
-        Set place = $ORDER(found(place)) Quit:place=""
-        Set n = ""
+        Set as = $ORDER(found(as)) Quit:as=""
+        Set:how="" how = as, best = $ORDER(found(as, ""))
+        Set place = ""
         For {
-            Set n = $ORDER(found(place, n), 1, one) Quit:n=""
-            Set c = {"caseId": ($LIST(one, 1)), "state": ($LIST(one, 2))}
-            Set:withCopy c.sourceHeaderId = $LIST(one, 3)
-            Do cases.%Push(c)
+            Set place = $ORDER(found(as, place)) Quit:place=""
+            Set n = ""
+            For {
+                Set n = $ORDER(found(as, place, n), 1, one) Quit:n=""
+                Set c = {"caseId": ($LIST(one, 1)), "state": ($LIST(one, 2))}
+                Set:withCopy c.sourceHeaderId = $LIST(one, 3)
+                Do cases.%Push(c)
+            }
         }
     }
     Quit cases
