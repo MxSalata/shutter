@@ -701,12 +701,13 @@ ClassMethod AboutNobody(msg As EnsLib.HL7.Message) As %Boolean [ Private ]
     Quit:type="" 0
     Quit:..#NOPATIENT[("," _ type _ ",") 1
     Quit:..#NOPATIENTEVENTS[("," _ type _ "^" _ event _ ",") 1
-    Quit ((type = "ORU") || (type = "OUL")) && ..ControlsOnly(msg)
+    Quit ((type = "ORU") || (type = "OUL")) && ..ControlsOnly(msg, type = "OUL")
 }
 
 /// Whether every specimen of a result is a control: each SPM has the role Q in SPM-11 and no other (an empty one is a patient's), and
-/// each OBR has a specimen, the one after it or, where the message begins with the specimen (OUL^R22, OUL^R23), the one before it.
-ClassMethod ControlsOnly(msg As EnsLib.HL7.Message) As %Boolean [ Private ]
+/// each OBR has a specimen, the one after it or, in an OUL that begins with its specimen (R22, R23), the one before it
+/// (<var>either</var>: an ORU has no such order, so there an OBR with none after it holds).
+ClassMethod ControlsOnly(msg As EnsLib.HL7.Message, either As %Boolean) As %Boolean [ Private ]
 {
     Set cs = $EXTRACT(msg.Separators, 2), rs = $EXTRACT(msg.Separators, 3), specimens = 0, before = "", waiting = 0
     Set:cs="" cs = "^"
@@ -716,7 +717,7 @@ ClassMethod ControlsOnly(msg As EnsLib.HL7.Message) As %Boolean [ Private ]
         Return:'$ISOBJECT(seg) 0
         If seg.Name = "SPM" {
             Set specimens = specimens + 1, waiting = 0, role = seg.GetValueAt(11)
-            Set:before="" before = 1
+            Set:before="" before = either
             For k = 1:1:$LENGTH(role, rs) { Return:$ZCONVERT($ZSTRIP($PIECE($PIECE(role, rs, k), cs, 1), "<>W"), "U")'="Q" 0 }
         } ElseIf seg.Name = "OBR" {
             Return:waiting 0
