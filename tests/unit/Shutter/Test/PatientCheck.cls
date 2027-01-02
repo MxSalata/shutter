@@ -162,6 +162,55 @@ Method TestANewerOneThatMayBeThePatients()
     For i = 1, 2 { Do $$$AssertTrue(..Check(origin).hold, "held in a pass, check " _ i) }
 }
 
+/// A newer merge or identity change that names the patient in MRG-1 alone, at the receiver: the older message would bring the old
+/// number back, so it is held, and the reason names the number. Every event with an MRG, every group and every repetition, with a
+/// DocType and without one. An MRG-1 without an authority holds the patient with that very number and nobody else; an empty one
+/// and another patient's hold nothing.
+Method TestANewerMergeOfThePatientHolds()
+{
+    Set cr = $CHAR(13), old = "9990000301", key = old _ "^^^NHS^NH", into = "9990000302^^^NHS^NH", other = "9990000303^^^NHS^NH"
+    Set named = "a newer merge of identifier " _ old _ " (NHS) reached the receiver at ", doubted = "a newer merge reached the receiver at "
+    For row = $LISTBUILD("A18", "ADT_A18"), $LISTBUILD("A34", "ADT_A30"), $LISTBUILD("A35", "ADT_A30"), $LISTBUILD("A36", "ADT_A30"), $LISTBUILD("A39", "ADT_A39"), $LISTBUILD("A40", "ADT_A39"), $LISTBUILD("A41", "ADT_A39"), $LISTBUILD("A42", "ADT_A39"), $LISTBUILD("A43", "ADT_A43"), $LISTBUILD("A44", "ADT_A43"), $LISTBUILD("A45", "ADT_A45"), $LISTBUILD("A46", "ADT_A30"), $LISTBUILD("A47", "ADT_A30"), $LISTBUILD("A48", "ADT_A30"), $LISTBUILD("A49", "ADT_A30"), $LISTBUILD("A50", "ADT_A50"), $LISTBUILD("A51", "ADT_A50") {
+        For docType = "2.5.1:" _ $LIST(row, 2), "" {
+            For event = "A08", "A01" { Do ..AfterAMerge(event, key, ..ADT($LIST(row, 1), into, key), docType, named, $LIST(row, 1) _ ", DocType '" _ docType _ "'") }
+        }
+    }
+    Set two = ..ADT("A40", into, other) _ cr _ "PID|1||9990000304^^^NHS^NH" _ cr _ "MRG|" _ key
+    Set rows = $LISTBUILD(
+        $LISTBUILD("the second repetition", ..ADT("A40", into, "MRN7^^^HOSP^MR~" _ key), named),
+        $LISTBUILD("the second group", two, named),
+        $LISTBUILD("the same number with no authority", ..ADT("A40", into, old), doubted),
+        $LISTBUILD("the same, among others", ..ADT("A40", into, "MRN7^^^HOSP^MR~" _ old), doubted),
+        $LISTBUILD("another number with no authority", ..ADT("A40", into, "9990000303"), ""),
+        $LISTBUILD("the same number of another authority", ..ADT("A40", into, old _ "^^^HOSP^MR"), ""),
+        $LISTBUILD("another patient's merge", ..ADT("A40", into, other), ""),
+        $LISTBUILD("an empty MRG-1", ..ADT("A40", into, "|||"), ""),
+        $LISTBUILD("an MRG-1 with an authority and no number", ..ADT("A40", into, "^^^NHS^NH"), ""))
+    For i = 1:1:$LISTLENGTH(rows) {
+        Set row = $LIST(rows, i)
+        Do ..AfterAMerge("A08", key, $LIST(row, 2), "2.5.1:ADT_A39", $LIST(row, 3), $LIST(row, 1))
+    }
+    Set r = ..AfterAMerge("A08", key, ..ADT("A40", into, old), "2.5.1:ADT_A39", doubted, "no authority")
+    Do $$$AssertTrue(r.why [ ("and names identifier " _ old _ " with no assigning authority, so it can't be shown to be for another patient"), r.why)
+}
+
+/// An older message of the patient pid that was lost and a newer one that the receiver took, on an item of their own: held with
+/// why in the reason and the newer one named, or not held for a why of "". In a pass too, where the second check takes what the
+/// first one kept.
+Method AfterAMerge(event As %String, pid As %String, newer As %String, docType As %String, why As %String, what As %String) As %DynamicObject
+{
+    Set ..Item = ..Item _ "x", origin = ..Header(..ADT(event, pid, ""), 8), header = ..Bare(..AdtBody(newer, docType), 9)
+    Do ##class(Shutter.Util.PatientCheck).Pass(1)
+    For i = 1, 2 {
+        Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out")
+        If why = "" Do $$$AssertNotTrue(r.hold, what _ ", check " _ i _ ": holds nothing: " _ r.why) Continue
+        Do $$$AssertTrue(r.hold && (r.why [ why), what _ ", an older " _ event _ ", check " _ i _ ": holds: " _ r.why)
+        Do $$$AssertEquals($SELECT(r.hold: r.patients.%Get(0).newer.header, 1: ""), header, what _ ": and is named")
+    }
+    Do ##class(Shutter.Util.PatientCheck).Pass(0)
+    Quit r
+}
+
 /// What holds nothing when it has no PID, with a DocType and without one: a type that carries no patient, a bed's status, a slot
 /// blocked or opened again, and a result whose every specimen is a control. Any other message without a PID holds, and so does one
 /// of these that has a PID and names the patient.

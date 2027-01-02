@@ -266,6 +266,28 @@ Method TestANewerOneShutterSentHoldsTheOlder()
     }
 }
 
+/// An A08 of a patient was lost, and the merge of that patient into another got through: the A08 would bring the old number back at
+/// the receiver. It is not offered, and a run that had it approved does not send it. Another patient's A08 goes.
+Method TestAMergeAtTheReceiverHoldsTheMergedPatientsMessages()
+{
+    Set shape = $LIST(..Shapes(), 1), run = "RUN-MERGED", old = "9990000471^^^NHS^NH", cr = $CHAR(13)
+    Set older = ..Lost(shape, 3, old, "OLDA"), another = ..Lost(shape, 3, "9990000473^^^NHS^NH", "OLDC")
+    Do $$$AssertEquals(..Controls(..ListsAt(shape).offered), "OLDA,OLDC", "both are offered while there is no merge")
+    Do ..Approved(run, $LISTBUILD(older, another))
+    Set msg = ##class(EnsLib.HL7.Message).ImportFromString("MSH|^~\&|FAKESEND|SITE|FAKELIMS|LAB|20261105100000||ADT^A40^ADT_A39|MERGE1|P|2.5.1" _ cr _ "EVN|A40|20261105100000" _ cr _ "PID|1||9990000472^^^NHS^NH||Testpatient^Alpha" _ cr _ "MRG|" _ old, .sc)
+    Set msg.DocType = "2.5.1:ADT_A39"
+    Do $$$AssertStatusOK(msg.%Save(), "the merge is stored")
+    Set ..Made("EnsLib.HL7.Message", msg.%Id()) = ""
+    Do ..Header(msg.%Id(), 9, "", 0, "")
+    Set lists = ..ListsAt(shape)
+    Do $$$AssertEquals(..Controls(lists.offered), "OLDC", "the merged patient's is not offered, the other's is")
+    Do $$$AssertTrue(lists.refused.%ToJSON() [ "held by the patient check: a newer merge of identifier 9990000471 (NHS)", "and the reason says why: " _ lists.refused.%ToJSON())
+    Set check = ..Again(shape, run, older)
+    Do $$$AssertEquals(check.verdict, "skip", "the sender does not send it: " _ check.%ToJSON())
+    Set check = ..Again(shape, run, another)
+    Do $$$AssertEquals(check.verdict, "go", "and sends the other's: " _ check.%ToJSON())
+}
+
 /// Shutter sent the newer one again and the receiver refused it because it already had it (closed_as_present, on the message or
 /// on Shutter's earlier copy of it): the receiver has the newer data, so the older one is not offered and not sent. The older one
 /// refused like that holds nothing.

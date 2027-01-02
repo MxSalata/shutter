@@ -1500,15 +1500,15 @@ listeners on the loopback address of a test instance:
 - **The patient check before a resend (1.4.0).** At an `orders_results` receiver an order or result with an order
   number is held by a newer message on the same or a linked order, by a newer message for the same patient that can't be
   shown to be about other orders, by a merge or an identity change of the patient after it, and by an unresolved case that
-  is not on another order (CONTRACTS 17.8). Any other message is held by every newer message for the same patient, and by any
-  unresolved case for the patient there. "Newer" goes by when a message was first sent, whoever sent it again. A newer message
+  is not on another order (CONTRACTS 17.8). Any other message is held by every newer message for the same patient, a merge or a change of the patient's number among them
+  (MRG-1 names it: the older message would bring the old number back), and by any unresolved case for the patient there. "Newer" goes by when a message was first sent, whoever sent it again. A newer message
   counts once the engine has delivered it or still has it, when a person recorded it as typed in, when the receiver said that it
   already had it, and when it failed and the engine's log doesn't rule out that the receiver has it: no answer came (a read timeout or a
   lost connection), the connection broke while the message was written, the answer was no refusal of this message, or the log has no row
   for a message in Error. The reason says "may have reached the receiver": check there. If the newer one arrived, nothing more is needed: Shutter doesn't send the older one, and if that one has a case, close it
   by hand. One that the receiver refused, or that no
   connection was ever opened for, counts only on the same or a linked order. A newer message that doesn't say which patient it is for holds too: no PID segment, no number in PID-3, or
-  the same number with no assigning authority. What is about no patient holds nothing without one: acknowledgements, master files, queries,
+  the same number with no assigning authority, in MRG-1 too. What is about no patient holds nothing without one: acknowledgements, master files, queries,
   bed status (A20), blocked and reopened slots (S23, S24), and a laboratory's results whose every specimen is marked as a control (Q in
   SPM-11). Display text (UDM, DSR) can be a patient's result, so it holds. A control result without that mark holds, so ask the laboratory system for it. A message that somebody corrected with "Edit and
   Resend" in the Message Viewer isn't offered again. The check reads merges and identity changes only where they pass through the watched
@@ -1547,7 +1547,8 @@ listeners on the loopback address of a test instance:
   engine's own retries send it as stored, as they do a truncated body or an identity fault inside a message: Shutter reads
   identifiers, never corrects them. `Charset` does not exist on HL7 TCP items.
 - **Orders and results across patients.** Only the patient check before a resend (above) reads merges (A40, A47) and
-  identifier corrections, only for an order or result with an order number, and only to hold it. A case on an order or
+  identifier corrections, and only to hold a message: for an order or result with an order number those sent to any system, for
+  any other message those sent to the same receiver. A case on an order or
   result does not, and arrival order is not proof of order and result, cancellation or amendment order.
 - **"Still in the engine's hands" is read for stock HL7 TCP operations.** A site's own operation class, or a receiver
   reached through a business process, is not read, and the ADT guard does not apply there: keep `FailureTimeout` 0 at such

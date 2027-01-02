@@ -16,6 +16,8 @@
 /// every state but resolved, since blocked, escalated and failed still need a person; the candidate's own case and the cases
 /// of the same approved set are left out.
 ///
+/// A newer merge or change of an identifier names the patient in MRG-1, so there its MRG-1 is read as PID-3 is.
+///
 /// A newer message that may be this patient's holds as one that is: it has no PID though its type is about a patient
 /// (AboutNobody), a PID without an identifier, or the same identifier with no authority (Doubt). Another identifier with no
 /// authority holds nothing, or a feed that never sends one would hold every message. A merge or an identity change that names
@@ -152,9 +154,16 @@ ClassMethod PatientWide(p As %DynamicObject, ByRef info, receiver As %String, ex
             Set p.newer = {"header": (info(i, "id")), "time": (info(i, "time")), "control": (info(i, "control")), "key": (key)}
             Quit
         }
-        Set doubt = ..Doubt(.ids, info(i, "keys"), info(i, "noPatient"))
+        // A merge or a change of the patient's number names it in MRG-1 alone: an older message would bring the old number back.
+        If $ISOBJECT(info(i, "merged")) && ..Shares(p.keys, .places, info(i, "merged"), .key) {
+            Do ..Held(p, "same_patient", "a newer merge of " _ ..KeyWords(key) _ ..Arrived(info(i, "status"), info(i, "time")) _ " (control id " _ info(i, "control") _ ")")
+            Set p.newer = {"header": (info(i, "id")), "time": (info(i, "time")), "control": (info(i, "control")), "key": (key)}
+            Quit
+        }
+        Set doubt = ..Doubt(.ids, info(i, "keys"), info(i, "noPatient")), what = "message"
+        If (doubt = "") && $ISOBJECT(info(i, "merged")) Set doubt = ..Doubt(.ids, info(i, "merged"), ""), what = "merge"
         If doubt '= "" {
-            Do ..HeldInDoubt(p, .info, i, doubt, info(i, "time"))
+            Do ..HeldInDoubt(p, .info, i, doubt, info(i, "time"), what)
             Quit
         }
     }
@@ -451,13 +460,24 @@ ClassMethod Kinds(orders As %DynamicArray) As %String [ Private ]
 }
 
 /// Every PID by segment name, with every PID-3 repetition as a key. A patient with a key whose authority is blank is held
-/// at once: an identifier with no authority cannot be told apart from another site's.
-ClassMethod Patients(msg) As %DynamicArray
+/// at once: an identifier with no authority cannot be told apart from another site's. merged(n) is set to the numbers that the
+/// message merges into patient n, or changes: every MRG-1 repetition of each MRG after that PID, as keys too.
+ClassMethod Patients(msg, Output merged) As %DynamicArray
 {
+    Kill merged
     Set list = [], n = 0
     For i = 1:1:msg.SegCount {
         Set seg = msg.GetSegmentAt(i)
         Continue:'$ISOBJECT(seg)
+        If seg.Name = "MRG" {
+            Kill walk
+            Set to = $SELECT(n: n, 1: 1)
+            While ##class(Shutter.Util.OperationKey).NextIdentifier(seg, 1, .walk) {
+                Continue:walk("id")=""
+                Set:'$DATA(merged(to)) merged(to) = []
+                Do merged(to).%Push({"identifier": (walk("id")), "authority": (walk("authority"))})
+            }
+        }
         Continue:seg.Name'="PID"
         Set n = n + 1
         Set p = {"pid": (n), "segment": (i), "keys": [], "hold": false, "rule": "", "why": "", "newer": null, "cases": []}
@@ -519,10 +539,10 @@ ClassMethod Doubt(ByRef ids, theirs As %DynamicArray, noPatient As %String) As %
     Quit ""
 }
 
-/// The patient held by the newer message i, which may be the patient's (Doubt).
-ClassMethod HeldInDoubt(p As %DynamicObject, ByRef info, i As %Integer, doubt As %String, time As %String) [ Private ]
+/// The patient held by the newer message i, which may be the patient's (Doubt). what is "merge" when its MRG-1 says so.
+ClassMethod HeldInDoubt(p As %DynamicObject, ByRef info, i As %Integer, doubt As %String, time As %String, what As %String = "message") [ Private ]
 {
-    Do ..Held(p, "unreadable", "a newer message" _ ..Arrived(info(i, "status"), time) _ " (control id " _ info(i, "control") _ ") and " _ doubt _ ", so it can't be shown to be for another patient")
+    Do ..Held(p, "unreadable", "a newer " _ what _ ..Arrived(info(i, "status"), time) _ " (control id " _ info(i, "control") _ ") and " _ doubt _ ", so it can't be shown to be for another patient")
     Set p.newer = {"header": (info(i, "id")), "time": (info(i, "time")), "control": (info(i, "control"))}
 }
 
@@ -661,7 +681,7 @@ ClassMethod PastCap() As %String [ Private ]
 }
 
 /// Each newer header's body read once: info(i, "id"), "status", "time", "control", "unreadable", "keys" (every PID-3 key
-/// of every PID), "noPatient" (what its PID lacks, as words, or "") and "orders" (Orders). Inside a pass (Pass) what a body
+/// of every PID), "merged" (every MRG-1 key, or "" for none), "noPatient" (what its PID lacks, as words, or "") and "orders" (Orders). Inside a pass (Pass) what a body
 /// gave is kept by header id, since the candidates of one set share most of their newer headers; the status is read again
 /// each time.
 ClassMethod ReadNewer(ns As %String, newer As %List, ByRef info) [ Private ]
@@ -673,23 +693,31 @@ ClassMethod ReadNewer(ns As %String, newer As %List, ByRef info) [ Private ]
         If pass && $DATA(^||ShutterPatientCheck("body", ns, id), kept) {
             Set info(i, "time") = $LIST(kept, 1), info(i, "unreadable") = $LIST(kept, 2), info(i, "control") = $LIST(kept, 3)
             Set info(i, "keys") = [].%FromJSON($LIST(kept, 4)), info(i, "orders") = [].%FromJSON($LIST(kept, 5)), info(i, "noPatient") = $LIST(kept, 6)
+            Set info(i, "merged") = $SELECT($LIST(kept, 7) = "": "", 1: [].%FromJSON($LIST(kept, 7)))
             Continue
         }
         Set msg = ..Body(ns, id, .time)
         Set info(i, "time") = time, info(i, "unreadable") = '$ISOBJECT(msg)
-        Set info(i, "keys") = [], info(i, "orders") = [], info(i, "control") = "", info(i, "noPatient") = ""
+        Set info(i, "keys") = [], info(i, "orders") = [], info(i, "control") = "", info(i, "noPatient") = "", info(i, "merged") = ""
         Continue:'$ISOBJECT(msg)
         // By the segment's place: a message with no DocType has no names for its segments here.
         Set info(i, "control") = msg.GetValueAt("1:10")
-        Set patients = ..Patients(msg), iter = patients.%GetIterator()
+        Set patients = ..Patients(msg, .merged), iter = patients.%GetIterator()
         If (patients.%Size() = 0) && '..AboutNobody(msg) Set info(i, "noPatient") = "has no PID"
         While iter.%GetNext(, .p) {
             Set:p.keys.%Size()=0 info(i, "noPatient") = "has a PID with no identifier"
             Set ik = p.keys.%GetIterator()
             While ik.%GetNext(, .k) { Do info(i, "keys").%Push(k) }
         }
+        Set n = ""
+        For {
+            Set n = $ORDER(merged(n), 1, numbers) Quit:n=""
+            Set:(info(i, "merged")="") info(i, "merged") = []
+            Set ik = numbers.%GetIterator()
+            While ik.%GetNext(, .k) { Do info(i, "merged").%Push(k) }
+        }
         Set info(i, "orders") = ..Orders(msg)
-        Set:pass ^||ShutterPatientCheck("body", ns, id) = $LISTBUILD(info(i, "time"), info(i, "unreadable"), info(i, "control"), info(i, "keys").%ToJSON(), info(i, "orders").%ToJSON(), info(i, "noPatient"))
+        Set:pass ^||ShutterPatientCheck("body", ns, id) = $LISTBUILD(info(i, "time"), info(i, "unreadable"), info(i, "control"), info(i, "keys").%ToJSON(), info(i, "orders").%ToJSON(), info(i, "noPatient"), $SELECT($ISOBJECT(info(i, "merged")): info(i, "merged").%ToJSON(), 1: ""))
     }
 }
 

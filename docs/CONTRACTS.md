@@ -3478,7 +3478,9 @@ PID, or a key with a blank authority holds it. Its answer: `{ "hold", "scope": "
   item (more than 2,000 rows, the set's own members counted, hold it as `cap`) is Queued, Delivered or Completed and its body shares a key, or
   when Shutter has an unresolved case (any state but `resolved`, less `exclude`) for a key at this receiver. Since v1.53 a
   newer body that can't be read holds it too (`unreadable`), and so does one whose patient can't be told: no PID, a PID with no
-  identifier, or a key's identifier with no authority. Another identifier with no authority holds nothing, and neither does a
+  identifier, or a key's identifier with no authority. The numbers that the newer message merges or changes (every repetition of MRG-1
+  in every MRG, whatever the event) count as its own beside PID-3: "a newer merge of identifier ... reached the receiver at 03:13
+  (control id ...)" (v1.78). Another identifier with no authority holds nothing, and neither does a
   message with no PID that is about no patient: a type that carries none (`PatientCheck.NOPATIENT`: ACK, MFN, the queries and the
   like), a bed's status (`ADT^A20`), a slot blocked or opened again (`SIU^S23`, `SIU^S24`), or an ORU or OUL whose every specimen is a
   control (SPM-11 is Q, and each OBR has a specimen after it or, in an OUL that begins with its specimen, before it). Display text (UDM,
@@ -4146,7 +4148,7 @@ stored in that very second counts as later, so a change is read twice rather tha
 
 - v1.78, 2 January 2027: the check before an outage's resend: a clone of Shutter's is as old as the message it was made from, a message the
   receiver already had counts as newer, and so does one whose patient can't be told, one that failed and whose log doesn't rule out that
-  the receiver has it, and one of the approved set that the engine has delivered since. 6.5, 17.8: a copy made with "Edit and Resend" is known as a
+  the receiver has it, one that merges the patient into another (MRG-1), and one of the approved set that the engine has delivered since. 6.5, 17.8: a copy made with "Edit and Resend" is known as a
   copy of its message. 5: a sign-out that the server did not confirm holds for every tab of the browser, until a sign-in, a sign-out
   that succeeds or a `GET /me` that answers 401 `unauthenticated`. 21.4, 21.6: the counts of a group with more than 200 messages are kept until it changes,
   a receiver with more than 20,000 answers is counted at most once a minute, and "others were answered" stops at 1,000. 21.5: an open case
