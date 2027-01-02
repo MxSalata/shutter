@@ -8,9 +8,11 @@ Agree this before anything is installed. Write the result in the [decision recor
 - Observation of failed HL7 deliveries in the namespaces you choose.
 - Recovery only of ADT messages (admission, discharge and transfer), only to a receiver with an API that meets [06](06-receiver-acceptance.md).
 
-## Always outside recovery
+## Outside a case's recovery
 
-Shutter does not resend these. They may still open a case and a drafted email for a person.
+Shutter does not resend these from a case. They may still open a case and a drafted email for a person.
+
+**The first two can still go out after an outage, where a receiver's site profile entry has `engine_resend` switched on.** One approval then has the engine send the stored messages that never arrived again, whole and unchanged, orders, results and documents included. It is off as shipped. Leave it off in a pilot, or write a scope, a receiver acceptance and hazards of your own for it first.
 
 | Excluded | What happens |
 | --- | --- |

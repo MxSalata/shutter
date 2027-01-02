@@ -7,10 +7,10 @@ GitHub tag on the same commit; `scripts/check-versions.py` checks every place th
 ## 1.6.2 (2 January 2027)
 
 **An outage's approved resend could send a patient's older message although a newer one had reached the receiver:** when Shutter itself
-had resent the newer one, or when that one read as failed in the engine because its answer was lost. Now such a message is held for a person. If a receiver of yours has
-`engine_resend` switched on, upgrade soon and read the first section below. The rest makes Shutter quick where it was slow (a message
-with thousands of patient numbers, a group with a hundred thousand messages), finds refusals that had no place in their cause's group,
-and closes the way back into a session whose sign-out the server had not confirmed.
+had resent the newer one, or when that one read as failed in the engine because its answer was lost. Now such a message is held for a
+person. If a receiver of yours has `engine_resend` switched on, upgrade soon and read the first section below. The rest makes Shutter
+quick where it was slow (a message with thousands of patient numbers, a group with a hundred thousand messages), finds refusals that
+had no place in their cause's group, and closes the way back into a session whose sign-out the server had not confirmed.
 
 **On the upgrade:** install as for any release, then stop and start the production; nothing else. No new item, table, index or
 setting, the same gate and the same catalogue, so an approval already given stays good. "Upgrading to 1.6.2" in the install guide,
@@ -73,6 +73,8 @@ all along. Releases 1.4.0 to 1.6.1 have the first two.
 
 **Smaller things**
 
+- The pilot pack's scope page said that Shutter never resends orders, results and documents. Since 1.4.0 that is true of a case only:
+  after an outage one approval can have them sent again, at a receiver with `engine_resend` switched on. The page says so now.
 - An error of IRIS's own inside one of Shutter's answers is in English for every browser. With a browser set to German, Japanese or
   another of IRIS's languages it came in that language, in the middle of an English sentence.
 - The limits page says what a site sees when IRIS keeps its lock on the HL7 schemas, which versions do it, how to look and what to do.
