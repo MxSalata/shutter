@@ -19,9 +19,10 @@ section 8, says what reads differently. CONTRACTS 1.78.
 **What could do harm**
 
 Before an outage's resend is offered, and again before each message goes, Shutter looks for a newer message about the same patient or
-order, and holds the older one if there is one. It missed some. Each of these took `engine_resend` switched on and a person's approval,
-and concerned admissions, other messages without an order number, and an order's replacement under a new number; messages with the same
-order number were held all along. Releases 1.4.0 to 1.6.1 have the first two.
+order, and holds the older one if there is one. It missed some. Each of these took `engine_resend` switched on, a person's approval,
+and a patient with no open case at that receiver, since an open case holds the patient's other messages. They concerned admissions,
+other messages without an order number, and an order's replacement under a new number; messages with the same order number were held
+all along. Releases 1.4.0 to 1.6.1 have the first two.
 
 - **A newer message that Shutter itself had resent.** When somebody resent the later of two outages first and then opened the earlier
   one, its list could still offer that patient's older message, and the receiver would have ended with the old data. Until you upgrade,
