@@ -1501,7 +1501,8 @@ listeners on the loopback address of a test instance:
   number is held by a newer message on the same or a linked order, by a newer message for the same patient that can't be
   shown to be about other orders, by a merge or an identity change of the patient after it, and by an unresolved case that
   is not on another order (CONTRACTS 17.8). Any other message is held by every newer message for the same patient, a merge or a change of the patient's number among them
-  (MRG-1 names it: the older message would bring the old number back), and by any unresolved case for the patient there. "Newer" goes by when a message was first sent, whoever sent it again. A newer message
+  (MRG-1 names it: the older message would bring the old number back), and by any unresolved case for the patient there. A
+  merge is held in the same way for the patient it merges. "Newer" goes by when a message was first sent, whoever sent it again. A newer message
   counts once the engine has delivered it or still has it, when a person recorded it as typed in, when the receiver said that it
   already had it, and when it failed and the engine's log doesn't rule out that the receiver has it: no answer came (a read timeout or a
   lost connection), the connection broke while the message was written, the answer was no refusal of this message, or the log has no row

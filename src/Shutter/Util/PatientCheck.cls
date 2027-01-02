@@ -16,7 +16,7 @@
 /// every state but resolved, since blocked, escalated and failed still need a person; the candidate's own case and the cases
 /// of the same approved set are left out.
 ///
-/// A newer merge or change of an identifier names the patient in MRG-1, so there its MRG-1 is read as PID-3 is.
+/// A merge or a change of an identifier names the patient in MRG-1, so there the MRG-1 of either message is read as PID-3 is.
 ///
 /// A newer message that may be this patient's holds as one that is: it has no PID though its type is about a patient
 /// (AboutNobody), a PID without an identifier, or the same identifier with no authority (Doubt). Another identifier with no
@@ -87,7 +87,7 @@ ClassMethod Check(ns As %String, item As %String, originHeaderId As %String, rec
     // A copy in its message's place is as old as the message, for a merge as for a newer message (Newer).
     Set first = ##class(Shutter.Util.HandEntry).First(ns, originHeaderId)
     Do:first'=originHeaderId ..Body(ns, first, .created)
-    Set out.patients = ..Patients(msg)
+    Set out.patients = ..Patients(msg, .merged)
     If out.patients.%Size() = 0 {
         Do out.%Set("hold", 1, "boolean")
         Set out.why = "the message holds no PID, so its patient cannot be checked"
@@ -108,7 +108,7 @@ ClassMethod Check(ns As %String, item As %String, originHeaderId As %String, rec
     Set identity = ""
     If (why = "") && byOrder && (whole = "") Set identity = ..IdentityRead(ns, originHeaderId)
     Set iter = out.patients.%GetIterator()
-    While iter.%GetNext(, .p) {
+    While iter.%GetNext(.at, .p) {
         Continue:p.hold
         If why '= "" {
             Do ..Held(p, $SELECT(why [ "more than": "cap", 1: "unreadable"), why)
@@ -122,7 +122,7 @@ ClassMethod Check(ns As %String, item As %String, originHeaderId As %String, rec
         If byOrder {
             Do ..OrderPatient(p, .info, mine, identity, created, receiver, exclude, out)
         } Else {
-            Do ..PatientWide(p, .info, receiver, exclude)
+            Do ..PatientWide(p, .info, receiver, exclude, $GET(merged(at + 1)))
         }
     }
     Set held = 0
@@ -140,39 +140,53 @@ ClassMethod Check(ns As %String, item As %String, originHeaderId As %String, rec
 
 /// Today's patient-wide rule for one patient, with the unreadable tightening: the first newer header (Queued, Delivered,
 /// Completed, or one that may have reached the receiver) whose body can't be read or shares a key holds it; then Shutter's unresolved cases at the receiver.
-ClassMethod PatientWide(p As %DynamicObject, ByRef info, receiver As %String, exclude As %List)
+/// <var>merged</var>, the numbers that the message itself merges into this patient or changes (Patients), count as the patient's own.
+ClassMethod PatientWide(p As %DynamicObject, ByRef info, receiver As %String, exclude As %List, merged As %DynamicArray = "")
 {
-    Do ..Places(p.keys, .places), ..Ids(p.keys, .ids)
+    Set keys = p.keys, own = keys.%Size()
+    If $ISOBJECT(merged) {
+        Set keys = []
+        For list = p.keys, merged {
+            Set ik = list.%GetIterator()
+            While ik.%GetNext(, .k) { Do keys.%Push(k) }
+        }
+        // Its numbers with no authority: one alone holds nothing, a newer message that names it does.
+        Set ik = merged.%GetIterator()
+        While ik.%GetNext(, .k) { Set:k.authority="" bare(..Sub(k.identifier)) = "" }
+    }
+    Do ..Places(keys, .places), ..Ids(keys, .ids)
     For i = 1:1:+$GET(info) {
         Continue:'..Reached(info(i, "status"))
         If info(i, "unreadable") {
             Do ..Held(p, "unreadable", "the newer message in header " _ info(i, "id") _ " could not be read, so it can't be shown to be for another patient")
             Quit
         }
-        If ..Shares(p.keys, .places, info(i, "keys"), .key) {
-            Do ..Held(p, "same_patient", "a newer message for " _ ..KeyWords(key) _ ..Arrived(info(i, "status"), info(i, "time")) _ " (control id " _ info(i, "control") _ ")")
+        If ..Shares(keys, .places, info(i, "keys"), .key, .place) {
+            Do ..Held(p, "same_patient", "a newer message for " _ ..KeyWords(key) _ $SELECT(place < own: "", 1: ", which this message merges,") _ ..Arrived(info(i, "status"), info(i, "time")) _ " (control id " _ info(i, "control") _ ")")
             Set p.newer = {"header": (info(i, "id")), "time": (info(i, "time")), "control": (info(i, "control")), "key": (key)}
             Quit
         }
         // A merge or a change of the patient's number names it in MRG-1 alone: an older message would bring the old number back.
-        If $ISOBJECT(info(i, "merged")) && ..Shares(p.keys, .places, info(i, "merged"), .key) {
-            Do ..Held(p, "same_patient", "a newer merge of " _ ..KeyWords(key) _ ..Arrived(info(i, "status"), info(i, "time")) _ " (control id " _ info(i, "control") _ ")")
+        If $ISOBJECT(info(i, "merged")) && ..Shares(keys, .places, info(i, "merged"), .key, .place) {
+            Do ..Held(p, "same_patient", "a newer merge of " _ ..KeyWords(key) _ $SELECT(place < own: "", 1: ", which this message merges,") _ ..Arrived(info(i, "status"), info(i, "time")) _ " (control id " _ info(i, "control") _ ")")
             Set p.newer = {"header": (info(i, "id")), "time": (info(i, "time")), "control": (info(i, "control")), "key": (key)}
             Quit
         }
         Set doubt = ..Doubt(.ids, info(i, "keys"), info(i, "noPatient")), what = "message"
         If (doubt = "") && $ISOBJECT(info(i, "merged")) Set doubt = ..Doubt(.ids, info(i, "merged"), ""), what = "merge"
+        If (doubt = "") && $DATA(bare) Set doubt = ..DoubtOfMine(.bare, info(i, "keys")), what = "message"
+        If (doubt = "") && $DATA(bare) && $ISOBJECT(info(i, "merged")) Set doubt = ..DoubtOfMine(.bare, info(i, "merged")), what = "merge"
         If doubt '= "" {
             Do ..HeldInDoubt(p, .info, i, doubt, info(i, "time"), what)
             Quit
         }
     }
     Quit:p.hold
-    Set cases = ..OpenCases(p.keys, receiver, exclude, 0, .unread)
+    Set cases = ..OpenCases(keys, receiver, exclude, 0, .unread, .best)
     If unread '= "" {
         Do ..Held(p, "unreadable", unread)
     } ElseIf cases.%Size() {
-        Do ..Held(p, "open_case", "Shutter still has an unresolved case for this patient at this receiver: " _ ..CaseWords(cases))
+        Do ..Held(p, "open_case", "Shutter still has an unresolved case for " _ $SELECT(best < own: "this patient", 1: ..KeyWords(keys.%Get(best)) _ ", which this message merges,") _ " at this receiver: " _ ..CaseWords(cases))
         Set p.cases = cases
     }
 }
@@ -539,6 +553,17 @@ ClassMethod Doubt(ByRef ids, theirs As %DynamicArray, noPatient As %String) As %
     Quit ""
 }
 
+/// The same the other way round: one of the newer message's identifiers that the patient's own message merges or changes with no
+/// authority (bare).
+ClassMethod DoubtOfMine(ByRef bare, theirs As %DynamicArray) As %String [ Private ]
+{
+    Set iter = theirs.%GetIterator()
+    While iter.%GetNext(, .k) {
+        If (k.identifier '= "") && $DATA(bare(..Sub(k.identifier))) Return "names " _ ..KeyWords(k) _ ", a number that this message merges with no assigning authority"
+    }
+    Quit ""
+}
+
 /// The patient held by the newer message i, which may be the patient's (Doubt). what is "merge" when its MRG-1 says so.
 ClassMethod HeldInDoubt(p As %DynamicObject, ByRef info, i As %Integer, doubt As %String, time As %String, what As %String = "message") [ Private ]
 {
@@ -547,8 +572,8 @@ ClassMethod HeldInDoubt(p As %DynamicObject, ByRef info, i As %Integer, doubt As
 }
 
 /// Whether two key lists share a key (identifier and authority, both exactly): the first of a's that b has. places is a's
-/// (Places), so that one list can be held against thousands of others.
-ClassMethod Shares(a As %DynamicArray, ByRef places, b As %DynamicArray, Output key As %DynamicObject) As %Boolean
+/// (Places), so that one list can be held against thousands of others. first is the key's place in a.
+ClassMethod Shares(a As %DynamicArray, ByRef places, b As %DynamicArray, Output key As %DynamicObject, Output first As %Integer) As %Boolean
 {
     Set key = "", first = ""
     Set ib = b.%GetIterator()
@@ -944,10 +969,10 @@ ClassMethod CasesUnread(message As %String, what As %String) As %String [ Privat
 
 /// Shutter's unresolved cases for any of the keys at the receiver, less <var>exclude</var>: [{"caseId", "state"}], with
 /// <var>withCopy</var> each with its "sourceHeaderId" (Shutter's stored copy of the message) too. why is set when they
-/// could not all be read.
-ClassMethod OpenCases(keys As %DynamicArray, receiver As %String, exclude As %List = "", withCopy As %Boolean = 0, Output why As %String) As %DynamicArray
+/// could not all be read. best is the place of the first of the keys that has one.
+ClassMethod OpenCases(keys As %DynamicArray, receiver As %String, exclude As %List = "", withCopy As %Boolean = 0, Output why As %String, Output best As %Integer) As %DynamicArray
 {
-    Set cases = [], why = ""
+    Set cases = [], why = "", best = ""
     Do ..Places(keys, .places, 1)
     Quit:'$DATA(places) cases
     // One read for all the keys, as in IdentityCase; then the cases in the order of the keys, each key's oldest first.
@@ -960,7 +985,7 @@ ClassMethod OpenCases(keys As %DynamicArray, receiver As %String, exclude As %Li
         Set found(place, $INCREMENT(found)) = $LISTBUILD(id, rs.%Get("State"), rs.%Get("SourceHeaderId"))
     }
     If rs.%SQLCODE < 0 Set why = ..CasesUnread(rs.%Message, "an unresolved one for this patient")
-    Set place = ""
+    Set best = $ORDER(found("")), place = ""
     For {
         Set place = $ORDER(found(place)) Quit:place=""
         Set n = ""

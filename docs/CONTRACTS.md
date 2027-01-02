@@ -3480,7 +3480,9 @@ PID, or a key with a blank authority holds it. Its answer: `{ "hold", "scope": "
   newer body that can't be read holds it too (`unreadable`), and so does one whose patient can't be told: no PID, a PID with no
   identifier, or a key's identifier with no authority. The numbers that the newer message merges or changes (every repetition of MRG-1
   in every MRG, whatever the event) count as its own beside PID-3: "a newer merge of identifier ... reached the receiver at 03:13
-  (control id ...)" (v1.78). Another identifier with no authority holds nothing, and neither does a
+  (control id ...)" (v1.78). In the same way the numbers that the message itself merges or changes count as its patient's, for newer
+  messages and for cases: "a newer message for identifier ..., which this message merges, reached ...". One of them with no authority
+  holds nothing by itself, only behind a newer message that names that very number. Another identifier with no authority holds nothing, and neither does a
   message with no PID that is about no patient: a type that carries none (`PatientCheck.NOPATIENT`: ACK, MFN, the queries and the
   like), a bed's status (`ADT^A20`), a slot blocked or opened again (`SIU^S23`, `SIU^S24`), or an ORU or OUL whose every specimen is a
   control (SPM-11 is Q, and each OBR has a specimen after it or, in an OUL that begins with its specimen, before it). Display text (UDM,

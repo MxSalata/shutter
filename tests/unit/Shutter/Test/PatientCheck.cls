@@ -211,6 +211,49 @@ Method AfterAMerge(event As %String, pid As %String, newer As %String, docType A
     Quit r
 }
 
+/// The older message is itself a merge, and a newer message about the patient it merges is at the receiver: an update, a merge of
+/// that patient into a third, or its admission. The merge is held, and the reason says that it merges that number. Its MRG-1 without
+/// an authority holds nothing alone: a newer message that names the very number does, and nobody else's. So does an open case of
+/// the patient it merges.
+Method TestAMergeIsHeldByANewerMessageOfThePatientItMerges()
+{
+    Set old = "9990000311", key = old _ "^^^NHS^NH", into = "9990000312^^^NHS^NH", third = "9990000313^^^NHS^NH", cr = $CHAR(13)
+    Set mine = ", which this message merges, reached the receiver at ", doubt = ", a number that this message merges with no assigning authority, so it can't be shown to be for another patient"
+    Set two = "MRN8^^^HOSP^MR" _ cr _ "PID|1||9990000314^^^NHS^NH" _ cr _ "MRG|" _ key
+    Set rows = $LISTBUILD(
+        $LISTBUILD("an update of the patient", key, ..ADT("A08", key, ""), "a newer message for identifier " _ old _ " (NHS)" _ mine),
+        $LISTBUILD("a merge of the patient into a third", key, ..ADT("A40", third, key), "a newer merge of identifier " _ old _ " (NHS)" _ mine),
+        $LISTBUILD("the patient in the second repetition", "MRN8^^^HOSP^MR~" _ key, ..ADT("A08", key, ""), "a newer message for identifier " _ old _ " (NHS)" _ mine),
+        $LISTBUILD("the patient in the second group", two, ..ADT("A08", key, ""), "a newer message for identifier " _ old _ " (NHS)" _ mine),
+        $LISTBUILD("an update with no authority", key, ..ADT("A08", old, ""), "names identifier " _ old _ " with no assigning authority"),
+        $LISTBUILD("no authority in the merge, an update with one", old, ..ADT("A08", key, ""), "names identifier " _ old _ " (NHS)" _ doubt),
+        $LISTBUILD("no authority in the merge, a merge with one", old, ..ADT("A40", third, key), "names identifier " _ old _ " (NHS)" _ doubt),
+        $LISTBUILD("no authority in either", old, ..ADT("A08", old, ""), "names identifier " _ old _ " with no assigning authority"),
+        $LISTBUILD("no authority in the merge, another patient's update", old, ..ADT("A08", third, ""), ""),
+        $LISTBUILD("another patient's update", key, ..ADT("A08", third, ""), ""),
+        $LISTBUILD("another patient's merge", key, ..ADT("A40", third, "9990000315^^^NHS^NH"), ""),
+        $LISTBUILD("an empty MRG-1", "|||", ..ADT("A08", key, ""), ""))
+    For i = 1:1:$LISTLENGTH(rows) {
+        Set row = $LIST(rows, i), what = $LIST(row, 1) _ ": ", why = $LIST(row, 4)
+        Set ..Item = ..Item _ "x", origin = ..Answered(..AdtBody(..ADT("A40", into, $LIST(row, 2)), "2.5.1:ADT_A39"), ..#NEVER)
+        Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out")
+        Do $$$AssertNotTrue(r.hold, what _ "nothing newer, nothing held: " _ r.why)
+        Set header = ..Header($LIST(row, 3), 9)
+        Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out")
+        If why = "" Do $$$AssertNotTrue(r.hold, what _ "holds nothing: " _ r.why) Continue
+        // With two patients the message's own reason counts them, and each patient has its own.
+        Set n = $SELECT($LIST(row, 1) [ "second group": 1, 1: 0)
+        Do $$$AssertTrue(r.hold && (r.patients.%Get(n).why [ why), what _ "holds: " _ r.patients.%Get(n).why)
+        Do $$$AssertEquals($SELECT(r.hold: r.patients.%Get(n).newer.header, 1: ""), header, what _ "and is named")
+    }
+    Set ..Item = ..Item _ "x", origin = ..Header(..ADT("A40", into, key), 8)
+    Do ..Case("T-PC-0041", old, "NHS", "escalated")
+    Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out")
+    Do $$$AssertTrue(r.hold && (r.patients.%Get(0).rule = "open_case"), r.why)
+    Do $$$AssertEquals(r.why, "Shutter still has an unresolved case for identifier " _ old _ " (NHS), which this message merges, at this receiver: T-PC-0041 (escalated)")
+    Do $$$AssertNotTrue(##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out", $LISTBUILD("T-PC-0041")).hold, "the set's own is left out")
+}
+
 /// What holds nothing when it has no PID, with a DocType and without one: a type that carries no patient, a bed's status, a slot
 /// blocked or opened again, and a result whose every specimen is a control. Any other message without a PID holds, and so does one
 /// of these that has a PID and names the patient.
