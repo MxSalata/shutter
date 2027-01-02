@@ -8,6 +8,10 @@ Parameter NEVER = "ERROR <Ens>ErrOutConnectExpired: TCP Connect timeout period (
 
 Parameter READTIMEOUT = "ERROR <Ens>ErrTCPTerminatedReadTimeoutExpired: TCP Read timeout (30) expired waiting for response message on 127.0.0.1:7202";
 
+Parameter LOSTREAD = "ERROR <Ens>ErrOutConnectionLost: Lost HL7 Read connection to 127.0.0.1:7202 - detected via ERROR #5002: ObjectScript error: <READ>ReadLine+11^%IO.DeviceStream.1";
+
+Parameter REFUSED = "ERROR <Ens>ErrFailureTimeout: FailureTimeout of 0 seconds exceeded in EnsLib.HL7.Operation.TCPOperation; status from last attempt was ERROR <Ens>ErrGeneral: Retrying HL7 Message body 9@EnsLib.HL7.Message / 12 because response 11@EnsLib.HL7.Message MSA code 'AR'";
+
 Parameter SUSPENDING = "ERROR <Ens>ErrGeneral: Suspending HL7 Message body 1@EnsLib.HL7.Message / 1 because response 2@EnsLib.HL7.Message MSA code 'AE' matched ReplyCodeActions";
 
 /// The rows a test broke, put back before its own are taken away (Shutter.Test.BrokenRow).
@@ -263,6 +267,50 @@ Method TestTheReceiverAlreadyHasTheNewer()
         Set older = ..Lost(shape, 3, pid, "OLDH"), newer = ..Lost(shape, 5, pid, "NEWL")
         Do ..Copy(older, 5, 1, ..#SUSPENDING), ..Ledger(older, "closed_as_present", "appr1", "", "The receiver reported it already holds this message.")
         Do $$$AssertEquals(..Controls(..ListsAt(shape).offered), "NEWL", $LIST(shape, 1) _ ": the older one, already there, holds nothing")
+    }
+}
+
+/// The newer one got to the receiver and its answer was lost, under its own header, Shutter's copy of it or one by hand: the
+/// receiver may have the newer data, so the older one is not offered and not sent, in the newer one's run or in another. The
+/// message that the list calls reached is the one that holds. A refusal says that the receiver has not got it, and holds nothing
+/// but the same order.
+Method TestANewerOneWithoutAnAnswerHoldsTheOlder()
+{
+    Set shapes = ..Shapes(), shapes = shapes _ $LISTBUILD($LISTBUILD("two results on one order", ..#LAB, "ORU^R01", "ORC|RE|N76", "ORU^R01", "ORC|RE|N76")), n = 0
+    For i = 1:1:$LISTLENGTH(shapes) {
+        Set shape = $LIST(shapes, i)
+        For words = ..#READTIMEOUT, ..#LOSTREAD, ..#REFUSED {
+            For how = "itself", "copy", "hand" {
+                Set n = n + 1, pid = "99900005" _ (10 + n) _ "^^^NHS^NH", run = "RUN-LOST-" _ n, refused = (words = ..#REFUSED)
+                Set what = $LIST(shape, 1) _ ", the newer one " _ $PIECE($PIECE(words, ">", 2), ":") _ ", " _ how _ ": "
+                Set ..Item = ..Item _ "x"
+                Set older = ..Lost(shape, 3, pid, "OLD" _ n), newer = ..Lost(shape, 5, pid, "NEW" _ n)
+                If how = "itself" { Do ..Log(newer, words) } Else { Do ..Copy(newer, 8, how = "copy", words) }
+                Do ..Approved(run, $LISTBUILD(older)), ..Approved(run _ "-BOTH", $LISTBUILD(older, newer))
+                Set lists = ..ListsAt(shape), why = lists.refused.%ToJSON()
+                Do $$$AssertEquals(..Controls(lists.reached), $SELECT(how = "itself": "NEW" _ n, 1: ""), what _ "what the list calls reached")
+                If refused && (i < 4) {
+                    Do $$$AssertEquals(..Controls(lists.offered), "OLD" _ n, what _ "the older one is offered: " _ why)
+                    Do $$$AssertEquals(..Again(shape, run, older).verdict, "go", what _ "and the sender sends it")
+                    Continue
+                }
+                Do $$$AssertEquals(..Controls(lists.offered), "", what _ "the older one is not offered")
+                Do:'refused $$$AssertTrue((why [ " may have reached the receiver (no answer came) (control id NEW") || (why [ "replaces an order (ORC-1 RP)") || ((how '= "itself") && (why [ "a newer message on the same order (placer N76), header ")), what _ "held, and the reason says why: " _ why)
+                For which = run, $SELECT(refused: "", 1: run _ "-BOTH") {
+                    Continue:which=""
+                    Set check = ..Again(shape, which, older)
+                    Do $$$AssertEquals(check.verdict, "skip", what _ "and the sender does not send it, in " _ which _ ": " _ check.%ToJSON())
+                }
+            }
+        }
+    }
+    // The other way round: the copy of the older one that timed out holds nothing.
+    For i = 1:1:$LISTLENGTH(shapes) {
+        Set shape = $LIST(shapes, i), ..Item = ..Item _ "x"
+        Set older = ..Lost(shape, 3, "9990000509^^^NHS^NH", "OLDT"), newer = ..Lost(shape, 5, "9990000509^^^NHS^NH", "NEWT")
+        Do ..Copy(older, 8, 1, ..#READTIMEOUT)
+        Set lists = ..ListsAt(shape)
+        Do $$$AssertEquals(..Controls(lists.offered), "NEWT", $LIST(shape, 1) _ ": the older one's copy, with no answer, holds nothing: " _ lists.refused.%ToJSON())
     }
 }
 

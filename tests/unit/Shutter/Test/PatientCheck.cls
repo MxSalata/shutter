@@ -17,6 +17,12 @@ Property Cases As %String [ MultiDimensional ];
 
 Property Ledger As %String [ MultiDimensional ];
 
+Property Logs As %String [ MultiDimensional ];
+
+Parameter READTIMEOUT = "ERROR <Ens>ErrTCPTerminatedReadTimeoutExpired: TCP Read timeout (30) expired waiting for response message on 127.0.0.1:7202";
+
+Parameter REFUSED = "ERROR <Ens>ErrFailureTimeout: FailureTimeout of 0 seconds exceeded in EnsLib.HL7.Operation.TCPOperation; status from last attempt was ERROR <Ens>ErrGeneral: Retrying HL7 Message body 9@EnsLib.HL7.Message / 12 because response 11@EnsLib.HL7.Message MSA code 'AR'";
+
 /// The stored profile's text before a test added its receivers, put back after it.
 Property ProfileBefore As %String(MAXLEN = "");
 
@@ -36,7 +42,8 @@ Method OnAfterOneTest(testname As %String) As %Status
     Set id = "" For { Set id = $ORDER(..Bodies(id)) Quit:id=""  Do ##class(EnsLib.HL7.Message).%DeleteId(id) }
     Set id = "" For { Set id = $ORDER(..Cases(id)) Quit:id=""  Do ##class(Shutter.Store.Case).%DeleteId(id) }
     Set id = "" For { Set id = $ORDER(..Ledger(id)) Quit:id=""  Do ##class(Shutter.Store.ResendRecord).%DeleteId(id) }
-    Kill ..Headers, ..Bodies, ..Cases, ..Ledger
+    Set id = "" For { Set id = $ORDER(..Logs(id)) Quit:id=""  Do ##class(Ens.Util.Log).%DeleteId(id) }
+    Kill ..Headers, ..Bodies, ..Cases, ..Ledger, ..Logs
     If ..ProfileBefore '= "" {
         Set row = ##class(Shutter.Store.SiteProfile).Row()
         If $ISOBJECT(row) Set row.Json = ..ProfileBefore Do row.%Save()
@@ -184,6 +191,33 @@ Method TestCap()
     Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out")
     Do $$$AssertTrue(r.hold, "2,001 hold the patient")
     Do $$$AssertTrue(r.why [ "more than 2000", r.why)
+}
+
+/// Newer messages that the receiver refused don't fill the cap of the patient-wide rule, and the one among them that may have
+/// reached it holds. What each log said is kept for a pass until the engine works on the header again; a log that can't be read holds.
+Method TestRefusalsDontFillTheCap()
+{
+    Set origin = ..Header(..ORU($LISTBUILD("9990000118^^^NHS^NH")), 8), body = ..Body(..ORU($LISTBUILD("9990000118^^^NHS^NH"), "CTL-LOST"))
+    For i = 1:1:2001 { Set last = ..Answered(body, ..#REFUSED) }
+    Do ##class(Shutter.Util.PatientCheck).Pass(1)
+    Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out")
+    Do $$$AssertNotTrue(r.hold, "2,001 newer ones, all refused: " _ r.why)
+    Do $$$LogMessage("the log of 2,001 headers took " _ r."read_ms" _ " ms")
+    Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out")
+    Do $$$LogMessage("the second check of the pass took " _ r."read_ms" _ " ms")
+    Do ..Row(last, ..#READTIMEOUT)
+    Set h = ##class(Ens.MessageHeader).%OpenId(last), h.TimeProcessed = $ZDATETIME($ZTIMESTAMP, 3, 1, 3)
+    Do $$$AssertStatusOK(h.%Save(), "the engine tries the last one again, under its own header")
+    Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out")
+    Do $$$AssertTrue(r.hold && (r.why [ "may have reached the receiver (no answer came) (control id CTL-LOST)"), "and the same pass sees it: " _ r.why)
+    Do $$$AssertEquals(r.patients.%Get(0).newer."header", last, "and names it")
+    Do ##class(Shutter.Util.PatientCheck).Pass(0)
+    Set ..Item = ..Item _ "x"
+    Set origin = ..Header(..ORU($LISTBUILD("9990000118^^^NHS^NH")), 8), broken = ..Answered(body, ..#REFUSED)
+    Do ..Broken.Break("Ens.Util.Log", $ORDER(..Logs(""), -1))
+    Set r = ##class(Shutter.Util.PatientCheck).Check($NAMESPACE, ..Item, origin, "Results Out")
+    Do ..Broken.PutBack()
+    Do $$$AssertTrue(r.hold && (r.why [ ("the engine's log of the newer message in header " _ broken _ " could not be read")), "a log that can't be read holds: " _ r.why)
 }
 
 /// The set's own members among the newer headers never hide what comes after them: a correction that arrived past the read's
@@ -807,6 +841,24 @@ Method Bare(bodyId As %String, status As %Integer) As %String
     Do h.%Save()
     Set ..Headers(h.%Id()) = ""
     Quit h.%Id()
+}
+
+/// A header in Error, in a session of its own, with one row of words in the engine's log.
+Method Answered(bodyId As %String, words As %String) As %String
+{
+    Set id = ..Bare(bodyId, 8), h = ##class(Ens.MessageHeader).%OpenId(id)
+    Set h.SessionId = id, h.TimeProcessed = h.TimeCreated
+    Do h.%Save()
+    Do ..Row(id, words)
+    Quit id
+}
+
+Method Row(headerId As %String, words As %String)
+{
+    Set row = ##class(Ens.Util.Log).%New()
+    Set row.Type = 2, row.Text = words, row.SessionId = headerId, row.MessageId = headerId, row.ConfigName = ..Item, row.TimeLogged = $ZDATETIME($ZTIMESTAMP, 3, 1, 3)
+    Do row.%Save()
+    Set ..Logs(row.%Id()) = ""
 }
 
 Method Case(caseId As %String, patientId As %String, authority As %String, state As %String) As %String

@@ -11,7 +11,8 @@
 /// newer one, whichever run sent it, and is passed over when that message is the older one or the candidate itself. A hand
 /// resend's clone has no row and counts by its own header, which is right: someone else is resending. A newer message a
 /// person typed in at the receiver (Shutter.Util.HandEntry) counts too, though its header reads Error, and so does one the
-/// receiver refused from Shutter because it already had it. Then Shutter's unresolved cases for the patient at this receiver:
+/// receiver refused from Shutter because it already had it, and one that failed after it was written to the receiver, with no
+/// answer. One that the receiver refused otherwise does not. Then Shutter's unresolved cases for the patient at this receiver:
 /// every state but resolved, since blocked, escalated and failed still need a person; the candidate's own case and the cases
 /// of the same approved set are left out.
 ///
@@ -35,6 +36,9 @@ Class Shutter.Util.PatientCheck [ Abstract ]
 
 /// The most newer headers read; one more holds the patient.
 Parameter CAP = 2000;
+
+/// The most newer headers that failed whose log rows the patient-wide rule reads; one more holds the patient.
+Parameter FAILEDCAP = 20000;
 
 /// The most ADT bodies the merge read takes after a message; one more holds every candidate.
 Parameter IDENTITYCAP = 5000;
@@ -126,8 +130,8 @@ ClassMethod Check(ns As %String, item As %String, originHeaderId As %String, rec
     Quit out
 }
 
-/// Today's patient-wide rule for one patient, with the unreadable tightening: the first newer header (Queued, Delivered or
-/// Completed) whose body can't be read or shares a key holds it; then Shutter's unresolved cases at the receiver.
+/// Today's patient-wide rule for one patient, with the unreadable tightening: the first newer header (Queued, Delivered,
+/// Completed, or one that may have reached the receiver) whose body can't be read or shares a key holds it; then Shutter's unresolved cases at the receiver.
 ClassMethod PatientWide(p As %DynamicObject, ByRef info, receiver As %String, exclude As %List)
 {
     Do ..Places(p.keys, .places), ..Ids(p.keys, .ids)
@@ -183,7 +187,8 @@ ClassMethod OrderPatient(p As %DynamicObject, ByRef info, mine As %DynamicArray,
             Quit
         }
         If ..OtherOrders(mine, theirs) {
-            Set:out.older="" out.older = info(i, "control")
+            // The card says of it that it reached the receiver, so not one that only may have.
+            Set:(out.older="")&&(info(i, "status")'="unanswered") out.older = info(i, "control")
             Continue
         }
         Do ..Held(p, "same_patient", lead _ ..Arrived(info(i, "status"), ..Clock(info(i, "time"))) _ " (control id " _ info(i, "control") _ "), and " _ ..NotOtherWords(mine, theirs))
@@ -535,24 +540,34 @@ ClassMethod Shares(a As %DynamicArray, ByRef places, b As %DynamicArray, Output 
 /// that are not newer (each message's age is its first header's, Shutter.Util.HandEntry.First, the origin's too): Queued
 /// (2), Delivered (3) or Completed (9) for the patient-wide rule, every status for the order rule. One that a person recorded
 /// as typed in at the receiver has the status "typed", and one the receiver refused from Shutter because it already had it
-/// (closed_as_present) the status "held", under either rule and in the set or not: it is there already. Each entry is
-/// $LISTBUILD(id, status). why is set, and the list empty, when the read failed or passed CAP.
+/// (closed_as_present) the status "held", under either rule and in the set or not: it is there already. One of any other status
+/// that the receiver may have taken without an answer (NoAnswer) has the status "unanswered", under either rule and in the set
+/// or not; one that the receiver refused is no newer message at the receiver. Each entry is $LISTBUILD(id, status). why is set,
+/// and the list empty, when a read failed, or passed CAP or FAILEDCAP.
 ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Output why As %String, allStatuses As %Boolean = 0, members As %List = "") As %List
 {
-    Set why = "", list = "", count = 0, here = $NAMESPACE
+    Set why = "", count = 0, failures = 0, here = $NAMESPACE
     // The origin can be Shutter's own clone in its message's place, made after messages that are newer than its own.
     Set first = ##class(Shutter.Util.HandEntry).First(ns, originHeaderId)
     Try {
         Set $NAMESPACE = ns
-        Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP " _ (..#CAP + 1) _ " ID, Status FROM Ens.MessageHeader WHERE TargetConfigName = ? AND ID > ?" _ $SELECT(allStatuses: "", 1: " AND Status IN (2, 3, 9)") _ " ORDER BY ID", item, +first)
+        Set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP " _ (..#CAP + ..#FAILEDCAP + 2) _ " ID, Status, SessionId, TimeProcessed FROM Ens.MessageHeader WHERE TargetConfigName = ? AND ID > ? ORDER BY ID", item, +first)
         If rs.%SQLCODE < 0 {
             Set why = "the engine's headers could not be read (" _ rs.%Message _ ")"
         } Else {
             While rs.%Next() {
-                // Every row counts, a member of the set too: past CAP rows the read ended early, and what came after is not known.
-                Set count = count + 1
-                Continue:$LISTFIND(members, rs.%Get("ID"))
-                Set list = list _ $LISTBUILD($LISTBUILD(rs.%Get("ID"), rs.%Get("Status")))
+                Set id = rs.%Get("ID"), status = rs.%Get("Status"), failed = (status'=2)&&(status'=3)&&(status'=9)
+                // What the patient-wide rule reads for its log alone has a count of its own: thousands of refusals would fill the CAP.
+                If failed && 'allStatuses {
+                    Set failures = failures + 1
+                    Quit:failures>..#FAILEDCAP
+                } Else {
+                    // Every row counts, a member of the set too: past CAP rows the read ends early, and what comes after is not known.
+                    Set count = count + 1
+                    Quit:count>..#CAP
+                }
+                Set:failed log(id) = $LISTBUILD(rs.%Get("SessionId"), rs.%Get("TimeProcessed"))
+                Set:failed||'$LISTFIND(members, id) rows(id) = status
             }
             // A read that broke off part way ends the loop as the last row does: what came after is not known.
             If rs.%SQLCODE < 0 Set why = "the engine's headers could not all be read (" _ rs.%Message _ ")"
@@ -562,12 +577,12 @@ ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Out
     }
     // Back in Shutter's namespace, where the ledger is.
     Set $NAMESPACE = here
-    If (why = "") && (count > ..#CAP) Set why = "more than " _ ..#CAP _ " newer messages went to this receiver, more than Shutter reads, so this patient is held", list = ""
+    If (why = "") && (count > ..#CAP) Set why = ..PastCap()
+    If (why = "") && (failures > ..#FAILEDCAP) Set why = "more than " _ ..#FAILEDCAP _ " newer messages to this receiver failed, more than Shutter reads the engine's log for, so this patient is held"
     Quit:why'="" ""
     // The ledger lives in Shutter's namespace, the headers in ns: clones of messages that are not newer go out, what was typed in
     // by hand, or was at the receiver already, comes in.
     Set kept = ""
-    For i = 1:1:$LISTLENGTH(list) { Set rows($LIST($LIST(list, i), 1)) = $LIST($LIST(list, i), 2) }
     Set rs = ##class(%SQL.Statement).%ExecDirectNoPriv(, "SELECT OriginHeaderId, State FROM Shutter_Store.ResendRecord WHERE Namespace = ? AND Item = ? AND State IN ('handled_by_hand', 'closed_as_present')", ns, item)
     If rs.%SQLCODE < 0 Set why = "the messages recorded as already at the receiver or typed in by hand could not be read (" _ rs.%Message _ ")" Quit ""
     While rs.%Next() {
@@ -581,10 +596,38 @@ ClassMethod Newer(ns As %String, item As %String, originHeaderId As %String, Out
     For {
         Set id = $ORDER(rows(id), 1, status)
         Quit:id=""
+        If $DATA(log(id), one) && '..Reached(status) {
+            Set unanswered = ..NoAnswer(ns, id, $LIST(one, 1), $LIST(one, 2))
+            If unanswered = "" Set why = "the engine's log of the newer message in header " _ id _ " could not be read, so whether it reached the receiver is not known" Quit
+            // One that never got there, or was refused, counts for the order rule only, and there unless it is in the set.
+            If unanswered { Set status = "unanswered" } ElseIf 'allStatuses || $LISTFIND(members, id) { Continue }
+        }
         Continue:##class(Shutter.Util.HandEntry).First(ns, id)'>first
         Set kept = kept _ $LISTBUILD($LISTBUILD(id, status))
     }
+    Quit:why'="" ""
+    If $LISTLENGTH(kept) > ..#CAP Set why = ..PastCap() Quit ""
     Quit kept
+}
+
+/// Whether a header that ended without an answer that took it may all the same be at the receiver: the engine's log shows an
+/// attempt that was written and never answered (ResendSet.AttemptsOf, the test that puts a message in the set's reached list).
+/// "" when the log could not be read. Inside a pass (Pass) the answer is kept for as long as the engine has not worked on the
+/// header again: each attempt leaves another <var>processed</var> (the header's TimeProcessed).
+ClassMethod NoAnswer(ns As %String, headerId As %String, session As %String, processed As %String) As %Boolean [ Private ]
+{
+    // The log is kept by session: a header with none has no rows.
+    Quit:session="" 0
+    If $DATA(^||ShutterPatientCheck("log", ns, headerId), kept) Quit:($LIST(kept, 1)=processed) $LIST(kept, 2)
+    Do ##class(Shutter.Util.ResendSet).AttemptsOf(ns, headerId, .unanswered)
+    Set:(unanswered'="")&&$DATA(^||ShutterPatientCheck("pass")) ^||ShutterPatientCheck("log", ns, headerId) = $LISTBUILD(processed, unanswered)
+    Quit unanswered
+}
+
+/// Why a patient is held behind more newer messages than CAP.
+ClassMethod PastCap() As %String [ Private ]
+{
+    Quit "more than " _ ..#CAP _ " newer messages went to this receiver, more than Shutter reads, so this patient is held"
 }
 
 /// Each newer header's body read once: info(i, "id"), "status", "time", "control", "unreadable", "keys" (every PID-3 key
@@ -865,16 +908,17 @@ ClassMethod Held(p As %DynamicObject, rule As %String, why As %String) [ Private
 }
 
 /// Queued (2), Delivered (3) or Completed (9): the message reached the receiver, or the engine still has it. "typed": a person
-/// recorded that its data was typed in there. "held": the receiver said that it already had it.
+/// recorded that its data was typed in there. "held": the receiver said that it already had it. "unanswered": it was written to the
+/// receiver, which never answered (NoAnswer), so it may have it.
 ClassMethod Reached(status As %String) As %Boolean [ Private ]
 {
-    Quit (status = 2) || (status = 3) || (status = 9) || (status = "typed") || (status = "held")
+    Quit (status = 2) || (status = 3) || (status = 9) || (status = "typed") || (status = "held") || (status = "unanswered")
 }
 
 /// How a newer message came to be at the receiver, as the end of a sentence.
 ClassMethod Arrived(status As %String, time As %String) As %String [ Private ]
 {
-    Quit $SELECT(status = "typed": " was typed in at the receiver by hand", status = "held": " is one the receiver already has", 1: " reached the receiver at " _ time)
+    Quit $SELECT(status = "typed": " was typed in at the receiver by hand", status = "held": " is one the receiver already has", status = "unanswered": " may have reached the receiver (no answer came)", 1: " reached the receiver at " _ time)
 }
 
 ClassMethod StatusWord(status As %String) As %String [ Private ]

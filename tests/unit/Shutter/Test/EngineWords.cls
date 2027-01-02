@@ -55,6 +55,21 @@ Method TestAttemptsReachedReceiver()
     Do $$$AssertEquals(##class(Shutter.Util.EngineWords).Attempts(..Rows("Words not held", ..#LOSTREAD)), "reached_receiver", "it outranks words not held")
 }
 
+/// Of what reached the receiver, what it never answered: a lost read or a read timeout, before or after an answer, and never a
+/// refusal alone.
+Method TestAttemptsUnanswered()
+{
+    For row = $LISTBUILD($LISTBUILD(..#LOSTREAD), 1, "a lost read"), $LISTBUILD($LISTBUILD(..#READTIMEOUT), 1, "a read timeout"), $LISTBUILD($LISTBUILD(..#CONNECT, ..#TIMEDOUT _ ..#READTIMEOUT), 1, "FailureTimeout around one"), $LISTBUILD($LISTBUILD(..#READTIMEOUT, ..#AEROW), 1, "then an AE"), $LISTBUILD($LISTBUILD(..#ARFIRST, ..#LOSTREAD), 1, "after an AR"), $LISTBUILD($LISTBUILD(..#AEROW), 0, "an AE"), $LISTBUILD($LISTBUILD(..#ARFIRST, ..#ARSECOND), 0, "an AR's pair"), $LISTBUILD($LISTBUILD(..#CONNECT), 0, "never opened"), $LISTBUILD($LISTBUILD("Words not held"), 0, "words not held"), $LISTBUILD("", 0, "no rows") {
+        Set rows = ..Rows()
+        For i = 1:1:$LISTLENGTH($LIST(row, 1)) { Do rows.%Push({"text": ($LIST($LIST(row, 1), i)), "messageId": "353"}) }
+        Set answer = ##class(Shutter.Util.EngineWords).Attempts(rows, .unanswered)
+        Do $$$AssertEquals(unanswered, $LIST(row, 2), $LIST(row, 3) _ " (" _ answer _ ")")
+        Do:unanswered $$$AssertEquals(answer, "reached_receiver", $LIST(row, 3) _ ": and it reached the receiver")
+    }
+    Do ##class(Shutter.Util.EngineWords).Attempts("unknown", .unanswered)
+    Do $$$AssertEquals(unanswered, 0, "not read")
+}
+
 /// Anchored: a word the table knows, inside other words, is not the row the table knows.
 Method TestAttemptsUnknown()
 {

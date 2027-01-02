@@ -41,34 +41,47 @@ Parameter ALERTSUFFIX = "( \(alert request ID=\d+\))?";
 /// <li><b>unknown</b>: a row with words the table does not hold, a row naming no header, or anything but an array, such as
 /// a reader's answer that it could not read. The match is anchored, so a known word inside other words is not enough.</li>
 /// <li><b>no_rows</b>: an empty array.</li></ul>
-ClassMethod Attempts(rows As %DynamicArray) As %String
+/// unanswered is 1 when a row shows that the frame was written and no answer came (NoAnswer): the receiver may have the message.
+/// reached_receiver without it is a receiver that answered, so its words say what it did.
+ClassMethod Attempts(rows As %DynamicArray, Output unanswered As %Boolean) As %String
 {
+    Set unanswered = 0
     Quit:'$ISOBJECT(rows) "unknown"
     Quit:'rows.%IsA("%Library.DynamicArray") "unknown"
     Quit:rows.%Size()=0 "no_rows"
-    Set answer = "never_opened"
+    Set answer = "never_opened", reached = 0
     Set iterator = rows.%GetIterator()
     While iterator.%GetNext(.index, .row) {
-        Set kind = ..RowKind(row)
-        Quit:kind="reached_receiver"
+        Set kind = ..RowKind(row, .unanswered)
+        // Nothing outranks this one. After an answer the rows go on: an attempt without one may be among them.
+        Quit:unanswered
+        Set:kind="reached_receiver" reached = 1
         Set:kind="unknown" answer = "unknown"
     }
-    Quit $SELECT(kind="reached_receiver": kind, 1: answer)
+    Quit $SELECT(unanswered || reached: "reached_receiver", 1: answer)
 }
 
 /// One row: never_opened, reached_receiver or unknown. A row naming no header could be any message's, so its words
-/// count for nothing here.
-ClassMethod RowKind(row As %DynamicObject) As %String [ Private ]
+/// count for nothing here. unanswered as in Attempts.
+ClassMethod RowKind(row As %DynamicObject, Output unanswered As %Boolean) As %String [ Private ]
 {
+    Set unanswered = 0
     Quit:'$ISOBJECT(row) "unknown"
     Quit:'row.%IsA("%Library.DynamicObject") "unknown"
     Quit:row.%Get("messageId")="" "unknown"
     Set text = row.%Get("text")
-    If (text [ "ErrOutConnectionLost") && (text [ "HL7 Read") Quit "reached_receiver"
-    If (text [ "ErrTCPTerminatedReadTimeoutExpired") || (text [ "Suspending HL7 Message") Quit "reached_receiver"
-    If (text [ "Retrying HL7 Message") || (text [ "MSA code '") || (text [ "MSA|") Quit "reached_receiver"
+    Set unanswered = ..NoAnswer(text)
+    Quit:unanswered "reached_receiver"
+    If (text [ "Suspending HL7 Message") || (text [ "Retrying HL7 Message") || (text [ "MSA code '") || (text [ "MSA|") Quit "reached_receiver"
     If ..NeverOpened(text) Quit "never_opened"
     Quit "unknown"
+}
+
+/// Whether the words are the engine's for a frame that was written and never answered: the connection was lost while it read
+/// the reply, or the time for one ran out.
+ClassMethod NoAnswer(text As %String) As %Boolean [ Private ]
+{
+    Quit ((text [ "ErrOutConnectionLost") && (text [ "HL7 Read")) || (text [ "ErrTCPTerminatedReadTimeoutExpired")
 }
 
 /// Whether the words are the engine's for a connection that never opened, all of them, in English or as IRIS says them in one
