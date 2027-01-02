@@ -631,7 +631,8 @@ load any upgrade" below first; coming from 1.6.0 or earlier, read the sections o
 
 - At a receiver with `engine_resend`, more messages of an outage can wait for a person than before. An older one is held when a newer one
   for the same patient was resent by Shutter, was sent and got no answer, or doesn't say which patient it is for. Look at the receiver:
-  if the newer one arrived, record the older one as handled by hand. 11.7 has the whole list.
+  if the newer one arrived, nothing more is needed, since Shutter doesn't send the older one; if that one has a case, close it by hand.
+  11.7 has the whole list.
 - If somebody resent a later outage before an earlier one at such a receiver since 1.4.0, or approved a list after a newer message of the
   same patient had got no answer, compare those patients with the receiver: an older message may have arrived after a newer one.
 - A case whose message somebody corrected with "Edit and Resend" goes to a person instead of waiting for approval.
@@ -1502,7 +1503,8 @@ listeners on the loopback address of a test instance:
   unresolved case for the patient there. "Newer" goes by when a message was first sent, whoever sent it again. A newer message
   counts once the engine has delivered it or still has it, when a person recorded it as typed in, when the receiver said that it
   already had it, and when it was sent and no answer came (a read timeout or a lost connection), since the receiver may have it:
-  check there, and record the older message as handled by hand if the newer one arrived. One that the receiver refused counts only on
+  check there. If the newer one arrived, nothing more is needed: Shutter doesn't send the older one, and if that one has a case, close it
+  by hand. One that the receiver refused counts only on
   the same or a linked order. A newer message that doesn't say which patient it is for holds too: no PID segment, no number in PID-3, or
   the same number with no assigning authority. What is about no patient holds nothing without one: acknowledgements, master files, queries,
   bed status (A20), blocked and reopened slots (S23, S24), and a laboratory's results whose every specimen is marked as a control (Q in
